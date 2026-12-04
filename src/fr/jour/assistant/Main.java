@@ -630,7 +630,11 @@ public class Main extends Activity {
             new Thread(
                             () -> {
                                 String error = Mail.add(Main.this, provider, email, password, host, port, space);
-                                if (error.isEmpty()) Mail.sync(Main.this);
+                                try {
+                                    if (error.isEmpty()) Mail.sync(Main.this);
+                                } catch (RuntimeException ignored) {
+                                    // la relève suivante réessaiera
+                                }
                                 js("mailAdded(" + quote(token) + "," + quote(error) + ")");
                             })
                     .start();

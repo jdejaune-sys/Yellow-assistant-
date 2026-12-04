@@ -4,7 +4,7 @@ Assistant personnel Android en français (Android 9 ou ultérieur). L’accueil 
 
 ## Installation
 
-Télécharger depuis le téléphone le fichier `releases/Yellow-Assistant-v0.2.0.apk`, puis l’ouvrir. Android demande d’autoriser l’installation depuis le navigateur. Play Protect peut afficher « Appli inconnue » et proposer une analyse : choisir « Plus de détails » puis « Installer quand même ». La mise à jour depuis la v0.1.2 conserve les données.
+Télécharger depuis le téléphone le fichier `releases/Yellow-Assistant-v0.2.1.apk`, puis l’ouvrir. Android demande d’autoriser l’installation depuis le navigateur. Play Protect peut afficher « Appli inconnue » et proposer une analyse : choisir « Plus de détails » puis « Installer quand même ». La mise à jour depuis la v0.1.2 conserve les données.
 
 L’application ne déclare volontairement aucune permission d’accès aux SMS, aux notifications des autres applications ou à l’accessibilité. Play Protect bloque l’installation hors Play Store des applications qui en déclarent, ce qui arrivait à la version 0.1.0.
 

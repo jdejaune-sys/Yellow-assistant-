@@ -15,15 +15,20 @@ public class Sync extends JobService {
     static final int JOB = 4207;
     static final long PERIOD_MS = 30 * 60 * 1000L;
 
+    /** Programme la relève ; ne lève jamais d'exception (l'application doit toujours s'ouvrir). */
     static void schedule(Context c) {
-        JobScheduler scheduler = c.getSystemService(JobScheduler.class);
-        if (scheduler == null || scheduler.getPendingJob(JOB) != null) return;
-        scheduler.schedule(
-                new JobInfo.Builder(JOB, new ComponentName(c, Sync.class))
-                        .setPeriodic(PERIOD_MS, 10 * 60 * 1000L)
-                        .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                        .setPersisted(true)
-                        .build());
+        try {
+            JobScheduler scheduler = c.getSystemService(JobScheduler.class);
+            if (scheduler == null || scheduler.getPendingJob(JOB) != null) return;
+            scheduler.schedule(
+                    new JobInfo.Builder(JOB, new ComponentName(c, Sync.class))
+                            .setPeriodic(PERIOD_MS, 10 * 60 * 1000L)
+                            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                            .setPersisted(true)
+                            .build());
+        } catch (RuntimeException e) {
+            // Relève de fond indisponible : la relève à l'ouverture de l'application reste active.
+        }
     }
 
     /** Relève tout ; chaque source échoue indépendamment des autres. */

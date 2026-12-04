@@ -105,6 +105,12 @@ La CI exécute les tests Node et Java avant `build.sh`. Formater le JavaScript e
    (minSdk 28 : la signature v2 suffit). Ne copier la clé que dans le scratchpad, jamais dans le dépôt.
 4. Ajouter l'APK signé dans `releases/` et pousser : la CI vérifie signature et contenu, puis
    `installation.yml` l'installe sur un émulateur (`smoke.sh`). Garder seulement la dernière
-   version dans `releases/`.
+   version dans `releases/`. Attendre le succès de l'essai sur émulateur : il a détecté un plantage
+   au lancement de la v0.2.0 (JobScheduler exige `ACCESS_NETWORK_STATE` pour une contrainte réseau).
+   Si l'essai échoue, retirer l'APK, corriger et publier une version supérieure.
+5. **Envoyer à l'utilisateur le lien direct de l'APK après chaque mise à jour**, une fois l'essai
+   sur émulateur réussi :
+   `https://github.com/jdejaune-sys/Yellow-assistant-/raw/<branche>/releases/Yellow-Assistant-v<version>.apk`
+   (sur `main` une fois la branche fusionnée).
 
 Ne jamais committer de keystore (`*.jks`, `*.keystore`, `*.p12` sont ignorés) ni de mot de passe.

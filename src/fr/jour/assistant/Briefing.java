@@ -95,9 +95,13 @@ public class Briefing extends BroadcastReceiver {
                                 refresh.join(8000);
                             } catch (InterruptedException ignored) {
                             }
-                            post(app);
-                            schedule(app);
-                            result.finish();
+                            try {
+                                post(app);
+                                schedule(app);
+                            } catch (RuntimeException ignored) {
+                            } finally {
+                                result.finish();
+                            }
                         })
                 .start();
     }
