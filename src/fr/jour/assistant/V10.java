@@ -14,6 +14,7 @@ import java.net.URL;
 import java.net.URLEncoder;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -88,7 +89,7 @@ final class V10 {
             String cookie = login(base, password);
             String[] page = fetch(base, cookie);
             if (page == null) return "Le tableau a refusé la session";
-            JSONObject report = parse(page[0]);
+            Map<String, Object> report = parse(page[0]);
             if (report == null) return "Page du tableau non reconnue : est-ce bien le tableau ClaudeV10 ?";
             Secrets.put(c, "v10", password);
             Secrets.put(c, "v10c", page[1] != null ? page[1] : cookie);
@@ -124,7 +125,7 @@ final class V10 {
             }
             if (page[1] != null) cookie = page[1];
             Secrets.put(c, "v10c", cookie);
-            JSONObject report = parse(page[0]);
+            Map<String, Object> report = parse(page[0]);
             if (report == null) throw new Exception("Page du tableau non reconnue");
             store(c, base, report);
             return true;
@@ -134,8 +135,9 @@ final class V10 {
         }
     }
 
-    static void store(Context c, String base, JSONObject report) throws JSONException {
+    static void store(Context c, String base, Map<String, Object> parsed) throws JSONException {
         long now = System.currentTimeMillis();
+        JSONObject report = new JSONObject(parsed);
         report.put("t", now / 1000).put("src", "v10").put("v", 2);
         prefs(c).edit()
                 .putString("address", base)
@@ -292,27 +294,33 @@ final class V10 {
         }
     }
 
-    static void put(JSONObject r, String key, double v) throws JSONException {
+    static void put(Map<String, Object> r, String key, double v) {
         if (!Double.isNaN(v)) r.put(key, v);
     }
 
-    /** Bilan extrait de la page « Trades », ou null si ce n'est pas cette page. */
-    static JSONObject parse(String html) throws JSONException {
+    /**
+     * Bilan extrait de la page « Trades », ou null si ce n'est pas cette page. Une Map plutôt
+     * qu'un JSONObject : les tests s'exécutent hors d'Android, sans org.json.
+     */
+    static Map<String, Object> parse(String html) {
         if (html == null || !html.contains("class=\"t-lib\"")) return null;
         Matcher day = DAY.matcher(html);
         if (!day.find()) return null;
-        JSONObject r = new JSONObject().put("cur", "$");
+        Map<String, Object> r = new LinkedHashMap<>();
+        r.put("cur", "$");
         r.put("dayText", text(day.group(1)));
         put(r, "day", number(day.group(1)));
         Matcher week = WEEK.matcher(html);
         if (week.find()) {
-            r.put("weekFrom", week.group(1)).put("weekText", text(week.group(2)));
+            r.put("weekFrom", week.group(1));
+            r.put("weekText", text(week.group(2)));
             put(r, "week", number(week.group(2)));
         }
         Matcher live = LIVE.matcher(html);
         if (live.find()) {
             r.put("pos", Integer.parseInt(live.group(1)));
-            r.put("openText", text(live.group(3))).put("dayLiveText", text(live.group(4)));
+            r.put("openText", text(live.group(3)));
+            r.put("dayLiveText", text(live.group(4)));
             put(r, "open", number(live.group(3)));
             put(r, "dayLive", number(live.group(4)));
         } else {
@@ -336,7 +344,7 @@ final class V10 {
         String gainNote = tile(html, "Gain du jour", true);
         if (gainNote != null && gainNote.startsWith("semaine ")) r.put("gainWeek", gainNote.substring(8).trim());
         String pos = tile(html, "Positions ouvertes", false);
-        if (pos != null && !r.has("pos")) {
+        if (pos != null && !r.containsKey("pos")) {
             double n = number(pos);
             r.put("pos", Double.isNaN(n) ? 0 : (int) n);
         }

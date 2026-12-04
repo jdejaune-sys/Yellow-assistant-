@@ -224,29 +224,34 @@ public class ConnectTest {
         check("Appréciations", Scores.label(90).equals("Excellent") && Scores.label(60).equals("Correct"));
     }
 
+    static double num(Map<String, Object> m, String key) {
+        Object v = m.get(key);
+        return v instanceof Number ? ((Number) v).doubleValue() : Double.NaN;
+    }
+
     static String fixture(String name) throws Exception {
         return new String(java.nio.file.Files.readAllBytes(Paths.get("tests", "fixtures", name)), StandardCharsets.UTF_8);
     }
 
     /** Lecture de la page « Trades » du tableau ClaudeV10 (rendue avec ses données d'exemple). */
     static void v10() throws Exception {
-        org.json.JSONObject r = V10.parse(fixture("v10_trades.html"));
+        Map<String, Object> r = V10.parse(fixture("v10_trades.html"));
         check("V10 : page reconnue", r != null);
-        check("V10 : résultat du jour " + r.opt("day") + " / " + r.opt("dayText"), r.optDouble("day") == 958 && "+958 $".equals(r.optString("dayText")));
-        check("V10 : semaine " + r.opt("week") + " depuis " + r.opt("weekFrom"), r.optDouble("week") == 4251 && "05/10".equals(r.optString("weekFrom")));
-        check("V10 : latent et jour avec latent", r.optDouble("open") == 247 && r.optDouble("dayLive") == 1205);
-        check("V10 : équité et solde " + r.opt("eq") + " " + r.opt("bal"), r.optDouble("eq") == 201235 && r.optDouble("bal") == 200988);
-        check("V10 : positions " + r.opt("pos"), r.optInt("pos") == 2);
-        check("V10 : gains et creux " + r.opt("gainDay") + " " + r.opt("gainWeek") + " " + r.opt("dd"),
-                "0,31 %".equals(r.optString("gainDay")) && "0,62 %".equals(r.optString("gainWeek")) && "0,12 %".equals(r.optString("dd")));
-        check("V10 : heartbeat " + r.opt("hbAge") + " · " + r.opt("hbTime") + " · " + r.opt("broker"),
-                "il y a 5 min".equals(r.optString("hbAge")) && "09/10 18:00".equals(r.optString("hbTime")) && "Broker fictif".equals(r.optString("broker")));
-        check("V10 : pas de pause", !r.has("pause"));
+        check("V10 : résultat du jour " + r.get("day") + " / " + r.get("dayText"), num(r, "day") == 958 && "+958 $".equals(r.get("dayText")));
+        check("V10 : semaine " + r.get("week") + " depuis " + r.get("weekFrom"), num(r, "week") == 4251 && "05/10".equals(r.get("weekFrom")));
+        check("V10 : latent et jour avec latent", num(r, "open") == 247 && num(r, "dayLive") == 1205);
+        check("V10 : équité et solde " + r.get("eq") + " " + r.get("bal"), num(r, "eq") == 201235 && num(r, "bal") == 200988);
+        check("V10 : positions " + r.get("pos"), num(r, "pos") == 2);
+        check("V10 : gains et creux " + r.get("gainDay") + " " + r.get("gainWeek") + " " + r.get("dd"),
+                "0,31 %".equals(r.get("gainDay")) && "0,62 %".equals(r.get("gainWeek")) && "0,12 %".equals(r.get("dd")));
+        check("V10 : heartbeat " + r.get("hbAge") + " · " + r.get("hbTime") + " · " + r.get("broker"),
+                "il y a 5 min".equals(r.get("hbAge")) && "09/10 18:00".equals(r.get("hbTime")) && "Broker fictif".equals(r.get("broker")));
+        check("V10 : pas de pause", !r.containsKey("pause"));
 
-        org.json.JSONObject p = V10.parse(fixture("v10_trades_pause.html"));
-        check("V10 variante : pertes " + p.opt("day") + " / " + p.opt("week"), p.optDouble("day") == -1234 && p.optDouble("week") == -87 && "−1 234 $".equals(p.optString("dayText")));
-        check("V10 variante : sans position ouverte", p.optInt("pos") == 0 && p.optDouble("open") == 0 && !p.has("dayLive"));
-        check("V10 variante : pause et entité HTML", "spread trop large".equals(p.optString("pause")) && "Broker & Co".equals(p.optString("broker")));
+        Map<String, Object> p = V10.parse(fixture("v10_trades_pause.html"));
+        check("V10 variante : pertes " + p.get("day") + " / " + p.get("week"), num(p, "day") == -1234 && num(p, "week") == -87 && "−1 234 $".equals(p.get("dayText")));
+        check("V10 variante : sans position ouverte", num(p, "pos") == 0 && num(p, "open") == 0 && !p.containsKey("dayLive"));
+        check("V10 variante : pause et entité HTML", "spread trop large".equals(p.get("pause")) && "Broker & Co".equals(p.get("broker")));
         check("V10 : autre page refusée", V10.parse("<html><form class=\"connexion\"></form></html>") == null);
 
         check("V10 : nombres", V10.number("+1 205 $") == 1205 && V10.number("−42 $") == -42 && V10.number("0,31 %") == 0.31 && Double.isNaN(V10.number("—")));

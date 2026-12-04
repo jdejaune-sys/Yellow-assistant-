@@ -95,7 +95,11 @@ Sans SDK Android (environnement sans accès à dl.google.com), le jar
 `org.robolectric:android-all` de Maven Central sert de classpath, mais il ne contient pas
 `android.health.connect` : pour compiler `Health.java`, utiliser le `android.jar` de l'API 35
 (par exemple via un clone partiel de `github.com/Sable/android-platforms`).
-La CI exécute les tests Node et Java avant `build.sh`. Formater le JavaScript et le CSS avec
+La CI exécute les tests Node et Java avant `build.sh`, **avec seulement les classes compilées
+sur le classpath** (`android.jar` ne sert qu'à compiler) : le code testé ne doit utiliser ni
+`org.json` ni aucune classe Android à l'exécution (d'où `V10.parse` qui renvoie une `Map`).
+Lancer les tests Java localement de la même façon, sans `android-all` au classpath, sinon ils
+passent en local et échouent en CI (arrivé à la v0.3.0). Formater le JavaScript et le CSS avec
 `npx prettier@3 --print-width 100 --write assets/*.js assets/*.css`.
 
 ## Publier une version
