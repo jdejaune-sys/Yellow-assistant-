@@ -53,9 +53,7 @@ public class Main extends Activity {
  protected void onActivityResult(int req,int code,Intent i){super.onActivityResult(req,code,i);if(req==12&&code==RESULT_OK&&i!=null&&i.getData()!=null)importDoc(i.getData());if(req==11&&chooser!=null){chooser.onReceiveValue(code==RESULT_OK&&i!=null&&i.getData()!=null?new Uri[]{i.getData()}:null);chooser=null;}}
  public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);js("render()");}
  public void onBackPressed(){w.evaluateJavascript("back()",r->{if("false".equals(r))super.onBackPressed();});}
- protected void onResume(){super.onResume();if(ready)js("syncInbox()");}
  public class Bridge{
- @JavascriptInterface public boolean notificationAction(String key,boolean trash){return Inbox.act(key,trash);}
 
  @JavascriptInterface public void pickDoc(String space){docSpace=space;runOnUiThread(()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),12));}
  @JavascriptInterface public void openDoc(String id){if(!id.matches("[a-f0-9-]{36}"))return;runOnUiThread(()->{try{Uri u=Uri.parse("content://fr.jour.assistant.files/"+id);startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(u,getContentResolver().getType(u)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));}catch(Exception e){Toast.makeText(Main.this,"Aucun lecteur disponible",0).show();}});}
@@ -68,10 +66,7 @@ public class Main extends Activity {
  js("modelResult("+JSONObject.quote(token)+","+JSONObject.quote(new JSONObject(data.toString()).getString("response"))+")");
  }catch(Exception e){js("modelResult("+JSONObject.quote(token)+",null)");}finally{if(conn!=null)conn.disconnect();}}).start();}
 
-   @JavascriptInterface public String inbox(){JSONArray a=new JSONArray();for(Object value:getSharedPreferences("incoming",0).getAll().values()){try{a.put(new JSONObject(value.toString()));}catch(Exception ignored){}}return a.toString();}
-   @JavascriptInterface public void consumed(String id){getSharedPreferences("incoming",0).edit().remove(id).apply();}
    @JavascriptInterface public void vault(){runOnUiThread(()->startActivity(new Intent(Main.this,Vault.class)));}
-   @JavascriptInterface public void mailAccess(){runOnUiThread(()->startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));}
 
    @JavascriptInterface public void alarm(int id,long when,String title){Reminder.set(Main.this,id,when,title);if(when>0&&Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=0)runOnUiThread(()->requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},2));}
    @JavascriptInterface public void access(String type){runOnUiThread(()->{try{if(type.equals("usage"))startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));else if(type.equals("calendar"))requestPermissions(new String[]{Manifest.permission.READ_CALENDAR},3);else if(type.equals("event"))startActivity(new Intent(Intent.ACTION_INSERT,CalendarContract.Events.CONTENT_URI));}catch(Exception e){Toast.makeText(Main.this,"Application indisponible",0).show();}});}

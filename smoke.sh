@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-adb install releases/Yellow-Assistant-v0.1.0.apk
+adb install releases/Yellow-Assistant-v0.1.1.apk
 adb shell am start -W -n fr.jour.assistant/.Main
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard

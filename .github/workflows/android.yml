@@ -23,17 +23,17 @@ jobs:
       - run: bash build.sh
       - name: Vérifier la distribution signée si disponible
         run: |
-          if test -f releases/Yellow-Assistant-v0.1.0.apk; then
-            "$BUILD_TOOLS/apksigner" verify --verbose releases/*.apk
+          if test -f releases/Yellow-Assistant-v0.1.1.apk; then
+            "$BUILD_TOOLS/apksigner" verify --verbose releases/Yellow-Assistant-v0.1.1.apk
             python3 verify_payload.py out/*apk releases/*apk
-            cp releases/*.apk out/
+            cp releases/Yellow-Assistant-v0.1.1.apk out/
           fi
       - uses: actions/upload-artifact@v4
         with:
           name: Yellow-Assistant
           path: out/*.apk
       - name: Publier la compilation pour signature
-        if: hashFiles('releases/*.apk') == ''
+        if: hashFiles('releases/Yellow-Assistant-v0.1.1.apk') == ''
         run: |
           cd out
           git init -b compilation
