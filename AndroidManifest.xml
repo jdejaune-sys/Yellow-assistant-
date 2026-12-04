@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="fr.jour.assistant"
-    android:versionCode="5"
-    android:versionName="0.2.1">
+    android:versionCode="6"
+    android:versionName="0.2.2">
 
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
 
@@ -26,7 +26,7 @@
 
     <application
         android:allowBackup="false"
-        android:icon="@drawable/jour"
+        android:icon="@drawable/ic_launcher"
         android:label="Yellow Assistant"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="false">
