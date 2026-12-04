@@ -174,6 +174,14 @@ public class Briefing extends BroadcastReceiver {
                         .setStyle(new Notification.BigTextStyle().bigText(String.join("\n", lines)))
                         .setContentIntent(open)
                         .setAutoCancel(true)
+                        // Écran verrouillé avec contenu masqué : ni solde MT5 ni scores de santé.
+                        .setVisibility(Notification.VISIBILITY_PRIVATE)
+                        .setPublicVersion(
+                                new Notification.Builder(c, "briefing")
+                                        .setSmallIcon(android.R.drawable.ic_menu_today)
+                                        .setContentTitle("Briefing · " + day)
+                                        .setContentText("Déverrouille le téléphone pour le lire.")
+                                        .build())
                         .build();
         try {
             manager.notify(NOTIFICATION_ID, n);
