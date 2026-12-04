@@ -1,28 +1,140 @@
 package fr.jour.assistant;
-import android.app.*;
-import android.content.*;
-import org.json.*;
+
+import android.app.AlarmManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import java.util.Calendar;
+import org.json.JSONArray;
+
+/** Rappels des tâches, ponctuels ou répétés, reprogrammés après un redémarrage. */
 public class Reminder extends BroadcastReceiver {
- static void set(Context c,int id,long when,String title){
-   SharedPreferences p=c.getSharedPreferences("alerts",0);
-   AlarmManager a=(AlarmManager)c.getSystemService(Context.ALARM_SERVICE);
-   Intent i=new Intent(c,Reminder.class).putExtra("id",id);
-   PendingIntent pi=PendingIntent.getBroadcast(c,id,i,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-   a.cancel(pi);
-   if(when<=0){p.edit().remove(""+id).apply();return;}
-   p.edit().putString(""+id,new JSONArray().put(when).put(title).toString()).apply();
-   a.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,Math.max(System.currentTimeMillis()+1000,when),pi);
- }
- public void onReceive(Context c,Intent i){
-   SharedPreferences p=c.getSharedPreferences("alerts",0);
-   try{
-    if(Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())){
-      for(String k:p.getAll().keySet()){JSONArray v=new JSONArray(p.getString(k,"[]"));set(c,Integer.parseInt(k),v.getLong(0),v.getString(1));}return;}
-    int id=i.getIntExtra("id",0);String raw=p.getString(""+id,null);if(raw==null)return;
-    NotificationManager n=(NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE);
-    n.createNotificationChannel(new NotificationChannel("tasks","Rappels",NotificationManager.IMPORTANCE_DEFAULT));
-    PendingIntent open=PendingIntent.getActivity(c,id,new Intent(c,Main.class).putExtra("task",id),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-    n.notify(id,new Notification.Builder(c,"tasks").setContentTitle("Jour · Rappel").setContentText(new JSONArray(raw).getString(1)).setSmallIcon(android.R.drawable.ic_popup_reminder).setContentIntent(open).setAutoCancel(true).build());p.edit().remove(""+id).apply();
-   }catch(Exception ignored){}
- }
+    static final String PREFS = "alerts";
+
+    static PendingIntent pending(Context c, int id) {
+        Intent i = new Intent(c, Reminder.class).putExtra("id", id);
+        return PendingIntent.getBroadcast(
+                c, id, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    /**
+     * Programme le rappel id à l'instant when (0 pour l'annuler). repeat vaut "", "day",
+     * "weekdays", "week" ou "month:&lt;jour&gt;".
+     */
+    static void set(Context c, int id, long when, String title, String repeat) {
+        SharedPreferences p = c.getSharedPreferences(PREFS, 0);
+        AlarmManager alarms = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+        PendingIntent pi = pending(c, id);
+        alarms.cancel(pi);
+        if (when <= 0) {
+            p.edit().remove(String.valueOf(id)).apply();
+            return;
+        }
+        String rule = repeat == null ? "" : repeat;
+        p.edit()
+                .putString(
+                        String.valueOf(id),
+                        new JSONArray().put(when).put(title).put(rule).toString())
+                .apply();
+        alarms.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP, Math.max(System.currentTimeMillis() + 1000, when), pi);
+    }
+
+    @Override
+    public void onReceive(Context c, Intent i) {
+        SharedPreferences p = c.getSharedPreferences(PREFS, 0);
+        String action = i.getAction();
+        try {
+            if (Intent.ACTION_BOOT_COMPLETED.equals(action)
+                    || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
+                long now = System.currentTimeMillis();
+                for (String key : p.getAll().keySet()) {
+                    JSONArray v = new JSONArray(p.getString(key, "[]"));
+                    String rule = v.optString(2);
+                    long when = v.getLong(0);
+                    if (!rule.isEmpty() && when <= now) when = next(when, rule, now);
+                    set(c, Integer.parseInt(key), when, v.getString(1), rule);
+                }
+                Briefing.schedule(c);
+                return;
+            }
+            int id = i.getIntExtra("id", 0);
+            String raw = p.getString(String.valueOf(id), null);
+            if (raw == null) return;
+            JSONArray v = new JSONArray(raw);
+            String title = v.getString(1);
+            String rule = v.optString(2);
+            notify(c, id, title);
+            if (rule.isEmpty()) p.edit().remove(String.valueOf(id)).apply();
+            else set(c, id, next(v.getLong(0), rule, System.currentTimeMillis()), title, rule);
+        } catch (Exception ignored) {
+        }
+    }
+
+    static void notify(Context c, int id, String title) {
+        NotificationManager manager =
+                (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+        manager.createNotificationChannel(
+                new NotificationChannel("tasks", "Rappels", NotificationManager.IMPORTANCE_DEFAULT));
+        PendingIntent open =
+                PendingIntent.getActivity(
+                        c,
+                        id,
+                        new Intent(c, Main.class).putExtra("task", id),
+                        PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification n =
+                new Notification.Builder(c, "tasks")
+                        .setContentTitle("Rappel")
+                        .setContentText(title)
+                        .setSmallIcon(android.R.drawable.ic_popup_reminder)
+                        .setContentIntent(open)
+                        .setAutoCancel(true)
+                        .build();
+        try {
+            manager.notify(id, n);
+        } catch (SecurityException ignored) {
+            // Notifications refusées par l'utilisateur.
+        }
+    }
+
+    /** Prochaine échéance strictement après after (même règle que nextOccurrence en JS). */
+    static long next(long when, String rule, long after) {
+        Calendar cal = Calendar.getInstance();
+        cal.setTimeInMillis(when);
+        String[] parts = rule.split(":");
+        String kind = parts[0];
+        int anchor = cal.get(Calendar.DAY_OF_MONTH);
+        if (parts.length > 1) {
+            try {
+                anchor = Integer.parseInt(parts[1]);
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        for (int guard = 0;
+                guard < 5000
+                        && (cal.getTimeInMillis() <= after
+                                || ("weekdays".equals(kind) && !weekday(cal)));
+                guard++) {
+            if ("day".equals(kind) || "weekdays".equals(kind)) cal.add(Calendar.DATE, 1);
+            else if ("week".equals(kind)) cal.add(Calendar.DATE, 7);
+            else if ("month".equals(kind)) {
+                cal.set(Calendar.DAY_OF_MONTH, 1);
+                cal.add(Calendar.MONTH, 1);
+                cal.set(
+                        Calendar.DAY_OF_MONTH,
+                        Math.min(anchor, cal.getActualMaximum(Calendar.DAY_OF_MONTH)));
+            } else break;
+        }
+        return cal.getTimeInMillis();
+    }
+
+    static boolean weekday(Calendar cal) {
+        int d = cal.get(Calendar.DAY_OF_WEEK);
+        return d != Calendar.SATURDAY && d != Calendar.SUNDAY;
+    }
 }

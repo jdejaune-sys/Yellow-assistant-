@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/jour"
+        android:shortcutId="task"
+        android:shortcutShortLabel="@string/shortcut_task">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="fr.jour.assistant.Main"
+            android:targetPackage="fr.jour.assistant">
+            <extra android:name="quick" android:value="task" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/jour"
+        android:shortcutId="voice"
+        android:shortcutShortLabel="@string/shortcut_voice">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="fr.jour.assistant.Main"
+            android:targetPackage="fr.jour.assistant">
+            <extra android:name="quick" android:value="voice" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/jour"
+        android:shortcutId="buy"
+        android:shortcutShortLabel="@string/shortcut_buy">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="fr.jour.assistant.Main"
+            android:targetPackage="fr.jour.assistant">
+            <extra android:name="quick" android:value="buy" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/jour"
+        android:shortcutId="note"
+        android:shortcutShortLabel="@string/shortcut_note">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="fr.jour.assistant.Main"
+            android:targetPackage="fr.jour.assistant">
+            <extra android:name="quick" android:value="note" />
+        </intent>
+    </shortcut>
+</shortcuts>

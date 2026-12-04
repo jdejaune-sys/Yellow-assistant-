@@ -1,13 +1,24 @@
 #!/usr/bin/env bash
+# Essai sur émulateur : installe la distribution signée, ouvre l'accueil puis une action rapide.
 set -euo pipefail
-adb install releases/Yellow-Assistant-v0.1.1.apk
-adb shell am start -W -n fr.jour.assistant/.Main
+version=$(grep -o 'android:versionName="[^"]*"' AndroidManifest.xml | cut -d'"' -f2)
+adb install "releases/Yellow-Assistant-v$version.apk"
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
-for attempt in $(seq 1 25); do
-  adb shell uiautomator dump /sdcard/jour.xml >/dev/null || true
-  if adb shell cat /sdcard/jour.xml | grep -q 'Nouveau à traiter'; then exit 0; fi
-  sleep 2
-done
-adb logcat -d -s AndroidRuntime:E chromium:E
-exit 1
+
+wait_for() {
+  for attempt in $(seq 1 25); do
+    adb shell uiautomator dump /sdcard/jour.xml >/dev/null || true
+    if adb shell cat /sdcard/jour.xml | grep -q "$1"; then return 0; fi
+    sleep 2
+  done
+  echo "Texte introuvable : $1"
+  adb logcat -d -s AndroidRuntime:E chromium:E
+  return 1
+}
+
+adb shell am start -W -n fr.jour.assistant/.Main
+wait_for 'Nouveau à traiter'
+# Même intention que le widget et le raccourci « Nouvelle tâche ».
+adb shell am start -W -n fr.jour.assistant/.Main --es quick task
+wait_for 'Nouvelle tâche'

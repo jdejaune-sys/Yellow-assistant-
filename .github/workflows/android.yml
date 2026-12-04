@@ -1,7 +1,7 @@
 name: Construire Yellow Assistant
 on:
   push:
-    branches: [main]
+    branches: [main, 'claude/**']
   workflow_dispatch:
 permissions:
   contents: write
@@ -10,6 +10,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Lire la version du manifeste
+        id: version
+        run: |
+          version=$(grep -o 'android:versionName="[^"]*"' AndroidManifest.xml | cut -d'"' -f2)
+          release="releases/Yellow-Assistant-v$version.apk"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          if test -f "$release"; then echo "signed=true"; else echo "signed=false"; fi >> "$GITHUB_OUTPUT"
       - name: Installer les outils Android
         run: |
           mkdir -p "$RUNNER_TEMP/yellow-sdk"
@@ -20,20 +27,26 @@ jobs:
           unzip -q api.zip
           echo "BUILD_TOOLS=$PWD/android-15" >> "$GITHUB_ENV"
           echo "ANDROID_JAR=$PWD/android-35/android.jar" >> "$GITHUB_ENV"
-      - run: bash build.sh
-      - name: Vérifier la distribution signée si disponible
+      - name: Tester la compréhension des dates
+        run: node tests/dates.test.js
+      - name: Tester le chiffrement des sauvegardes
         run: |
-          if test -f releases/Yellow-Assistant-v0.1.1.apk; then
-            "$BUILD_TOOLS/apksigner" verify --verbose releases/Yellow-Assistant-v0.1.1.apk
-            python3 verify_payload.py out/*apk releases/*apk
-            cp releases/Yellow-Assistant-v0.1.1.apk out/
-          fi
+          mkdir -p "$RUNNER_TEMP/tests"
+          javac -encoding UTF-8 -source 8 -target 8 -classpath "$ANDROID_JAR" -d "$RUNNER_TEMP/tests" src/fr/jour/assistant/*.java tests/java/fr/jour/assistant/BackupTest.java
+          java -cp "$RUNNER_TEMP/tests" fr.jour.assistant.BackupTest
+      - run: bash build.sh
+      - name: Vérifier la distribution signée
+        if: steps.version.outputs.signed == 'true'
+        run: |
+          "$BUILD_TOOLS/apksigner" verify --verbose "${{ steps.version.outputs.release }}"
+          python3 verify_payload.py out/Yellow-Assistant-unsigned.apk "${{ steps.version.outputs.release }}"
+          cp "${{ steps.version.outputs.release }}" out/
       - uses: actions/upload-artifact@v4
         with:
           name: Yellow-Assistant
           path: out/*.apk
       - name: Publier la compilation pour signature
-        if: hashFiles('releases/Yellow-Assistant-v0.1.1.apk') == ''
+        if: steps.version.outputs.signed == 'false'
         run: |
           cd out
           git init -b compilation

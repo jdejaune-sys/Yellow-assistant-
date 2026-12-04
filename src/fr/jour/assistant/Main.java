@@ -1,89 +1,625 @@
 package fr.jour.assistant;
+
 import android.Manifest;
-import android.app.*;
-import android.app.usage.*;
-import android.content.*;
-import android.content.pm.*;
+import android.app.Activity;
+import android.app.AppOpsManager;
+import android.app.usage.UsageEvents;
+import android.app.usage.UsageStatsManager;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.net.Uri;
-import android.os.*;
-import android.provider.*;
-import android.webkit.*;
-import android.widget.*;
-import java.util.*;
-import java.io.*;
-import org.json.*;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.CalendarContract;
+import android.provider.OpenableColumns;
+import android.provider.Settings;
+import android.speech.RecognizerIntent;
+import android.view.View;
+import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Toast;
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** Activité principale : une WebView locale et le pont « Device » vers Android. */
 public class Main extends Activity {
- WebView w; ValueCallback<Uri[]> chooser; boolean ready;
- void js(String s){runOnUiThread(()->w.evaluateJavascript(s,null));}
- public void onCreate(Bundle b){super.onCreate(b);if(b!=null)docSpace=b.getString("space","Perso");
-   getWindow().setStatusBarColor(Color.rgb(250,248,241));getWindow().setNavigationBarColor(Color.WHITE);
-   getWindow().getDecorView().setSystemUiVisibility(8192|16);
-   w=new WebView(this);setContentView(w);w.getSettings().setJavaScriptEnabled(true);w.getSettings().setDomStorageEnabled(true);
-   w.getSettings().setAllowFileAccess(false);w.getSettings().setAllowContentAccess(false);
-   w.setWebViewClient(new WebViewClient(){
-     public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;}
-     public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){
-       String path=r.getUrl().getPath();try{if("https://jour.invalid".equals(r.getUrl().getScheme()+"://"+r.getUrl().getAuthority()) && Arrays.asList("/index.html","/app.js","/style.css").contains(path))
-         return new WebResourceResponse(path.endsWith("html")?"text/html":path.endsWith("js")?"application/javascript":"text/css","utf-8",getAssets().open(path.substring(1)));
-       }catch(IOException ignored){}
-       return new WebResourceResponse("text/plain","utf-8",new ByteArrayInputStream(new byte[0]));}
-     public void onPageFinished(WebView v,String url){ready=true;deliver();}
-   });
-   w.setWebChromeClient(new WebChromeClient(){public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> cb,FileChooserParams params){
-     if(chooser!=null)chooser.onReceiveValue(null);chooser=cb;
-     Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
-     String[] types=params.getAcceptTypes();i.setType(types.length>0&&!types[0].isEmpty()?types[0]:"*/*");
-     try{startActivityForResult(i,11);}catch(Exception e){chooser.onReceiveValue(null);chooser=null;}return true;}});
-   w.addJavascriptInterface(new Bridge(),"Device");w.loadUrl("https://jour.invalid/index.html");
- }
- protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);if(ready)deliver();}
- void deliver(){Intent i=getIntent();if(i==null)return;
-   if(Intent.ACTION_SEND.equals(i.getAction())){String t=i.getStringExtra(Intent.EXTRA_TEXT);if(t!=null)js("receive("+JSONObject.quote(t)+","+JSONObject.quote(i.getStringExtra(Intent.EXTRA_SUBJECT)==null?"":i.getStringExtra(Intent.EXTRA_SUBJECT))+")");}
-   else if(i.hasExtra("task"))js("openTask("+i.getIntExtra("task",0)+")");setIntent(new Intent());}
- String docSpace="Perso";
- protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putString("space",docSpace);}
- void importDoc(Uri u){String space=docSpace;new Thread(()->{
- String id=UUID.randomUUID().toString();File f=new File(getFilesDir(),id);
- try{String name="Document";try(Cursor c=getContentResolver().query(u,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())name=c.getString(0);}
- try(InputStream in=getContentResolver().openInputStream(u);OutputStream out=new FileOutputStream(f)){byte[] buf=new byte[32768];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);}
- getSharedPreferences("docTypes",0).edit().putString(id,getContentResolver().getType(u)).apply();getSharedPreferences("docNames",0).edit().putString(id,name).apply();
- js("documentAdded("+JSONObject.quote(id)+","+JSONObject.quote(name)+","+JSONObject.quote(space)+")");}catch(Exception e){f.delete();js("toast('Import impossible')");}}).start();}
- protected void onActivityResult(int req,int code,Intent i){super.onActivityResult(req,code,i);if(req==12&&code==RESULT_OK&&i!=null&&i.getData()!=null)importDoc(i.getData());if(req==11&&chooser!=null){chooser.onReceiveValue(code==RESULT_OK&&i!=null&&i.getData()!=null?new Uri[]{i.getData()}:null);chooser=null;}}
- public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);js("render()");}
- public void onBackPressed(){w.evaluateJavascript("back()",r->{if("false".equals(r))super.onBackPressed();});}
- public class Bridge{
+    static final String ORIGIN = "https://jour.invalid";
+    static final List<String> ASSETS =
+            Arrays.asList("/index.html", "/dates.js", "/app.js", "/style.css");
+    static final int REQ_FILE_CHOOSER = 11;
+    static final int REQ_IMPORT_DOC = 12;
+    static final int REQ_DICTATION = 13;
+    static final int REQ_BACKUP = 14;
+    static final int REQ_RESTORE = 15;
+    static final String DOC_ID = "[a-f0-9-]{36}";
 
- @JavascriptInterface public void pickDoc(String space){docSpace=space;runOnUiThread(()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),12));}
- @JavascriptInterface public void openDoc(String id){if(!id.matches("[a-f0-9-]{36}"))return;runOnUiThread(()->{try{Uri u=Uri.parse("content://fr.jour.assistant.files/"+id);startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(u,getContentResolver().getType(u)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));}catch(Exception e){Toast.makeText(Main.this,"Aucun lecteur disponible",0).show();}});}
- @JavascriptInterface public void model(String address,String model,String request,String token){new Thread(()->{
- java.net.HttpURLConnection conn=null;try{java.net.URL url=new java.net.URL(address);if(!"https".equals(url.getProtocol())||url.getUserInfo()!=null)throw new IOException();
- conn=(java.net.HttpURLConnection)url.openConnection();conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(10000);conn.setReadTimeout(60000);conn.setRequestMethod("POST");conn.setDoOutput(true);conn.setRequestProperty("Content-Type","application/json");
- JSONObject payload=new JSONObject().put("model",model).put("stream",false).put("format","json").put("system","Analyse une demande en français. Renvoie un objet JSON avec action parmi task,note,buy et title, space (Pro/Perso), urgent et important (booléens), reminder (date ISO locale YYYY-MM-DDTHH:mm ou chaîne vide). Prends en compte la date locale fournie.").put("prompt",request);
- try(OutputStream o=conn.getOutputStream()){o.write(payload.toString().getBytes("UTF-8"));}
- StringBuilder data=new StringBuilder();try(BufferedReader br=new BufferedReader(new InputStreamReader(conn.getInputStream(),"UTF-8"))){String line;while((line=br.readLine())!=null&&data.length()<64000)data.append(line);}
- js("modelResult("+JSONObject.quote(token)+","+JSONObject.quote(new JSONObject(data.toString()).getString("response"))+")");
- }catch(Exception e){js("modelResult("+JSONObject.quote(token)+",null)");}finally{if(conn!=null)conn.disconnect();}}).start();}
+    WebView web;
+    ValueCallback<Uri[]> chooser;
+    boolean ready;
+    String docSpace = "Perso";
+    String dictationToken = "";
+    char[] pendingPassword;
+    String pendingBackup;
+    String pendingDocIds;
+    volatile String restoredData;
 
-   @JavascriptInterface public void vault(){runOnUiThread(()->startActivity(new Intent(Main.this,Vault.class)));}
+    /** Exécute du JavaScript dans la page, depuis n'importe quel fil. */
+    void js(String script) {
+        runOnUiThread(() -> web.evaluateJavascript(script, null));
+    }
 
-   @JavascriptInterface public void alarm(int id,long when,String title){Reminder.set(Main.this,id,when,title);if(when>0&&Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=0)runOnUiThread(()->requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},2));}
-   @JavascriptInterface public void access(String type){runOnUiThread(()->{try{if(type.equals("usage"))startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));else if(type.equals("calendar"))requestPermissions(new String[]{Manifest.permission.READ_CALENDAR},3);else if(type.equals("event"))startActivity(new Intent(Intent.ACTION_INSERT,CalendarContract.Events.CONTENT_URI));}catch(Exception e){Toast.makeText(Main.this,"Application indisponible",0).show();}});}
-   @JavascriptInterface public String agenda(){
-    if(checkSelfPermission(Manifest.permission.READ_CALENDAR)!=0)return "null";
-    JSONArray out=new JSONArray();long now=System.currentTimeMillis();Uri.Builder u=CalendarContract.Instances.CONTENT_URI.buildUpon();ContentUris.appendId(u,now);ContentUris.appendId(u,now+86400000L);
-    try(Cursor c=getContentResolver().query(u.build(),new String[]{"title","begin","calendar_displayName"},null,null,"begin ASC")){
-    while(c!=null&&c.moveToNext()&&out.length()<20)out.put(new JSONArray().put(c.getString(0)).put(c.getLong(1)).put(c.getString(2)));}catch(Exception e){return "null";}return out.toString();}
-   @JavascriptInterface public String usage(int days){
-    AppOpsManager a=(AppOpsManager)getSystemService(APP_OPS_SERVICE);if(a.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS,android.os.Process.myUid(),getPackageName())!=AppOpsManager.MODE_ALLOWED)return "null";
-    Calendar cal=Calendar.getInstance();cal.set(Calendar.HOUR_OF_DAY,0);cal.set(Calendar.MINUTE,0);cal.set(Calendar.SECOND,0);cal.set(Calendar.MILLISECOND,0);cal.add(Calendar.DATE,days==7?-6:0);
-    long start=cal.getTimeInMillis(),now=System.currentTimeMillis();UsageStatsManager m=(UsageStatsManager)getSystemService(USAGE_STATS_SERVICE);
-    UsageEvents ev=m.queryEvents(start-86400000L,now);Map<String,Long> totals=new HashMap<>();String active=null;long since=start;
-    UsageEvents.Event e=new UsageEvents.Event();while(ev!=null&&ev.hasNextEvent()){ev.getNextEvent(e);int t=e.getEventType();
-    if(t==1||(t==2&&e.getPackageName().equals(active))||t==15||t==26){long at=Math.max(start,e.getTimeStamp());
-    if(active!=null)totals.put(active,totals.getOrDefault(active,0L)+Math.max(0,at-since));active=t==1?e.getPackageName():null;since=at;}}
-    if(active!=null)totals.put(active,totals.getOrDefault(active,0L)+now-since);
-    JSONArray out=new JSONArray();for(String p:totals.keySet())if(totals.get(p)>0){String name=p;try{name=getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(p,0)).toString();}catch(Exception ignored){}out.put(new JSONArray().put(name).put(totals.get(p)));}return out.toString();}
- }
+    static String quote(String value) {
+        return JSONObject.quote(value == null ? "" : value);
+    }
+
+    @Override
+    public void onCreate(Bundle state) {
+        super.onCreate(state);
+        if (state != null) docSpace = state.getString("space", "Perso");
+        getWindow().setStatusBarColor(Color.rgb(250, 248, 241));
+        getWindow().setNavigationBarColor(Color.WHITE);
+        getWindow()
+                .getDecorView()
+                .setSystemUiVisibility(
+                        View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                                | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+
+        web = new WebView(this);
+        setContentView(web);
+        web.getSettings().setJavaScriptEnabled(true);
+        web.getSettings().setDomStorageEnabled(true);
+        web.getSettings().setAllowFileAccess(false);
+        web.getSettings().setAllowContentAccess(false);
+        web.setWebViewClient(
+                new WebViewClient() {
+                    @Override
+                    public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                        return true; // aucune navigation hors de l'application
+                    }
+
+                    @Override
+                    public WebResourceResponse shouldInterceptRequest(
+                            WebView v, WebResourceRequest r) {
+                        Uri url = r.getUrl();
+                        String path = url.getPath();
+                        boolean ours =
+                                ORIGIN.equals(url.getScheme() + "://" + url.getAuthority())
+                                        && ASSETS.contains(path);
+                        if (ours) {
+                            try {
+                                return new WebResourceResponse(
+                                        mime(path), "utf-8", getAssets().open(path.substring(1)));
+                            } catch (IOException ignored) {
+                            }
+                        }
+                        return new WebResourceResponse(
+                                "text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+                    }
+
+                    @Override
+                    public void onPageFinished(WebView v, String url) {
+                        ready = true;
+                        deliver();
+                    }
+                });
+        web.setWebChromeClient(
+                new WebChromeClient() {
+                    @Override
+                    public boolean onShowFileChooser(
+                            WebView v, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                        if (chooser != null) chooser.onReceiveValue(null);
+                        chooser = callback;
+                        String[] types = params.getAcceptTypes();
+                        Intent i =
+                                new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                                        .addCategory(Intent.CATEGORY_OPENABLE)
+                                        .setType(
+                                                types.length > 0 && !types[0].isEmpty()
+                                                        ? types[0]
+                                                        : "*/*");
+                        try {
+                            startActivityForResult(i, REQ_FILE_CHOOSER);
+                        } catch (Exception e) {
+                            chooser.onReceiveValue(null);
+                            chooser = null;
+                        }
+                        return true;
+                    }
+                });
+        web.addJavascriptInterface(new Bridge(), "Device");
+        web.loadUrl(ORIGIN + "/index.html");
+    }
+
+    static String mime(String path) {
+        if (path.endsWith(".html")) return "text/html";
+        if (path.endsWith(".js")) return "application/javascript";
+        return "text/css";
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (ready) deliver();
+    }
+
+    /** Transmet à la page un partage reçu, une notification touchée ou un raccourci. */
+    void deliver() {
+        Intent i = getIntent();
+        if (i == null) return;
+        if (Intent.ACTION_SEND.equals(i.getAction())) {
+            String text = i.getStringExtra(Intent.EXTRA_TEXT);
+            String subject = i.getStringExtra(Intent.EXTRA_SUBJECT);
+            if (text != null) js("receive(" + quote(text) + "," + quote(subject) + ")");
+        } else if (i.hasExtra("task")) {
+            js("openTask(" + i.getIntExtra("task", 0) + ")");
+        } else if (i.hasExtra("quick")) {
+            js("quick(" + quote(i.getStringExtra("quick")) + ")");
+        }
+        setIntent(new Intent());
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putString("space", docSpace);
+    }
+
+    /** Copie un document choisi dans le stockage privé de l'application. */
+    void importDoc(Uri uri) {
+        String space = docSpace;
+        new Thread(
+                        () -> {
+                            String id = UUID.randomUUID().toString();
+                            File file = new File(getFilesDir(), id);
+                            try {
+                                String name = "Document";
+                                try (Cursor c =
+                                        getContentResolver()
+                                                .query(
+                                                        uri,
+                                                        new String[] {OpenableColumns.DISPLAY_NAME},
+                                                        null,
+                                                        null,
+                                                        null)) {
+                                    if (c != null && c.moveToFirst()) name = c.getString(0);
+                                }
+                                try (InputStream in = getContentResolver().openInputStream(uri);
+                                        OutputStream out = new FileOutputStream(file)) {
+                                    Backup.copy(in, out);
+                                }
+                                getSharedPreferences("docTypes", 0)
+                                        .edit()
+                                        .putString(id, getContentResolver().getType(uri))
+                                        .apply();
+                                getSharedPreferences("docNames", 0)
+                                        .edit()
+                                        .putString(id, name)
+                                        .apply();
+                                js(
+                                        "documentAdded("
+                                                + quote(id)
+                                                + ","
+                                                + quote(name)
+                                                + ","
+                                                + quote(space)
+                                                + ")");
+                            } catch (Exception e) {
+                                file.delete();
+                                js("toast('Import impossible')");
+                            }
+                        })
+                .start();
+    }
+
+    @Override
+    protected void onActivityResult(int request, int code, Intent data) {
+        super.onActivityResult(request, code, data);
+        Uri uri = code == RESULT_OK && data != null ? data.getData() : null;
+        if (request == REQ_IMPORT_DOC && uri != null) importDoc(uri);
+        if (request == REQ_FILE_CHOOSER && chooser != null) {
+            chooser.onReceiveValue(uri != null ? new Uri[] {uri} : null);
+            chooser = null;
+        }
+        if (request == REQ_DICTATION) {
+            String text = null;
+            if (code == RESULT_OK && data != null) {
+                ArrayList<String> results =
+                        data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+                if (results != null && !results.isEmpty()) text = results.get(0);
+            }
+            js(
+                    "dictated("
+                            + quote(dictationToken)
+                            + ","
+                            + (text == null ? "null" : quote(text))
+                            + ")");
+        }
+        if (request == REQ_BACKUP) writeBackup(uri);
+        if (request == REQ_RESTORE) readBackup(uri);
+    }
+
+    void writeBackup(Uri uri) {
+        char[] password = pendingPassword;
+        String data = pendingBackup;
+        String docIds = pendingDocIds;
+        pendingPassword = null;
+        pendingBackup = null;
+        pendingDocIds = null;
+        if (uri == null || password == null || data == null) {
+            if (password != null) Arrays.fill(password, '\0');
+            js("backupDone(false,'')");
+            return;
+        }
+        new Thread(
+                        () -> {
+                            try (OutputStream out =
+                                    getContentResolver().openOutputStream(uri, "wt")) {
+                                Backup.write(this, out, password, data, new JSONArray(docIds));
+                                js("backupDone(true,'')");
+                            } catch (Exception e) {
+                                js("backupDone(false," + quote("Écriture impossible") + ")");
+                            } finally {
+                                Arrays.fill(password, '\0');
+                            }
+                        })
+                .start();
+    }
+
+    void readBackup(Uri uri) {
+        char[] password = pendingPassword;
+        pendingPassword = null;
+        if (uri == null || password == null) {
+            if (password != null) Arrays.fill(password, '\0');
+            js("restoreFailed('')");
+            return;
+        }
+        new Thread(
+                        () -> {
+                            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                                restoredData = Backup.read(this, in, password);
+                                js("restoreReady()");
+                            } catch (Backup.WrongPassword e) {
+                                js(
+                                        "restoreFailed("
+                                                + quote("Mot de passe incorrect ou fichier abîmé")
+                                                + ")");
+                            } catch (Exception e) {
+                                js(
+                                        "restoreFailed("
+                                                + quote("Ce fichier n’est pas une sauvegarde lisible")
+                                                + ")");
+                            } finally {
+                                Arrays.fill(password, '\0');
+                            }
+                        })
+                .start();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] grants) {
+        super.onRequestPermissionsResult(request, permissions, grants);
+        js("render()");
+    }
+
+    @Override
+    public void onBackPressed() {
+        web.evaluateJavascript(
+                "back()",
+                result -> {
+                    if ("false".equals(result)) super.onBackPressed();
+                });
+    }
+
+    void askNotifications() {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED)
+            runOnUiThread(
+                    () ->
+                            requestPermissions(
+                                    new String[] {Manifest.permission.POST_NOTIFICATIONS}, 2));
+    }
+
+    /** Fonctions appelées par la page sous le nom « Device ». */
+    public class Bridge {
+
+        @JavascriptInterface
+        public void pickDoc(String space) {
+            docSpace = space;
+            runOnUiThread(
+                    () ->
+                            startActivityForResult(
+                                    new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                                            .setType("*/*")
+                                            .addCategory(Intent.CATEGORY_OPENABLE),
+                                    REQ_IMPORT_DOC));
+        }
+
+        @JavascriptInterface
+        public void openDoc(String id) {
+            if (id == null || !id.matches(DOC_ID)) return;
+            runOnUiThread(
+                    () -> {
+                        try {
+                            Uri uri = Uri.parse("content://fr.jour.assistant.files/" + id);
+                            startActivity(
+                                    new Intent(Intent.ACTION_VIEW)
+                                            .setDataAndType(uri, getContentResolver().getType(uri))
+                                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+                        } catch (Exception e) {
+                            Toast.makeText(Main.this, "Aucun lecteur disponible", Toast.LENGTH_SHORT)
+                                    .show();
+                        }
+                    });
+        }
+
+        @JavascriptInterface
+        public void deleteDoc(String id) {
+            if (id == null || !id.matches(DOC_ID)) return;
+            new File(getFilesDir(), id).delete();
+            getSharedPreferences("docTypes", 0).edit().remove(id).apply();
+            getSharedPreferences("docNames", 0).edit().remove(id).apply();
+        }
+
+        /** Analyse par un serveur Ollama personnel. */
+        @JavascriptInterface
+        public void model(String address, String model, String request, String token) {
+            new Thread(() -> answer(token, () -> Ai.ollama(address, model, request))).start();
+        }
+
+        /** Analyse par l'API Claude avec la clé enregistrée sur le téléphone. */
+        @JavascriptInterface
+        public void claude(String model, String request, String token) {
+            new Thread(() -> answer(token, () -> Ai.claude(Main.this, model, request))).start();
+        }
+
+        @JavascriptInterface
+        public boolean claudeKey(String key) {
+            try {
+                if (key == null || key.trim().isEmpty()) Secrets.remove(Main.this, "claude");
+                else Secrets.put(Main.this, "claude", key.trim());
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean claudeReady() {
+            return Secrets.has(Main.this, "claude");
+        }
+
+        @JavascriptInterface
+        public void vault() {
+            runOnUiThread(() -> startActivity(new Intent(Main.this, Vault.class)));
+        }
+
+        /** Programme (when > 0) ou annule (when = 0) le rappel d'une tâche. */
+        @JavascriptInterface
+        public void alarm(int id, long when, String title, String repeat) {
+            Reminder.set(Main.this, id, when, title, repeat);
+            if (when > 0) askNotifications();
+        }
+
+        @JavascriptInterface
+        public void access(String type) {
+            runOnUiThread(
+                    () -> {
+                        try {
+                            if ("usage".equals(type))
+                                startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+                            else if ("calendar".equals(type))
+                                requestPermissions(
+                                        new String[] {Manifest.permission.READ_CALENDAR}, 3);
+                            else if ("event".equals(type))
+                                startActivity(
+                                        new Intent(
+                                                Intent.ACTION_INSERT,
+                                                CalendarContract.Events.CONTENT_URI));
+                            else if ("notifications".equals(type)) askNotifications();
+                        } catch (Exception ignored) {
+                        }
+                    });
+        }
+
+        @JavascriptInterface
+        public String agenda() {
+            long now = System.currentTimeMillis();
+            JSONArray events = Briefing.events(Main.this, now, now + 86400000L, 20);
+            return events == null ? "null" : events.toString();
+        }
+
+        @JavascriptInterface
+        public String usage(int days) {
+            return usageStats(days);
+        }
+
+        /** Lance la dictée vocale d'Android (sans permission micro pour l'application). */
+        @JavascriptInterface
+        public void listen(String token) {
+            runOnUiThread(
+                    () -> {
+                        dictationToken = token;
+                        Intent i =
+                                new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                                        .putExtra(
+                                                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fr-FR")
+                                        .putExtra(RecognizerIntent.EXTRA_PROMPT, "Je t’écoute");
+                        try {
+                            startActivityForResult(i, REQ_DICTATION);
+                        } catch (ActivityNotFoundException e) {
+                            js("dictated(" + quote(token) + ",null,true)");
+                        }
+                    });
+        }
+
+        /** Briefing quotidien : heure < 0 pour le désactiver. */
+        @JavascriptInterface
+        public void briefing(int hour, int minute) {
+            Briefing.configure(Main.this, hour, minute);
+            if (hour >= 0) askNotifications();
+        }
+
+        @JavascriptInterface
+        public String briefingTime() {
+            return Briefing.time(Main.this);
+        }
+
+        @JavascriptInterface
+        public void briefingNow() {
+            askNotifications();
+            Briefing.post(Main.this);
+        }
+
+        /** Résumé que la page tient à jour pour le briefing. */
+        @JavascriptInterface
+        public void snapshot(String json) {
+            getSharedPreferences("briefing", 0).edit().putString("snapshot", json).apply();
+        }
+
+        @JavascriptInterface
+        public void backup(String password, String data, String docIds) {
+            if (password == null || password.length() < 8 || data == null) {
+                js("backupDone(false," + quote("Mot de passe de 8 caractères minimum") + ")");
+                return;
+            }
+            runOnUiThread(
+                    () -> {
+                        pendingPassword = password.toCharArray();
+                        pendingBackup = data;
+                        pendingDocIds = docIds == null ? "[]" : docIds;
+                        String day =
+                                new SimpleDateFormat("yyyy-MM-dd", Locale.FRANCE)
+                                        .format(new Date());
+                        Intent i =
+                                new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                                        .addCategory(Intent.CATEGORY_OPENABLE)
+                                        .setType("application/octet-stream")
+                                        .putExtra(
+                                                Intent.EXTRA_TITLE,
+                                                "yellow-assistant-" + day + ".yab");
+                        startActivityForResult(i, REQ_BACKUP);
+                    });
+        }
+
+        @JavascriptInterface
+        public void restore(String password) {
+            if (password == null || password.isEmpty()) {
+                js("restoreFailed(" + quote("Mot de passe requis") + ")");
+                return;
+            }
+            runOnUiThread(
+                    () -> {
+                        pendingPassword = password.toCharArray();
+                        startActivityForResult(
+                                new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                                        .addCategory(Intent.CATEGORY_OPENABLE)
+                                        .setType("*/*"),
+                                REQ_RESTORE);
+                    });
+        }
+
+        /** Données d'une sauvegarde déchiffrée, remises une seule fois à la page. */
+        @JavascriptInterface
+        public String restoredData() {
+            String data = restoredData;
+            restoredData = null;
+            return data;
+        }
+    }
+
+    interface Call {
+        String run() throws Exception;
+    }
+
+    /** Renvoie à la page la réponse d'un modèle, ou un message d'erreur lisible. */
+    void answer(String token, Call call) {
+        try {
+            js("modelResult(" + quote(token) + "," + quote(call.run()) + ")");
+        } catch (Ai.Failure f) {
+            js("modelResult(" + quote(token) + ",null," + quote(f.getMessage()) + ")");
+        } catch (Exception e) {
+            js("modelResult(" + quote(token) + ",null)");
+        }
+    }
+
+    /** Temps passé par application depuis minuit (days = 1) ou sur 7 jours. */
+    String usageStats(int days) {
+        AppOpsManager ops = (AppOpsManager) getSystemService(APP_OPS_SERVICE);
+        if (ops.checkOpNoThrow(
+                        AppOpsManager.OPSTR_GET_USAGE_STATS,
+                        android.os.Process.myUid(),
+                        getPackageName())
+                != AppOpsManager.MODE_ALLOWED) return "null";
+        Calendar cal = Calendar.getInstance();
+        cal.set(Calendar.HOUR_OF_DAY, 0);
+        cal.set(Calendar.MINUTE, 0);
+        cal.set(Calendar.SECOND, 0);
+        cal.set(Calendar.MILLISECOND, 0);
+        cal.add(Calendar.DATE, days == 7 ? -6 : 0);
+        long start = cal.getTimeInMillis();
+        long now = System.currentTimeMillis();
+        UsageStatsManager manager = (UsageStatsManager) getSystemService(USAGE_STATS_SERVICE);
+        UsageEvents events = manager.queryEvents(start - 86400000L, now);
+        Map<String, Long> totals = new HashMap<>();
+        String active = null;
+        long since = start;
+        UsageEvents.Event e = new UsageEvents.Event();
+        while (events != null && events.hasNextEvent()) {
+            events.getNextEvent(e);
+            int type = e.getEventType();
+            boolean resumed = type == UsageEvents.Event.ACTIVITY_RESUMED;
+            boolean paused =
+                    type == UsageEvents.Event.ACTIVITY_PAUSED
+                            && e.getPackageName().equals(active);
+            boolean screenOff = type == 15 || type == 26; // écran éteint, arrêt du téléphone
+            if (resumed || paused || screenOff) {
+                long at = Math.max(start, e.getTimeStamp());
+                if (active != null)
+                    totals.put(active, totals.getOrDefault(active, 0L) + Math.max(0, at - since));
+                active = resumed ? e.getPackageName() : null;
+                since = at;
+            }
+        }
+        if (active != null) totals.put(active, totals.getOrDefault(active, 0L) + now - since);
+        JSONArray out = new JSONArray();
+        PackageManager pm = getPackageManager();
+        for (Map.Entry<String, Long> entry : totals.entrySet()) {
+            if (entry.getValue() <= 0) continue;
+            String name = entry.getKey();
+            try {
+                name = pm.getApplicationLabel(pm.getApplicationInfo(name, 0)).toString();
+            } catch (Exception ignored) {
+            }
+            out.put(new JSONArray().put(name).put(entry.getValue()));
+        }
+        return out.toString();
+    }
 }
