@@ -208,7 +208,6 @@ const db = Object.assign(
     docs: [],
     notes: [],
     goods: [],
-    lists: [],
     podcasts: [],
     meteoDays: 7,
     rules: {},
@@ -2303,8 +2302,41 @@ function ruleForm(x) {
   );
   btn(f, "Fermer", closeBox);
 }
-function newNote(space = scope(), title = "", body = "", sticky = false) {
-  const n = { id: db.next++, space, title, sticky, blocks: [{ type: "texte", value: body }] };
+const NOTE_TYPES = {text: "Note", list: "Liste", sticky: "Post-it"};
+
+function migrateNotes() {
+  let changed = false;
+  for (const note of db.notes) {
+    if (!note.kind) {
+      note.kind = note.sticky ? "sticky" : "text";
+      delete note.sticky;
+      changed = true;
+    }
+  }
+  if (Array.isArray(db.lists)) {
+    const ids = new Set(db.notes.map(n => n.id));
+    for (const list of db.lists) {
+      let id = list.id;
+      while (id == null || ids.has(id)) id = db.next++;
+      ids.add(id);
+      db.notes.push({id, kind:"list", space:list.space, title:list.title,
+        blocks:list.rows.map(it => ({type:"case", value:it.title, done:!!it.done}))});
+    }
+    delete db.lists;
+    changed = true;
+  }
+  if (changed) save();
+}
+
+function chooseNoteType() {
+  const f = openBox("Nouvelle note");
+  for (const [kind,label] of Object.entries(NOTE_TYPES))
+    btn(f, label, () => { closeBox(); editNote(newNote(scope(), "", "", kind)); });
+  btn(f, "Annuler", closeBox, "text");
+}
+
+function newNote(space = scope(), title = "", body = "", kind = "text") {
+  const n = { id: db.next++, space, title, kind, blocks: kind === "list" ? [] : [{ type: "texte", value: body }] };
   db.notes.unshift(n);
   save();
   return n;
@@ -2419,6 +2451,7 @@ function noteText(n) {
 // Post-it lu en entier : titre, tout le texte, cases cochables sur place.
 function postIt(p, n) {
   const s = put(p, "article", "", "postit");
+  noteHold(s, n);
   s.tabIndex = 0;
   s.setAttribute("role", "button");
   s.setAttribute("aria-label", "Modifier le post-it " + (n.title || ""));
@@ -2468,7 +2501,7 @@ async function exportNote(note, editor) {
   $("print-note")?.remove();
   const sheet = put(document.body, "article");
   sheet.id = "print-note";
-  put(sheet, "h1", note.title || (note.sticky ? "Post-it" : "Note rapide"));
+  put(sheet, "h1", note.title || NOTE_TYPES[note.kind]);
   put(sheet, "small", note.space);
   const canvases = [...editor.querySelectorAll("canvas")];
   try {
@@ -2493,33 +2526,53 @@ async function exportNote(note, editor) {
     Device.printNote(note.title || "Note Yellow");
   } catch { sheet.remove(); toast("Export impossible : vérifie les images de la note."); }
 }
-function noteEditor() {
-  const n = db.notes.find((x) => x.id === noteId);
-  if (!n) return go("Organiser");
-  const c = card(n.sticky ? "Post-it" : "Note rapide", n.sticky ? "sun" : "");
-  btn(c, "‹ Notes", () => go("Organiser", "Notes"));
-  btn(c, "Exporter en PDF", () => exportNote(n, c));
-  if (n.sticky) btn(c, "Supprimer le post-it", () => {
-    if (!confirm("Supprimer ce post-it ?")) return;
-    db.notes = db.notes.filter(note => note.id !== n.id);
-    save();
+function deleteNote(n) {
+  const f = openBox("Supprimer la note ?");
+  put(f, "p", n.title || NOTE_TYPES[n.kind]);
+  btn(f, "Annuler", closeBox);
+  btn(f, "Supprimer", () => {
+    const before = db.notes;
+    db.notes = before.filter(note => note.id !== n.id);
+    if (!save()) { db.notes = before; return; }
     const ids = n.blocks.filter(b => b.type === "image" &&
       !db.notes.some(other => other.blocks.some(block => block.type === "image" && block.id === b.id))).map(b => b.id);
     if (ids.length) photos().then(dbi => {
       const store = dbi.transaction("images", "readwrite").objectStore("images");
       for (const id of ids) store.delete(id);
     }).catch(() => toast("Nettoyage des images indisponible"));
+    closeBox();
     go("Organiser", "Notes");
-  });
+  }, "primary");
+}
+
+function noteHold(card, note) {
+  let held = false;
+  card.addEventListener("pointerdown", () => { held = false; });
+  card.addEventListener("click", e => {
+    if (held) { e.preventDefault(); e.stopImmediatePropagation(); held = false; }
+  }, true);
+  longPress(card, () => { held = true; pressed = false; deleteNote(note); });
+}
+
+function noteEditor() {
+  const n = db.notes.find((x) => x.id === noteId);
+  if (!n) return go("Organiser");
+  $("heading").textContent = NOTE_TYPES[n.kind];
+  const c = card(n.title || "Sans titre", n.kind === "sticky" ? "sun" : "");
+  btn(c, "‹ Notes", () => go("Organiser", "Notes"));
+  btn(c, "Exporter en PDF", () => exportNote(n, c));
+  round(c, "trash", "Supprimer la note", () => deleteNote(n));
   const title = field(c, "Titre (facultatif)", n.title);
   title.oninput = () => {
     n.title = title.value;
+    c.querySelector("h2").textContent = n.title || "Sans titre";
     save();
   };
   select(c, "Espace", SPACES, n.space).onchange = (e) => {
     n.space = e.target.value;
     save();
   };
+  if (n.kind === "list") return listItems(c, n);
   for (const b of n.blocks) {
     const p = put(c, "div", "", "entry");
     if (b.type === "texte") {
@@ -2817,29 +2870,9 @@ function catsBox() {
   );
   btn(a, "Terminé", finish, "text");
 }
-function lists() {
-  const c = card("Mes listes");
-  btn(c, "Créer une liste", () => {
-    const f = openBox("Nouvelle liste");
-    const title = field(f, "Nom"),
-      sp = select(f, "Espace", SPACES, scope());
-    btn(
-      f,
-      "Créer",
-      () => {
-        if (!title.value.trim()) return;
-        db.lists.push({ id: db.next++, title: title.value.trim(), space: sp.value, rows: [] });
-        finish();
-      },
-      "primary",
-    );
-    btn(f, "Annuler", closeBox);
-  });
-  for (const x of db.lists.filter(visible)) {
-    const p = card(x.title);
-    put(p, "small", x.space);
-    for (const it of x.rows) {
-      const box = field(p, " " + it.title, it.done, "checkbox");
+function listItems(p, x) {
+    for (const it of x.blocks) {
+      const box = field(p, " " + it.value, it.done, "checkbox");
       box.onchange = () => { it.done = box.checked; save(); };
       const label = box.parentNode;
       let held = false;
@@ -2848,29 +2881,29 @@ function lists() {
       longPress(label, () => {
         held = true;
         const f = openBox("Modifier l’élément");
-        const edit = field(f, "Texte", it.title);
-        edit.oninput = () => { if (edit.value.trim()) { it.title = edit.value.trim(); save(); label.firstChild.textContent = " " + it.title; } };
-        btn(f, "Supprimer", () => { if (confirm("Supprimer cet élément ?")) { x.rows = x.rows.filter(v => v !== it); finish(); } });
+        const edit = field(f, "Texte", it.value);
+        edit.oninput = () => { if (edit.value.trim()) { it.value = edit.value.trim(); save(); label.firstChild.textContent = " " + it.value; } };
+        btn(f, "Supprimer", () => { if (confirm("Supprimer cet élément ?")) { x.blocks = x.blocks.filter(v => v !== it); finish(); } });
         btn(f, "Fermer", finish);
       });
     }
     const i = field(p, "Nouvel élément");
+    i.id = "new-list-item";
     let draft;
     i.oninput = () => {
       const title = i.value.trim();
       if (!title) {
-        if (draft) x.rows = x.rows.filter(it => it !== draft);
+        if (draft) x.blocks = x.blocks.filter(it => it !== draft);
         draft = null;
       } else {
-        if (!draft) { draft = {title, done:false}; x.rows.push(draft); }
-        draft.title = title;
+        if (!draft) { draft = {type:"case", value:title, done:false}; x.blocks.push(draft); }
+        draft.value = title;
       }
       save();
     };
-    const next = () => { if (draft) { const index = [...$("root").children].indexOf(p); render(); $("root").children[index]?.querySelector('input:not([type=checkbox])')?.focus(); } };
+    const next = () => { if (draft) { render(); $("new-list-item")?.focus(); } };
     i.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); next(); } };
     btn(p, "Ajouter", next);
-  }
 }
 function documentAdded(id, name, space) {
   if (!db.docs.some((x) => x.id === id)) db.docs.unshift({ id, name, space });
@@ -2896,31 +2929,22 @@ function documents() {
 function organize() {
   if (sub === "Note rapide") return noteEditor();
   if (sub === "Courses") return shopping();
-  if (sub === "Listes") return lists();
   if (sub === "Documents") return documents();
   if (sub === "Sauvegarde") return backupPage();
   if (sub === "Réveil") return alarmPage();
   if (sub === "Notes") {
-    const c = card("Notes et post-it", "", "note", "var(--accent-ink)");
-    const a = put(c, "div", "", "actions");
-    ibtn(a, "plus", "Note", () => editNote(newNote()), "primary");
-    ibtn(a, "plus", "Post-it", () => editNote(newNote(scope(), "", "", true)));
+    const c = card("Mes notes", "", "note", "var(--accent-ink)");
+    ibtn(c, "plus", "Nouvelle note", chooseNoteType, "primary");
     const notes = db.notes.filter(visible);
-    const stickies = notes.filter((n) => n.sticky);
-    if (stickies.length) {
-      const wall = put($("root"), "div", "", "stickies");
-      for (const n of stickies) postIt(wall, n);
-    }
-    const others = notes.filter((n) => !n.sticky);
-    if (others.length) {
-      const l = card("Notes", "", "note", "var(--accent-ink)");
-      for (const n of others) {
-        const b = btn(l, "", () => editNote(n), "note-row");
-        put(b, "strong", n.title || "Sans titre");
-        const text = noteText(n);
-        if (text) put(b, "span", text, "note-preview");
-        put(b, "small", n.space, "muted");
-      }
+    const wall = put(c, "div", "", "notes-feed");
+    for (const n of notes) {
+      if (n.kind === "sticky") { postIt(wall, n); continue; }
+      const b = btn(wall, "", () => editNote(n), "note-row");
+      noteHold(b, n);
+      put(b, "strong", n.title || "Sans titre");
+      const text = n.kind === "list" ? n.blocks.filter(it => it.done).length + " / " + n.blocks.length + " cochés" : noteText(n);
+      if (text) put(b, "span", text, "note-preview");
+      put(b, "small", NOTE_TYPES[n.kind] + " · " + n.space, "muted");
     }
     if (!notes.length) put(c, "p", "Aucune note.", "muted");
     return;
@@ -2929,7 +2953,6 @@ function organize() {
   const g = put(h, "div", "", "tools");
   for (const [l, ic, color, fn] of [
     ["Courses", "cart", "var(--green)", () => go("Organiser", "Courses")],
-    ["Listes", "list", "var(--blue)", () => go("Organiser", "Listes")],
     ["Notes", "note", "var(--accent-ink)", () => go("Organiser", "Notes")],
     ["Documents", "doc", "var(--orange)", () => go("Organiser", "Documents")],
     ["Réveil", "alarm", "var(--orange)", () => go("Organiser", "Réveil")],
@@ -4361,6 +4384,7 @@ function sheetSwipe(d) {
   d.addEventListener("touchend", end);
   d.addEventListener("touchcancel", end);
 }
+migrateNotes();
 sheetSwipe($("dialog"));
 accts = accounts();
 pull();

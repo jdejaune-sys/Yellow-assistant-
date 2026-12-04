@@ -4,9 +4,11 @@ Assistant personnel Android en français (Android 9 ou ultérieur). L’accueil 
 
 Les articles des courses et de l’historique disposent d’une corbeille. Depuis une autre application, « Partager → Yellow Assistant » permet de ranger un ou plusieurs documents dans Pro ou Perso. Une sauvegarde .yab partagée seule ouvre la restauration par mot de passe.
 
+Les notes regroupent les notes de texte, les listes à cocher et les post-it. Un appui long sur leur carte ou la corbeille en haut de la note permet de les supprimer après confirmation. Les listes et post-it existants sont repris à la mise à jour.
+
 ## Installation
 
-Télécharger depuis le téléphone le fichier `releases/Yellow-Assistant-v0.3.7.apk`, puis l’ouvrir. Android demande d’autoriser l’installation depuis le navigateur. Play Protect peut afficher « Appli inconnue » et proposer une analyse : choisir « Plus de détails » puis « Installer quand même ». La mise à jour depuis une version précédente conserve les données.
+Télécharger depuis le téléphone le fichier `releases/Yellow-Assistant-v0.3.8.apk`, puis l’ouvrir. Android demande d’autoriser l’installation depuis le navigateur. Play Protect peut afficher « Appli inconnue » et proposer une analyse : choisir « Plus de détails » puis « Installer quand même ». La mise à jour depuis une version précédente conserve les données.
 
 L’application ne déclare volontairement aucune permission d’accès aux SMS, aux notifications des autres applications ou à l’accessibilité. Play Protect bloque l’installation hors Play Store des applications qui en déclarent, ce qui arrivait à la version 0.1.0.
 

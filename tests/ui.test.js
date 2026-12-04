@@ -601,7 +601,7 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
 
   // Post-it lisibles en entier
   const longText = "Appeler le notaire pour la signature, apporter le RIB, la pièce d’identité et le justificatif de domicile de moins de trois mois.";
-  await page.evaluate((t) => { const n = newNote("Perso", "Notaire", t, true); n.blocks.push({ type: "case", value: "Imprimer le compromis", done: false }); save(); go("Organiser", "Notes"); }, longText);
+  await page.evaluate((t) => { const n = newNote("Perso", "Notaire", t, "sticky"); n.blocks.push({ type: "case", value: "Imprimer le compromis", done: false }); save(); go("Organiser", "Notes"); }, longText);
   const postit = (await page.locator(".postit").first().textContent());
   check("Post-it en entier", postit.includes(longText) && postit.includes("Imprimer le compromis"));
   await page.locator(".postit label", { hasText: "Imprimer le compromis" }).locator("input").check();
@@ -609,7 +609,7 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   await page.screenshot({ path: OUT + "/notes.png", fullPage: true });
   await page.locator(".postit").first().click();
   await page.waitForTimeout(100);
-  check("Post-it ouvert en édition, texte entier visible", (await page.textContent("#heading")) === "Note rapide" && await page.evaluate(() => { const t = document.querySelector("main textarea"); return t.scrollHeight <= t.clientHeight + 4; }));
+  check("Post-it ouvert en édition, texte entier visible", (await page.textContent("#heading")) === "Post-it" && await page.evaluate(() => { const t = document.querySelector("main textarea"); return t.scrollHeight <= t.clientHeight + 4; }));
 
   // Sauvegarde avec une photo
   await page.evaluate(async () => { await storePhoto(4242, new Blob([new Uint8Array([1,2,3,250])], { type: "image/png" })); db.docs.push({ id: "123e4567-e89b-12d3-a456-426614174000", name: "Devis.pdf", space: "Pro" }); save(); });
@@ -641,10 +641,15 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   check("Restauration des photos : " + JSON.stringify(photoBack), JSON.stringify(photoBack) === "[1,2,3,250]");
 
   // L’édition d’un élément persiste même en quittant la liste sans toucher Ajouter.
-  await page.evaluate(() => { db.lists.push({id: db.next++, title:"À visiter", space:"Immobilier", rows:[]}); db.filter="Immobilier"; go("Organiser","Listes"); });
-  await page.getByLabel("Nouvel élément").last().fill("Arradon");
+  await page.evaluate(() => { db.lists=[{id:db.next++, title:"À visiter", space:"Immobilier", rows:[{title:"Auray centre",done:true}]}]; db.filter="Immobilier"; save(); });
   await page.reload();
-  await page.evaluate(() => go("Organiser","Listes"));
+  await page.evaluate(()=>go("Organiser","Notes"));
+  await page.getByRole("button",{name:/À visiter/}).click();
+  check("Ancienne liste convertie avec ses cases", await page.getByLabel("Auray centre",{exact:true}).isChecked());
+  await page.getByLabel("Nouvel élément").fill("Arradon");
+  await page.reload();
+  await page.evaluate(()=>go("Organiser","Notes"));
+  await page.getByRole("button",{name:/À visiter/}).click();
   const item = page.getByLabel("Arradon", {exact:true});
   check("Élément enregistré automatiquement", await item.count() === 1);
   const pos = await item.boundingBox();
@@ -652,12 +657,29 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   await page.getByLabel("Texte",{exact:true}).fill("Auray");
   await inDialog("Fermer");
   check("Appui long et modification", await page.getByLabel("Auray",{exact:true}).count() === 1);
-  await page.evaluate(() => { const n=newNote("Trading","Bilan du jour","Revoir la séance",true); n.blocks.push({type:"case",value:"Relire",done:true}); editNote(n); });
+  await page.evaluate(() => { const n=newNote("Trading","Bilan du jour","Revoir la séance","sticky"); n.blocks.push({type:"case",value:"Relire",done:true}); editNote(n); });
   await page.getByRole("button",{name:"Exporter en PDF",exact:true}).click();
   check("Export d’une note avec case cochée", (await calls()).some(x=>x[0]==="printNote"&&x[1]==="Bilan du jour") && (await page.locator("#print-note").textContent()).includes("☑ Relire"));
   await page.pdf({path:OUT+"/yellow-note-test.pdf"});
-  await page.getByRole("button",{name:"Supprimer le post-it"}).click();
+  await page.getByRole("button",{name:"Supprimer la note",exact:true}).click();
+  await inDialog("Supprimer");
   check("Post-it supprimé", !(await page.evaluate(()=>db.notes.some(n=>n.title==="Bilan du jour"))));
+  await page.evaluate(()=>{db.filter="Tout";go("Organiser","Notes")});
+  const listCard=page.getByRole("button",{name:/À visiter/});
+  const rect=await listCard.boundingBox();
+  await page.mouse.move(rect.x+15,rect.y+15);await page.mouse.down();await page.waitForTimeout(600);await page.mouse.up();
+  await inDialog("Annuler");
+  check("Annuler conserve la liste", await listCard.count()===1);
+  await page.mouse.move(rect.x+15,rect.y+15);await page.mouse.down();await page.waitForTimeout(600);await page.mouse.up();
+  await inDialog("Supprimer");
+  check("Suppression par appui long", await listCard.count()===0);
+  for (const type of ["Note", "Liste", "Post-it"]) {
+    await page.getByRole("button",{name:"Nouvelle note",exact:true}).click();
+    await page.locator("dialog").getByRole("button",{name:type,exact:true}).click();
+    check("Création du type "+type, await page.locator("#heading").textContent()===type);
+    await page.getByRole("button",{name:"Supprimer la note",exact:true}).click();
+    await inDialog("Supprimer");
+  }
   await page.evaluate(()=>go("Aujourd’hui"));
   check("Accueil personnalisé", (await page.textContent("#heading")).includes("Julien") && !!await page.textContent("#quote"));
   check("Aucune erreur JavaScript " + JSON.stringify(errors), errors.length === 0);
