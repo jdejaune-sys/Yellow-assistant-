@@ -55,6 +55,8 @@ public class Main extends Activity {
  public void onBackPressed(){w.evaluateJavascript("back()",r->{if("false".equals(r))super.onBackPressed();});}
  protected void onResume(){super.onResume();if(ready)js("syncInbox()");}
  public class Bridge{
+ @JavascriptInterface public boolean notificationAction(String key,boolean trash){return Inbox.act(key,trash);}
+
  @JavascriptInterface public void pickDoc(String space){docSpace=space;runOnUiThread(()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),12));}
  @JavascriptInterface public void openDoc(String id){if(!id.matches("[a-f0-9-]{36}"))return;runOnUiThread(()->{try{Uri u=Uri.parse("content://fr.jour.assistant.files/"+id);startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(u,getContentResolver().getType(u)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));}catch(Exception e){Toast.makeText(Main.this,"Aucun lecteur disponible",0).show();}});}
  @JavascriptInterface public void model(String address,String model,String request,String token){new Thread(()->{
