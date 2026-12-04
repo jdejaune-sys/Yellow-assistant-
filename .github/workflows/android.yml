@@ -37,8 +37,12 @@ jobs:
       - run: bash build.sh
       - name: Vérifier la distribution signée
         if: steps.version.outputs.signed == 'true'
+        env:
+          DISTRIBUTION_CERT: ec137338f49ef7050c7156ec7c42553352b5e158f172818785aed5a633840473
         run: |
-          "$BUILD_TOOLS/apksigner" verify --verbose "${{ steps.version.outputs.release }}"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "${{ steps.version.outputs.release }}" | tee signature.txt
+          # Une mise à jour doit être signée avec la clé de distribution, sinon Android la refuse.
+          grep -q "certificate SHA-256 digest: $DISTRIBUTION_CERT" signature.txt || { echo "::error::APK signé avec une autre clé que la clé de distribution"; exit 1; }
           python3 verify_payload.py out/Yellow-Assistant-unsigned.apk "${{ steps.version.outputs.release }}"
           cp "${{ steps.version.outputs.release }}" out/
       - uses: actions/upload-artifact@v4

@@ -2,3 +2,4 @@ out/
 *.jks
 *.keystore
 *.idsig
+*.p12

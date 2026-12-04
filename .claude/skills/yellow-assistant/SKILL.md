@@ -68,11 +68,17 @@ La CI exécute les deux premiers tests avant `build.sh`.
 2. Pousser : le workflow « Construire Yellow Assistant » compile et, faute de
    `releases/Yellow-Assistant-v<version>.apk`, publie l'APK non signé sur la branche
    `compilation-<sha du commit>`.
-3. Récupérer cet APK, le signer **avec la clé de distribution d'origine** (sinon Android refuse la
-   mise à jour et il faut désinstaller, ce qui efface les données), signatures v2 et v3, sans rien
-   modifier d'autre : `verify_payload.py` exige un contenu identique à la compilation.
+3. Récupérer cet APK et le signer **avec la clé de distribution** (sinon Android refuse la mise à
+   jour et il faut désinstaller, ce qui efface les données), sans rien modifier d'autre :
+   `verify_payload.py` exige un contenu identique à la compilation. La clé est conservée hors du
+   dépôt, dans le Google Drive du propriétaire (dossier privé « Yellow Assistant – clé de signature
+   (privé) ») : `yellow-assistant-release.p12`, alias `yellow`, mot de passe dans le LISEZ-MOI du
+   même dossier. Certificat SHA-256 :
+   `ec137338f49ef7050c7156ec7c42553352b5e158f172818785aed5a633840473` (vérifié par la CI).
+   `apksigner sign --ks yellow-assistant-release.p12 --ks-key-alias yellow --v1-signing-enabled false`
+   (minSdk 28 : la signature v2 suffit). Ne copier la clé que dans le scratchpad, jamais dans le dépôt.
 4. Ajouter l'APK signé dans `releases/` et pousser : la CI vérifie signature et contenu, puis
    `installation.yml` l'installe sur un émulateur (`smoke.sh`). Garder seulement la dernière
    version dans `releases/`.
 
-Ne jamais committer de keystore (`*.jks`, `*.keystore` sont ignorés) ni de mot de passe.
+Ne jamais committer de keystore (`*.jks`, `*.keystore`, `*.p12` sont ignorés) ni de mot de passe.
