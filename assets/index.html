@@ -2,7 +2,8 @@
 <html lang="fr">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f4f4f6" />
     <meta
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src blob: data:; frame-src 'none'; base-uri 'none'"
@@ -12,7 +13,11 @@
   </head>
   <body>
     <header>
-      <span id="date"></span>
+      <div class="top">
+        <span id="back"></span>
+        <span id="date"></span>
+        <span id="actions"></span>
+      </div>
       <h1 id="heading"></h1>
       <div id="filter"></div>
     </header>

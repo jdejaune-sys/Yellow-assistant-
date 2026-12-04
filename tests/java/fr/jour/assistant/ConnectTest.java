@@ -1,0 +1,221 @@
+package fr.jour.assistant;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Tests hors Android des connexions automatiques : client IMAP face à un serveur simulé,
+ * décodage MIME, chiffrement du relais MT5 (vecteur produit par un modèle Python de
+ * l'Expert Advisor) et scores de santé.
+ */
+public class ConnectTest {
+    static int fail = 0;
+
+    static void check(String label, boolean ok) {
+        System.out.println((ok ? "OK    " : "ÉCHEC ") + label);
+        if (!ok) fail++;
+    }
+
+    static byte[] bytes(String s) {
+        return s.getBytes(StandardCharsets.UTF_8);
+    }
+
+    static String literal(String content) {
+        return "{" + bytes(content).length + "}\r\n" + content;
+    }
+
+    public static void main(String[] args) throws Exception {
+        mime();
+        imap();
+        relay();
+        scores();
+        if (fail > 0) {
+            System.out.println(fail + " échec(s)");
+            System.exit(1);
+        }
+        System.out.println("Tous les tests de connexion passent");
+    }
+
+    static void mime() {
+        check("Mot encodé base64", Mime.words("=?UTF-8?B?UsOpdW5pb24gZGUgbGFuY2VtZW50?=").equals("Réunion de lancement"));
+        check(
+                "Caractère coupé entre deux mots encodés",
+                Mime.words("=?UTF-8?Q?R=C3?= =?UTF-8?Q?=A9union_projet?=").equals("Réunion projet"));
+        check("Mot ISO-8859-1 au milieu du texte", Mime.words("Re: =?ISO-8859-1?Q?Caf=E9?= demain").equals("Re: Café demain"));
+        String[] a = Mime.address("\"Dupont, Marie\" <marie@exemple.fr>");
+        check("Expéditeur entre guillemets", a[0].equals("Dupont, Marie") && a[1].equals("marie@exemple.fr"));
+        a = Mime.address("=?UTF-8?B?w4lsb2RpZQ==?= <elodie@exemple.fr>");
+        check("Expéditeur encodé", a[0].equals("Élodie") && a[1].equals("elodie@exemple.fr"));
+        a = Mime.address("noreply@banque.fr");
+        check("Adresse seule", a[0].equals("noreply@banque.fr"));
+
+        String alt =
+                "--b1\r\nContent-Type: text/plain; charset=\"utf-8\"\r\nContent-Transfer-Encoding:"
+                        + " quoted-printable\r\n\r\nBonjour Marie,=0D=0A=0D=0ALa r=C3=A9union est d=C3=A9plac=C3=A9e =\r\n"
+                        + "=C3=A0 jeudi 14 h.\r\n--b1\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p>HTML</p>\r\n--b1--\r\n";
+        String body = Mime.body("multipart/alternative; boundary=\"b1\"", null, bytes(alt), 500);
+        check("multipart/alternative : texte brut décodé (" + body.replace("\n", "⏎") + ")",
+                body.equals("Bonjour Marie,\n\nLa réunion est déplacée à jeudi 14 h."));
+
+        String html =
+                "<html><head><style>p{color:red}</style></head><body><p>Votre facture&nbsp;n&deg;42"
+                        + " de 89,90&nbsp;&euro; est disponible.</p><p>L&#39;&eacute;quipe</p></body></html>";
+        body = Mime.body("text/html; charset=utf-8", "7bit", bytes(html), 500);
+        check("HTML seul : balises et styles retirés (" + body.replace("\n", "⏎") + ")",
+                body.startsWith("Votre facture n") && body.contains("89,90 € est disponible.") && body.endsWith("L'équipe")
+                        && !body.contains("color"));
+
+        String mixed =
+                "--ext\r\nContent-Type: multipart/alternative; boundary=int\r\n\r\n--int\r\n"
+                        + "Content-Type: text/plain; charset=windows-1252\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+                        + "Q29tbWFuZGUgZXhw6WRp6WUggCBsaXZyYWlzb24gZGVtYWlu\r\n--int--\r\n--ext\r\n"
+                        + "Content-Type: application/pdf\r\n\r\nJVBERi0x\r\n--ext--";
+        body = Mime.body("multipart/mixed; boundary=ext", null, bytes(mixed), 500);
+        check("multipart imbriqué, base64 Windows-1252 (" + body + ")", body.equals("Commande expédiée € livraison demain"));
+
+        String truncated = "--b\r\nContent-Type: text/html\r\nContent-Transfer-Encoding: base64\r\n\r\nPHA+QWxsbyBsZSBjb25zZWlsPC9wPjxzdHlsZT5ib2R5e";
+        body = Mime.body("multipart/alternative; boundary=b", null, bytes(truncated), 500);
+        check("Aperçu tronqué au milieu d'un style (" + body + ")", body.equals("Allo le conseil"));
+
+        StringBuilder longText = new StringBuilder();
+        for (int i = 0; i < 300; i++) longText.append("mot ");
+        body = Mime.body(null, null, bytes(longText.toString()), 100);
+        check("Aperçu limité en longueur", body.length() <= 101 && body.endsWith("…"));
+    }
+
+    static void imap() throws Exception {
+        String headers1 =
+                "From: =?UTF-8?Q?Cabinet_Mart=C3=AEn?= <contact@cabinet.fr>\r\n"
+                        + "Subject: Devis =?UTF-8?B?w6AgdmFsaWRlcg==?= avant vendredi\r\n"
+                        + "Date: Thu, 03 Dec 2026 19:04:11 +0100\r\n"
+                        + "Content-Type: text/plain; charset=utf-8\r\n\r\n";
+        String text1 = "Bonjour,\r\nmerci de valider le devis ci-joint.\r\n";
+        String headers2 = "From: Banque <noreply@banque.fr>\r\nSubject: Relevé (disponible)\r\n\r\n";
+        String text2 = "Votre relevé de novembre est disponible.";
+        String server =
+                "* OK [CAPABILITY IMAP4rev1 SASL-IR X-GM-EXT-1 AUTH=XOAUTH2] Gimap ready\r\n"
+                        + "+ go ahead\r\n"
+                        + "Y1 OK [CAPABILITY IMAP4rev1 X-GM-EXT-1 UIDPLUS] marie@exemple.fr authenticated\r\n"
+                        + "* FLAGS (\\Answered \\Flagged \\Draft \\Deleted \\Seen)\r\n"
+                        + "* OK [PERMANENTFLAGS ()] Flags permitted.\r\n"
+                        + "* OK [UIDVALIDITY 7] UIDs valid.\r\n"
+                        + "* 42 EXISTS\r\n* 0 RECENT\r\n"
+                        + "Y2 OK [READ-ONLY] INBOX selected. (Success)\r\n"
+                        + "* SEARCH 1040 1041\r\n"
+                        + "Y3 OK SEARCH completed\r\n"
+                        + "* 40 FETCH (X-GM-LABELS (\"\\\\Important\" \"\\\\Inbox\") UID 1040 FLAGS () INTERNALDATE"
+                        + " \"03-Dec-2026 18:04:11 +0000\" BODY[HEADER.FIELDS (FROM SUBJECT DATE CONTENT-TYPE"
+                        + " CONTENT-TRANSFER-ENCODING)] " + literal(headers1)
+                        + " BODY[TEXT]<0> " + literal(text1) + ")\r\n"
+                        + "* 41 FETCH (UID 1041 FLAGS (\\Seen) INTERNALDATE \" 4-Dec-2026 07:00:00 +0100\""
+                        + " BODY[HEADER.FIELDS (FROM SUBJECT)] " + literal(headers2)
+                        + " BODY[TEXT]<0> \"" + text2 + "\")\r\n"
+                        + "Y4 OK Success\r\n"
+                        + "* BYE LOGOUT Requested\r\nY5 OK 73 good day\r\n";
+        ByteArrayOutputStream client = new ByteArrayOutputStream();
+        Imap imap = new Imap(null, new ByteArrayInputStream(bytes(server)), client);
+        imap.greeting();
+        check("Capacités lues dans l'accueil", imap.can("X-GM-EXT-1") && imap.can("SASL-IR"));
+        imap.login("marie@exemple.fr", "pässword");
+        imap.examine("INBOX");
+        check("UIDVALIDITY et nombre de messages", imap.uidValidity == 7 && imap.exists == 42);
+        List<Long> uids = imap.search("SINCE 1-Dec-2026 X-GM-RAW \"-category:promotions\"");
+        check("Résultat de UID SEARCH", uids.size() == 2 && uids.get(1) == 1041L);
+        List<Map<String, Object>> messages = imap.fetch("1040,1041", "(UID FLAGS)");
+        imap.logout();
+        check("Deux messages relevés", messages.size() == 2);
+        Map<String, Object> m = messages.get(0);
+        check("UID et date du premier message", Imap.string(m.get("UID")).equals("1040")
+                && Imap.string(m.get("INTERNALDATE")).equals("03-Dec-2026 18:04:11 +0000"));
+        Map<String, String> h = Mime.headers(Imap.bytes(m, "BODY[HEADER"));
+        check("Expéditeur décodé", Mime.address(h.get("from"))[0].equals("Cabinet Martîn"));
+        check("Objet décodé", Mime.words(h.get("subject")).equals("Devis à valider avant vendredi"));
+        check("Libellé Important de Gmail", String.valueOf(m.get("X-GM-LABELS")).contains("\\Important"));
+        String body = Mime.body(h.get("content-type"), h.get("content-transfer-encoding"), Imap.bytes(m, "BODY[TEXT]"), 500);
+        check("Corps du premier message", body.equals("Bonjour,\nmerci de valider le devis ci-joint."));
+        Map<String, Object> m2 = messages.get(1);
+        check("Corps en chaîne entre guillemets", Mime.body(null, null, Imap.bytes(m2, "BODY[TEXT]"), 500).equals(text2));
+        check("Drapeau lu", String.valueOf(m2.get("FLAGS")).contains("\\Seen"));
+        String sent = new String(client.toByteArray(), StandardCharsets.UTF_8);
+        check("Commandes envoyées (lecture seule)",
+                sent.startsWith("Y1 LOGIN \"marie@exemple.fr\" {9}\r\npässword\r\nY2 EXAMINE \"INBOX\"\r\n")
+                        && sent.contains("Y3 UID SEARCH SINCE 1-Dec-2026")
+                        && sent.contains("Y4 UID FETCH 1040,1041 (UID FLAGS)\r\n")
+                        && sent.endsWith("Y5 LOGOUT\r\n")
+                        && !sent.contains("SELECT") && !sent.contains("STORE"));
+
+        String refused =
+                "* OK IMAP ready\r\nY1 OK [CAPABILITY IMAP4rev1 SASL-IR AUTH=XOAUTH2] Capability\r\n"
+                        + "* CAPABILITY IMAP4rev1 SASL-IR AUTH=XOAUTH2\r\n"
+                        + "Y2 OK CAPABILITY completed\r\n"
+                        + "+ eyJzdGF0dXMiOiI0MDAiLCJzY2hlbWVzIjoiQmVhcmVyIn0=\r\n"
+                        + "Y3 NO AUTHENTICATE failed.\r\n";
+        ByteArrayOutputStream out2 = new ByteArrayOutputStream();
+        Imap outlook = new Imap(null, new ByteArrayInputStream(bytes(refused)), out2);
+        outlook.greeting();
+        outlook.run("NOOP");
+        outlook.capability();
+        String error = "";
+        try {
+            outlook.xoauth2("marie@outlook.fr", "jeton");
+        } catch (Imap.Refused e) {
+            error = e.getMessage();
+        }
+        String sent2 = new String(out2.toByteArray(), StandardCharsets.UTF_8);
+        check("XOAUTH2 refusé : erreur remontée (" + error + ")", error.contains("AUTHENTICATE failed"));
+        check("XOAUTH2 : réponse initiale puis ligne vide après l'erreur",
+                sent2.contains("Y3 AUTHENTICATE XOAUTH2 dXNlcj1tYXJpZUBvdXRsb29rLmZyAWF1dGg9QmVhcmVyIGpldG9uAQE=\r\n\r\n"));
+    }
+
+    static void relay() throws Exception {
+        String code = "MFRG-GZDF-MZTW-Q2LK-NNWG-23TP-OBYX-E4ZT";
+        byte[] secret = RelayCrypto.parse(code);
+        check("Code de jumelage lu", secret != null && secret.length == 20);
+        check("Code relu identique", RelayCrypto.code(secret).equals(code));
+        check("Code en minuscules sans tirets accepté", RelayCrypto.parse("mfrggzdfmztwq2lknnwg23tpobyxe4zt") != null);
+        check("Code mal recopié refusé", RelayCrypto.parse("MFRG-GZDF-MZTW-Q2LK-NNWG-23TP-OBYX-E4Z1") == null
+                && RelayCrypto.parse("MFRG-GZDF") == null);
+        check("Sujet ntfy identique à l'Expert Advisor",
+                RelayCrypto.topic(secret).equals("yellow-22fc59baf5f806d5aeb9da294968a20f"));
+        String fromEa =
+                "YB2:6970d1a20bad5eed0001a7c300000000:0fe4d3f6586e0b45bb87046daa72868515d58b3e2f11d511c3558d123574b9f0f495"
+                        + "be6ad302f6f5b20e067fa53355b9d5409e751ccef09307c88cafe25670e76af8176df29b002503a03d5852632e17e64e39"
+                        + "b98f1f150eeb5c3be58e01b660c8313f2c533661797d9db1b4bc24f2363f6aaafe522ffa4a356c89626bb757d68a9126d6"
+                        + "b19950:5ae12c6f1c9f150931dc5776ae90b5adb657c16b6c009bd5aaa22f87864d7b29";
+        String plain = RelayCrypto.open(secret, fromEa);
+        check("Bilan de l'Expert Advisor déchiffré",
+                ("{\"v\":2,\"t\":1796380000,\"cur\":\"EUR\",\"bal\":10234.5,\"eq\":10220.25,\"day\":125.3,"
+                                + "\"open\":-14.25,\"pos\":2,\"broker\":\"Société Générale Bourse\"}")
+                        .equals(plain));
+        String tampered = fromEa.substring(0, 60) + (fromEa.charAt(60) == '0' ? '1' : '0') + fromEa.substring(61);
+        check("Bilan modifié rejeté", RelayCrypto.open(secret, tampered) == null);
+        byte[] other = RelayCrypto.parse("ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ23-4567");
+        check("Autre code : rejeté", RelayCrypto.open(other, fromEa) == null);
+        check("Format inattendu rejeté", RelayCrypto.open(secret, "YAB1|EUR|1|2|3|4") == null);
+        byte[] nonce = new byte[16];
+        nonce[3] = 9;
+        String sealed = RelayCrypto.seal(secret, nonce, "{\"v\":2,\"t\":1}");
+        check("Aller-retour", "{\"v\":2,\"t\":1}".equals(RelayCrypto.open(secret, sealed)));
+    }
+
+    static void scores() {
+        int good = Scores.sleep(470, 85, 100, 500, true);
+        int shortNight = Scores.sleep(300, 40, 50, 340, true);
+        int restless = Scores.sleep(470, 85, 100, 680, true);
+        check("Bonne nuit ≥ 90 (" + good + ")", good >= 90);
+        check("Nuit courte plus basse (" + shortNight + ")", shortNight < good - 25);
+        check("Nuit agitée plus basse (" + restless + ")", restless < good);
+        check("Sans phases : durée et efficacité seules (" + Scores.sleep(470, 0, 0, 500, false) + ")",
+                Scores.sleep(470, 0, 0, 500, false) >= 90);
+        check("Pas de nuit : -1", Scores.sleep(0, 0, 0, 0, false) == -1);
+        int fresh = Scores.form(good, 55, 57, 9000, 8000);
+        int tired = Scores.form(shortNight, 63, 57, 2000, 8000);
+        check("Forme : reposé > fatigué (" + fresh + " > " + tired + ")", fresh > tired + 30);
+        check("Forme sans fréquence cardiaque", Scores.form(80, -1, -1, 8000, 8000) == 86);
+        check("Forme sans aucune donnée : -1", Scores.form(-1, -1, -1, -1, 8000) == -1);
+        check("Appréciations", Scores.label(90).equals("Excellent") && Scores.label(60).equals("Correct"));
+    }
+}

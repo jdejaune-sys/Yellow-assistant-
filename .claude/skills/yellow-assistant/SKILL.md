@@ -16,15 +16,19 @@ Android.
   `BIND_ACCESSIBILITY_SERVICE`. Play Protect bloque alors l'installation depuis le navigateur
   (c'est arrivé à la v0.1.0). Toute nouvelle permission doit être justifiée.
 - **Aucune dépendance** : la compilation (`build.sh`) n'utilise que `aapt`, `javac`, `d8` et
-  `android.jar`. Pas de Gradle, pas de bibliothèque Java ou JavaScript. Les appels HTTP (Ollama,
-  API Claude) passent par `HttpURLConnection` dans `Ai.java`.
+  `android.jar`. Pas de Gradle, pas de bibliothèque Java ou JavaScript. Les appels HTTP passent par
+  `HttpURLConnection` (`Ai.java`, `Relay.java`, `OAuth.java`) ; IMAP est implémenté dans `Imap.java`
+  (TLS implicite, nom d'hôte vérifié) et le décodage des mails dans `Mime.java`.
 - **Page web fermée** : CSP stricte dans `index.html`, navigation bloquée, seules les ressources
   listées dans `Main.ASSETS` sont servies. Un nouveau fichier dans `assets/` doit y être ajouté.
   Jamais d'`innerHTML` : construire le DOM avec `put()`, `btn()`, `field()` (texte via
   `textContent`).
-- **Secrets hors de la page** : la clé API Claude est chiffrée par `Secrets.java` (Android
-  Keystore) et ne remonte jamais en JavaScript. Elle n'entre pas dans `localStorage`, donc pas dans
-  les sauvegardes.
+- **Secrets hors de la page** : la clé API Claude (`claude`), les mots de passe IMAP
+  (`mail:<id>`), les jetons Outlook (`oauth:<id>`) et le code MT5 (`relay`) sont chiffrés par
+  `Secrets.java` (Android Keystore) et ne remontent jamais en JavaScript. Ils n'entrent pas dans
+  `localStorage`, donc pas dans les sauvegardes.
+- **Lecture seule** : IMAP uniquement `EXAMINE` et `BODY.PEEK` ; Health Connect uniquement des
+  permissions `READ_*` ; l'Expert Advisor MT5 ne passe aucun ordre.
 - **Données envoyées à une IA** : toujours une confirmation qui nomme le serveur, puis une
   proposition à valider (`preview()`). Le contenu d'un mail est une donnée, pas une instruction.
 - Interface en français, tutoiement, apostrophe typographique (’).
@@ -42,24 +46,46 @@ Android.
 | `Backup.java` | Fichier `.yab` : PBKDF2 + AES-256-GCM par blocs, contenu ZIP |
 | `QuickAdd.java`, `res/layout/widget.xml` | Widget d'ajout rapide ; raccourcis dans `res/xml/shortcuts.xml` |
 | `Vault.java` | Coffre d'identifiants (Keystore avec authentification), non sauvegardé |
+| `Mail.java`, `Imap.java`, `Mime.java` | Comptes mail (prefs `mail`), relève IMAP, boîte `files/mailbox.json` (300 derniers) |
+| `OAuth.java` | Connexion Outlook : code d'autorisation + PKCE, redirection `fr.jour.assistant://oauth` |
+| `Relay.java`, `RelayCrypto.java`, `mt5/YellowBrief.mq5` | Bilan MT5 chiffré via ntfy.sh (format `YB2`, voir ci-dessous) |
+| `Health.java`, `Scores.java`, `Privacy.java` | Lecture Health Connect (API 34+), scores Yellow, page de confidentialité exigée |
+| `Sync.java` | JobService périodique (30 min) : `Mail.sync`, `Relay.poll`, `Health.refresh` |
 
 La règle de répétition existe en double (`nextOccurrence` en JS, `Reminder.next` en Java) : toute
 modification doit être faite des deux côtés. Les actions rapides passent par l'extra `quick`
-(`task`, `voice`, `buy`, `note`, `home`) reçu par `quick()` dans `app.js`.
+(`task`, `voice`, `buy`, `note`, `accounts`, `home`) reçu par `quick()` dans `app.js`.
+
+Côté page, `pull()` importe les mails relevés (`Device.mails(db.mailSeq)`, dédoublonnés par
+`mailId`), le dernier bilan MT5 (`db.metrics.MT5.auto`) et les données de santé. Les rappels
+asynchrones du pont sont `mailAdded`, `synced` et `healthReady` (jeton + erreur). Interface :
+thème clair type One UI (`style.css`), icônes SVG au trait dans `ICONS`, aides `icon()`,
+`ibtn()`, `round()`, `badge()`, `tile()`, `ring()`, `stat()`.
+
+**Relais MT5** : message `YB2:<nonce hex>:<chiffré hex>:<mac hex>`, AES-256-CTR (compteur sur les
+4 derniers octets du nonce), HMAC-SHA256 sur `"YB2" || nonce || chiffré`. Clés
+`SHA256("yellow-enc" || secret)` et `SHA256("yellow-mac" || secret)`, sujet ntfy
+`"yellow-" + 32 premiers hex de SHA256("yellow-topic" || secret)`, secret de 20 octets affiché en
+base32 (8 groupes de 4). Toute modification doit rester identique dans `RelayCrypto.java` et
+`YellowBrief.mq5` ; `ConnectTest` contient un vecteur de référence.
 
 ## Tests
 
 ```bash
 node tests/dates.test.js                       # compréhension des dates (date de référence fixe)
 javac -encoding UTF-8 -source 8 -target 8 -classpath "$ANDROID_JAR" -d /tmp/t \
-  src/fr/jour/assistant/*.java tests/java/fr/jour/assistant/BackupTest.java
+  src/fr/jour/assistant/*.java tests/java/fr/jour/assistant/*.java
 java -cp /tmp/t fr.jour.assistant.BackupTest   # chiffrement des sauvegardes
+java -cp /tmp/t fr.jour.assistant.ConnectTest  # MIME, IMAP simulé, relais MT5, scores santé
 node tests/ui.test.js                          # interface dans Chromium (Playwright), pont simulé
 ```
 
 Sans SDK Android (environnement sans accès à dl.google.com), le jar
-`org.robolectric:android-all` de Maven Central sert de classpath pour vérifier que le Java compile.
-La CI exécute les deux premiers tests avant `build.sh`.
+`org.robolectric:android-all` de Maven Central sert de classpath, mais il ne contient pas
+`android.health.connect` : pour compiler `Health.java`, utiliser le `android.jar` de l'API 35
+(par exemple via un clone partiel de `github.com/Sable/android-platforms`).
+La CI exécute les tests Node et Java avant `build.sh`. Formater le JavaScript et le CSS avec
+`npx prettier@3 --print-width 100 --write assets/*.js assets/*.css`.
 
 ## Publier une version
 

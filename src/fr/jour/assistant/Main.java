@@ -55,6 +55,21 @@ public class Main extends Activity {
     static final int REQ_DICTATION = 13;
     static final int REQ_BACKUP = 14;
     static final int REQ_RESTORE = 15;
+    static final int REQ_HEALTH = 16;
+    /** Pages d'aide externes que la page peut ouvrir dans le navigateur. */
+    static final List<String> LINK_HOSTS =
+            Arrays.asList(
+                    "myaccount.google.com",
+                    "support.google.com",
+                    "login.yahoo.com",
+                    "help.yahoo.com",
+                    "account.apple.com",
+                    "support.apple.com",
+                    "entra.microsoft.com",
+                    "portal.azure.com",
+                    "github.com",
+                    "play.google.com",
+                    "console.anthropic.com");
     static final String DOC_ID = "[a-f0-9-]{36}";
 
     WebView web;
@@ -80,7 +95,7 @@ public class Main extends Activity {
     public void onCreate(Bundle state) {
         super.onCreate(state);
         if (state != null) docSpace = state.getString("space", "Perso");
-        getWindow().setStatusBarColor(Color.rgb(250, 248, 241));
+        getWindow().setStatusBarColor(Color.rgb(244, 244, 246));
         getWindow().setNavigationBarColor(Color.WHITE);
         getWindow()
                 .getDecorView()
@@ -152,6 +167,7 @@ public class Main extends Activity {
                 });
         web.addJavascriptInterface(new Bridge(), "Device");
         web.loadUrl(ORIGIN + "/index.html");
+        Sync.schedule(this);
     }
 
     static String mime(String path) {
@@ -180,6 +196,7 @@ public class Main extends Activity {
         } else if (i.hasExtra("quick")) {
             js("quick(" + quote(i.getStringExtra("quick")) + ")");
         }
+        if (i.hasExtra("notice")) js("toast(" + quote(i.getStringExtra("notice")) + ")");
         setIntent(new Intent());
     }
 
@@ -324,6 +341,31 @@ public class Main extends Activity {
     public void onRequestPermissionsResult(int request, String[] permissions, int[] grants) {
         super.onRequestPermissionsResult(request, permissions, grants);
         js("render()");
+        if (request == REQ_HEALTH) refreshHealth("");
+    }
+
+    /** Lit Health Connect en arrière-plan puis prévient la page. */
+    void refreshHealth(String token) {
+        new Thread(
+                        () -> {
+                            String error = "";
+                            try {
+                                Health.refresh(this);
+                            } catch (Exception e) {
+                                error = Health.available(this) ? "Lecture de Health Connect impossible" : "";
+                            }
+                            js("healthReady(" + quote(token) + "," + quote(error) + ")");
+                        })
+                .start();
+    }
+
+    /** Ouvre une adresse https dans le navigateur. */
+    void browse(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE));
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "Aucun navigateur disponible", Toast.LENGTH_SHORT).show();
+        }
     }
 
     @Override
@@ -552,6 +594,183 @@ public class Main extends Activity {
             String data = restoredData;
             restoredData = null;
             return data;
+        }
+
+        // ---- Comptes reliés -------------------------------------------------------------
+
+        /** État de chaque connexion. Aucun mot de passe ni jeton n'est renvoyé. */
+        @JavascriptInterface
+        public String accounts() {
+            try {
+                String report = Relay.last(Main.this);
+                return new JSONObject()
+                        .put("mail", Mail.accounts(Main.this))
+                        .put(
+                                "relay",
+                                new JSONObject()
+                                        .put("paired", Relay.paired(Main.this))
+                                        .put("checked", Relay.checked(Main.this))
+                                        .put("report", report == null ? JSONObject.NULL : new JSONObject(report)))
+                        .put("health", Health.status(Main.this))
+                        .put(
+                                "calendar",
+                                checkSelfPermission(Manifest.permission.READ_CALENDAR)
+                                        == PackageManager.PERMISSION_GRANTED)
+                        .put("claude", Secrets.has(Main.this, "claude"))
+                        .toString();
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+
+        /** Vérifie puis enregistre une boîte IMAP ; la page reçoit mailAdded(token, erreur). */
+        @JavascriptInterface
+        public void mailAdd(
+                String provider, String email, String password, String host, int port, String space, String token) {
+            new Thread(
+                            () -> {
+                                String error = Mail.add(Main.this, provider, email, password, host, port, space);
+                                if (error.isEmpty()) Mail.sync(Main.this);
+                                js("mailAdded(" + quote(token) + "," + quote(error) + ")");
+                            })
+                    .start();
+        }
+
+        @JavascriptInterface
+        public void mailRemove(String id) {
+            Mail.remove(Main.this, id);
+        }
+
+        @JavascriptInterface
+        public void mailSpace(String id, String space) {
+            Mail.setSpace(Main.this, id, space);
+        }
+
+        /** Connexion Outlook : ouvre la page de connexion Microsoft. Renvoie une erreur ou "". */
+        @JavascriptInterface
+        public String outlook(String email, String clientId, String space) {
+            try {
+                String url = OAuth.start(Main.this, email, clientId, space);
+                runOnUiThread(() -> browse(url));
+                return "";
+            } catch (IllegalArgumentException e) {
+                return e.getMessage();
+            } catch (Exception e) {
+                return "Connexion impossible";
+            }
+        }
+
+        /** Messages relevés après le numéro since. */
+        @JavascriptInterface
+        public String mails(long since) {
+            return Mail.since(Main.this, since);
+        }
+
+        /** Relève tout maintenant ; la page reçoit synced(token). */
+        @JavascriptInterface
+        public void sync(String token) {
+            new Thread(
+                            () -> {
+                                Sync.run(Main.this);
+                                js("synced(" + quote(token) + ")");
+                            })
+                    .start();
+        }
+
+        @JavascriptInterface
+        public String relayCode() {
+            try {
+                return Relay.code(Main.this);
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public void relayReset() {
+            Relay.reset(Main.this);
+        }
+
+        @JavascriptInterface
+        public String mt5() {
+            String report = Relay.last(Main.this);
+            return report == null ? "null" : report;
+        }
+
+        /** Partage un texte (code de jumelage) vers une autre application. */
+        @JavascriptInterface
+        public void share(String text) {
+            runOnUiThread(
+                    () ->
+                            startActivity(
+                                    Intent.createChooser(
+                                            new Intent(Intent.ACTION_SEND)
+                                                    .setType("text/plain")
+                                                    .putExtra(Intent.EXTRA_TEXT, text),
+                                            "Envoyer le code")));
+        }
+
+        @JavascriptInterface
+        public void copy(String text) {
+            runOnUiThread(
+                    () -> {
+                        android.content.ClipboardManager clip =
+                                (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                        clip.setPrimaryClip(android.content.ClipData.newPlainText("Yellow", text));
+                        Toast.makeText(Main.this, "Copié", Toast.LENGTH_SHORT).show();
+                    });
+        }
+
+        /** Demande l'accès Health Connect (Android 14+). */
+        @JavascriptInterface
+        public void healthAsk() {
+            runOnUiThread(
+                    () -> {
+                        if (Health.available(Main.this)) requestPermissions(Health.request(), REQ_HEALTH);
+                        else
+                            Toast.makeText(
+                                            Main.this,
+                                            "Health Connect nécessite Android 14 ou ultérieur",
+                                            Toast.LENGTH_LONG)
+                                    .show();
+                    });
+        }
+
+        /** Réglages Health Connect de Yellow (pour accorder un accès refusé auparavant). */
+        @JavascriptInterface
+        public void healthSettings() {
+            runOnUiThread(
+                    () -> {
+                        try {
+                            startActivity(
+                                    new Intent("android.health.connect.action.MANAGE_HEALTH_PERMISSIONS")
+                                            .putExtra(Intent.EXTRA_PACKAGE_NAME, getPackageName()));
+                        } catch (Exception e) {
+                            try {
+                                startActivity(new Intent("android.health.connect.action.HEALTH_HOME_SETTINGS"));
+                            } catch (Exception ignored) {
+                            }
+                        }
+                    });
+        }
+
+        @JavascriptInterface
+        public String health() {
+            String data = Health.cached(Main.this);
+            return data == null ? "null" : data;
+        }
+
+        @JavascriptInterface
+        public void healthRefresh(String token) {
+            refreshHealth(token);
+        }
+
+        /** Ouvre une page d'aide d'un site connu (liste fermée) dans le navigateur. */
+        @JavascriptInterface
+        public void openLink(String url) {
+            Uri uri = Uri.parse(url == null ? "" : url);
+            if (!"https".equals(uri.getScheme()) || !LINK_HOSTS.contains(uri.getHost())) return;
+            runOnUiThread(() -> browse(url));
         }
     }
 

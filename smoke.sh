@@ -18,7 +18,10 @@ wait_for() {
 }
 
 adb shell am start -W -n fr.jour.assistant/.Main
-wait_for 'Nouveau à traiter'
+wait_for 'À traiter'
 # Même intention que le widget et le raccourci « Nouvelle tâche ».
 adb shell am start -W -n fr.jour.assistant/.Main --es quick task
 wait_for 'Nouvelle tâche'
+# Page des comptes connectés.
+adb shell am start -W -n fr.jour.assistant/.Main --es quick accounts
+wait_for 'Boîtes mail'

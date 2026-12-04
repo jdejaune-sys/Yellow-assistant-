@@ -73,8 +73,33 @@ public class Briefing extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent i) {
         if (!ACTION.equals(i.getAction())) return;
-        post(c);
-        schedule(c);
+        PendingResult result = goAsync();
+        Context app = c.getApplicationContext();
+        new Thread(
+                        () -> {
+                            // Relève rapide (MT5, santé) limitée à 8 secondes, puis envoi.
+                            Thread refresh =
+                                    new Thread(
+                                            () -> {
+                                                try {
+                                                    Relay.poll(app);
+                                                } catch (Exception ignored) {
+                                                }
+                                                try {
+                                                    if (Health.available(app)) Health.refresh(app);
+                                                } catch (Exception ignored) {
+                                                }
+                                            });
+                            refresh.start();
+                            try {
+                                refresh.join(8000);
+                            } catch (InterruptedException ignored) {
+                            }
+                            post(app);
+                            schedule(app);
+                            result.finish();
+                        })
+                .start();
     }
 
     /** Construit et affiche la notification du briefing. */
@@ -137,10 +162,15 @@ public class Briefing extends BroadcastReceiver {
                                 + titles.get((int) order.get(k)[1]));
             int fresh = snap.optInt("fresh");
             if (fresh > 0) lines.add(fresh + " élément(s) nouveau(x) à traiter");
-            for (String key : new String[] {"mt5", "health"}) {
-                String line = snap.optString(key);
-                if (!line.isEmpty()) lines.add(line);
-            }
+            String mails = Mail.briefingLine(c, snap.optLong("mailSeq"));
+            if (!mails.isEmpty()) lines.add(mails);
+            // Données relevées automatiquement, sinon dernière saisie dans l'application.
+            String mt5 = Relay.briefingLine(c);
+            if (mt5.isEmpty()) mt5 = snap.optString("mt5");
+            if (!mt5.isEmpty()) lines.add(mt5);
+            String health = Health.briefingLine(c);
+            if (health.isEmpty()) health = snap.optString("health");
+            if (!health.isEmpty()) lines.add(health);
         } catch (Exception ignored) {
         }
         if (lines.isEmpty()) lines.add("Rien de prévu. Bonne journée !");
