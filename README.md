@@ -4,7 +4,7 @@ Assistant personnel Android en français (Android 9 ou ultérieur). L’accueil 
 
 ## Installation
 
-Télécharger depuis le téléphone le fichier `releases/Yellow-Assistant-v0.3.4.apk`, puis l’ouvrir. Android demande d’autoriser l’installation depuis le navigateur. Play Protect peut afficher « Appli inconnue » et proposer une analyse : choisir « Plus de détails » puis « Installer quand même ». La mise à jour depuis une version précédente conserve les données.
+Télécharger depuis le téléphone le fichier `releases/Yellow-Assistant-v0.3.5.apk`, puis l’ouvrir. Android demande d’autoriser l’installation depuis le navigateur. Play Protect peut afficher « Appli inconnue » et proposer une analyse : choisir « Plus de détails » puis « Installer quand même ». La mise à jour depuis une version précédente conserve les données.
 
 L’application ne déclare volontairement aucune permission d’accès aux SMS, aux notifications des autres applications ou à l’accessibilité. Play Protect bloque l’installation hors Play Store des applications qui en déclarent, ce qui arrivait à la version 0.1.0.
 
@@ -18,7 +18,7 @@ Le bouton 🔗 en haut de l’accueil ouvre « Comptes ». C’est là que se re
 
 « Ajouter une boîte mail » ouvre un assistant pas à pas : l’adresse d’abord, d’où Yellow déduit le fournisseur, puis une étape par écran avec les liens vers les bonnes pages (validation en deux étapes et mot de passe d’application pour Gmail), un bouton « Coller » et, en cas de refus, l’explication et l’étape à reprendre.
 
-Yellow lit les boîtes en IMAP sécurisé (port 993, certificat vérifié). La relève ne modifie rien : aucun mail n’est marqué comme lu. Le bouton « Supprimer » d’un mail, ou « Tout mettre à la corbeille » sur les promotions, déplace les mails dans la corbeille de leur boîte (Gmail, Outlook, Orange…), d’où ils restent récupérables. Les nouveaux mails des 3 derniers jours sont importés à la première relève, puis seulement les nouveaux. Les mails importants (factures, devis, rendez-vous, mails marqués importants par Gmail) sont mis en avant, les lettres et promotions regroupées à part. Les onglets Promotions et Réseaux sociaux de Gmail sont ignorés.
+Yellow lit les boîtes en IMAP sécurisé (port 993, certificat vérifié). La relève ne modifie rien : aucun mail n’est marqué comme lu. Le bouton « Supprimer » d’un mail, ou « Tout mettre à la corbeille » sur les promotions, déplace les mails dans la corbeille de leur boîte (Gmail, Outlook, Orange…), d’où ils restent récupérables. Pour en supprimer plusieurs : « Sélectionner » (ou appui long sur un mail), toucher les mails voulus (« Tout » / « Aucun »), puis la corbeille ; les messages partagés sans boîte sont simplement retirés de Yellow. Les nouveaux mails des 3 derniers jours sont importés à la première relève, puis seulement les nouveaux. Les mails importants (factures, devis, rendez-vous, mails marqués importants par Gmail) sont mis en avant, les lettres et promotions regroupées à part. Les onglets Promotions et Réseaux sociaux de Gmail sont ignorés.
 
 | Fournisseur | Mot de passe à saisir |
 |---|---|
@@ -36,7 +36,7 @@ Le mot de passe est vérifié auprès du serveur, puis chiffré avec Android Key
 
 **Avec le tableau ClaudeV10 (recommandé)** : Comptes → MetaTrader 5 → Tableau ClaudeV10. Saisir la même adresse et le même mot de passe que dans l’application Tableau V10 (adresse Tailscale du VPS, par exemple `http://100.101.102.103:8765`), Tailscale activé sur le téléphone. Yellow se connecte comme l’application, lit la page « Trades » toutes les 30 minutes et affiche le résultat net du jour, la semaine, les positions en cours et leur latent, l’équité, le solde, le gain et le creux du jour, l’âge du heartbeat de l’EA et une éventuelle pause. Rien n’est installé sur le VPS et rien n’est modifié sur le tableau. Le mot de passe et le cookie de session sont chiffrés avec Android Keystore.
 
-Sur l’accueil, la carte MetaTrader 5 résume les positions en cours (résultat latent, nombre de positions) et les positions fermées du jour (avec la semaine ou le solde) ; « Voir le détail » affiche équité, solde, gains et creux.
+Sur l’accueil, la tuile « MT5 · solde » affiche le solde du compte et, en dessous, les positions en cours (résultat latent en vert ou en rouge, nombre de positions). La carte MetaTrader 5 résume les positions en cours (résultat latent, nombre de positions) et les positions fermées du jour (avec la semaine ou le solde) ; « Voir le détail » affiche équité, solde, gains et creux.
 
 **Sans tableau ClaudeV10** : l’Expert Advisor `mt5/YellowBrief.mq5` envoie le bilan du compte (solde, équité, résultat du jour, latent, positions) toutes les 30 minutes et après chaque opération. Aucun identifiant MT5 n’est demandé et aucun ordre n’est passé.
 
@@ -80,6 +80,8 @@ Météo (en bas de l’accueil, et sur Organiser → Réveil) : par défaut, la 
 Routine du matin (Organiser → Réveil, ou « Podcasts » sur la carte du briefing) : ajoute tes podcasts avec leur lien (dans Spotify, Deezer, Radio France, YouTube… : Partager → Copier le lien, puis « Coller » ; ou partager l’émission directement vers Yellow) et les jours d’écoute. Les trois premiers du jour ont un bouton « Écouter » dans la notification du briefing, et la carte « Routine du matin » apparaît sur l’accueil de 4 h à midi. Chaque lien (https uniquement) s’ouvre dans l’application correspondante.
 
 La liste de courses est rangée par rayon. Yellow devine le rayon d’un nouvel article et retient celui choisi. Les rayons se créent, se renomment, se réordonnent (ordre du magasin) et se suppriment dans l’application (bouton Rayons). Le bouton Lidl Plus ouvre l’application Lidl Plus (catalogues, coupons), ou sa page du Play Store si elle n’est pas installée.
+
+Les volets (feuilles qui montent du bas de l’écran) se ferment en les glissant vers le bas depuis leur haut, en plus du bouton Fermer et du retour Android.
 
 Le widget « Yellow · Ajout rapide » (écran d’accueil) et l’appui long sur l’icône donnent accès à quatre actions : nouvelle tâche, dictée, courses et note rapide.
 

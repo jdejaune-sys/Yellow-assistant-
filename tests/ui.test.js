@@ -103,7 +103,7 @@ const mock = (window.mock = {
     weight: 71.4, spo2: 97, scores: { sleep: 84, sleepLabel: "Bon", form: 79, formLabel: "Bon" }, missing: [],
   },
 });
-window.confirm = () => true;
+window.confirm = (m) => ((window.lastConfirm = m), true);
 `;
 (async () => {
   const browser = await chromium.launch();
@@ -273,6 +273,93 @@ window.confirm = () => true;
   del = (await calls()).filter((x) => x[0] === "mailDelete").pop();
   check("Promotions mises à la corbeille", del[1] === '["a0:1:11"]' && (await page.locator("section", { hasText: "Promotions" }).count()) === 0);
 
+  // Suppression multiple : « Sélectionner », appui long, tout / aucun, puis corbeille groupée
+  await page.evaluate(() => {
+    const now = Date.now();
+    for (const [k, t, mid] of [[1, "Sélection un", "c0:1:1"], [2, "Sélection deux", "c0:1:2"], [3, "Sélection trois", ""]])
+      db.items.push({ id: db.next++, kind: "mail", space: "Perso", source: "Gmail", account: "moi@gmail.com", from: "Expéditeur " + k, title: t, body: "Texte " + k, time: now - k * 60000, ...(mid ? { mailId: mid } : {}) });
+    save();
+    go("Mails");
+  });
+  await page.locator(".chips button", { hasText: "Sélectionner" }).click();
+  check("Sélection : barre affichée, rien de choisi", (await page.textContent("#pickbar .pick-count")) === "Touche les mails à supprimer" && (await page.locator("#pickbar .pick-del").isDisabled()) && (await page.locator(".chips button", { hasText: "Sélectionner" }).count()) === 0);
+  await page.locator("button.mail", { hasText: "Sélection un" }).click();
+  await page.locator("button.mail", { hasText: "Sélection trois" }).click();
+  check("Sélection : deux mails choisis sans ouvrir de volet", (await page.textContent("#pickbar .pick-count")) === "2 sélectionnés" && (await page.locator("button.mail.picked").count()) === 2 && (await page.locator("dialog[open]").count()) === 0 && !(await page.locator("#pickbar .pick-del").isDisabled()));
+  await page.locator("button.mail", { hasText: "Sélection trois" }).click();
+  check("Sélection : un mail retiré", (await page.textContent("#pickbar .pick-count")) === "1 sélectionné" && (await page.locator("button.mail", { hasText: "Sélection trois" }).getAttribute("aria-pressed")) === "false");
+  await page.locator("#pickbar .pick-all").click();
+  const allRows = await page.locator("button.mail").count();
+  check("Sélection : tout (" + allRows + ")", (await page.locator("button.mail.picked").count()) === allRows && (await page.textContent("#pickbar .pick-all")) === "Aucun");
+  await page.screenshot({ path: OUT + "/mails-selection.png" });
+  await page.locator("#pickbar .pick-all").click();
+  check("Sélection : aucun", (await page.locator("button.mail.picked").count()) === 0 && (await page.textContent("#pickbar .pick-all")) === "Tout");
+  await page.locator("button.mail", { hasText: "Sélection un" }).click();
+  await page.locator("button.mail", { hasText: "Sélection deux" }).click();
+  await page.locator("button.mail", { hasText: "Sélection trois" }).click();
+  await page.locator("#pickbar .pick-del").click();
+  await page.waitForTimeout(100);
+  const ask = await page.evaluate(() => window.lastConfirm);
+  del = (await calls()).filter((x) => x[0] === "mailDelete").pop();
+  check("Sélection : confirmation " + ask, ask.startsWith("Supprimer ces 3 messages ?") && ask.includes("corbeille de leur boîte") && ask.includes("retirés de Yellow"));
+  check("Sélection : mails à la corbeille, autre retiré " + (del && del[1]), del && del[1] === '["c0:1:1","c0:1:2"]' && (await page.evaluate(() => db.items.filter((x) => x.title.startsWith("Sélection") && x.trash).length)) === 3 && (await page.locator("#pickbar").count()) === 0 && (await page.locator("button.mail", { hasText: "Sélection" }).count()) === 0);
+  await page.evaluate(() => {
+    for (const k of [4, 5]) db.items.push({ id: db.next++, kind: "mail", space: "Perso", source: "Gmail", account: "moi@gmail.com", from: "Appui " + k, title: "Appui " + k, time: Date.now() - k * 1000, mailId: "c0:1:" + k });
+    render();
+  });
+  const held = await page.locator("button.mail", { hasText: "Appui 4" }).boundingBox();
+  await page.mouse.move(held.x + 60, held.y + held.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(650);
+  await page.mouse.up();
+  await page.waitForTimeout(50);
+  check("Appui long : sélection avec ce mail", (await page.locator("#pickbar").count()) === 1 && (await page.locator("button.mail.picked").count()) === 1 && (await page.locator("button.mail.picked", { hasText: "Appui 4" }).count()) === 1 && (await page.locator("dialog[open]").count()) === 0);
+  await page.locator("#pickbar button[aria-label='Annuler la sélection']").click();
+  check("Sélection annulée", (await page.locator("#pickbar").count()) === 0 && (await page.locator("button.mail.picked").count()) === 0);
+  await page.locator("button.mail", { hasText: "Appui 5" }).click();
+  check("Hors sélection, un mail s’ouvre", (await page.locator("dialog[open]").count()) === 1);
+  await page.evaluate(() => closeBox());
+  await page.evaluate(() => startPicking());
+  check("Retour Android : quitte la sélection", (await page.evaluate(() => back())) === true && (await page.locator("#pickbar").count()) === 0 && (await page.evaluate(() => page)) === "Mails");
+
+  // Volets : glisser vers le bas ferme la feuille (vrais évènements tactiles)
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+  // Les mouvements arrivent environ toutes les 50 ms : 8 pas font un geste lent, 1 pas un geste vif.
+  const swipe = async (x, y1, y2, ms = 240, steps = 8) => {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: y1 }] });
+    for (let i = 1; i <= steps; i++) {
+      await page.waitForTimeout(ms / steps);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y1 + ((y2 - y1) * i) / steps }] });
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForTimeout(320);
+  };
+  const sheet = async (n) => {
+    await page.evaluate((n) => { const f = openBox("Volet d’essai"); for (let i = 0; i < n; i++) put(f, "p", "Ligne " + i); btn(f, "Fermer", closeBox, "text"); }, n);
+    await page.waitForTimeout(300);
+    return await page.locator("dialog").boundingBox();
+  };
+  let box = await sheet(3);
+  await swipe(200, box.y + 30, box.y + 60);
+  check("Volet : petit glissement, reste ouvert et revient", (await page.locator("dialog[open]").count()) === 1 && (await page.evaluate(() => $("dialog").style.transform)) === "");
+  await swipe(200, box.y + 30, box.y - 120);
+  check("Volet : glisser vers le haut ne ferme pas", (await page.locator("dialog[open]").count()) === 1);
+  await swipe(200, box.y + 30, box.y + 260);
+  check("Volet : glisser vers le bas le ferme", (await page.locator("dialog[open]").count()) === 0 && (await page.evaluate(() => $("dialog").style.transform)) === "");
+  box = await sheet(14);
+  check("Volet haut pour le geste rapide", box.height > 400);
+  await swipe(200, box.y + 30, box.y + 120, 0, 1);
+  check("Volet : geste rapide le ferme", (await page.locator("dialog[open]").count()) === 0);
+  box = await sheet(80);
+  await page.evaluate(() => ($("dialog").scrollTop = 400));
+  await swipe(200, box.y + 200, box.y + 500);
+  const top = await page.evaluate(() => $("dialog").scrollTop);
+  check("Volet défilé : glisser remonte le contenu sans fermer (" + top + ")", (await page.locator("dialog[open]").count()) === 1 && top < 400);
+  await page.evaluate(() => closeBox());
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  await cdp.detach();
+
   // Outlook : deux solutions, puis connexion Microsoft pas à pas
   await page.evaluate(() => mailWizard());
   await page.fill("dialog input[type=email]", "moi@outlook.fr");
@@ -308,7 +395,10 @@ window.confirm = () => true;
   await page.waitForTimeout(100);
   check("Bilan MT5 importé", (await page.evaluate(() => db.metrics.MT5.auto.day)) === 182.4);
   await page.evaluate(() => go("Aujourd’hui"));
-  check("Résultat du jour sur l’accueil", (await page.locator(".tile", { hasText: "MT5" }).textContent()).includes("+182,40"));
+  const tileEA = (await page.locator(".tile", { hasText: "MT5" }).textContent()).replace(/\s/g, " ");
+  check("Tuile MT5 : solde et positions en cours " + tileEA, tileEA.includes("MT5 · solde") && tileEA.includes("10 250,50 EUR") && tileEA.includes("En cours +59,70 EUR · 2 pos.") && (await page.locator(".tile", { hasText: "MT5" }).locator("small.pos").count()) === 1);
+  const tiles = await page.evaluate(() => [mt5Tile(undefined), mt5Tile({ values: ["5 000 €", "+20 €", "-12,5 €", "1"] }), mt5Tile({ auto: { bal: 100, cur: "EUR", pos: 0 } })].map((t) => [t.value, t.sub, t.tone].join("|")));
+  check("Tuile MT5 : à relier, saisie, sans position " + tiles.join(" / "), tiles[0] === "Relier|Solde et positions|" && tiles[1] === "5 000 €|En cours -12,5 € · 1 pos.|neg" && tiles[2].endsWith("|Aucune position en cours|") && tiles[2].startsWith("100"));
   const relaySum = (await page.locator("#mt5 .mt5-sum").textContent()).replace(/\s/g, " ");
   check("Résumé MT5 (EA) : en cours / fermées " + relaySum, relaySum.includes("Positions en cours+59,70 EUR2 positions ouvertes") && relaySum.includes("Fermées aujourd’hui+182,40 EUR") && relaySum.includes("Solde 10 250,50 EUR"));
 
@@ -337,7 +427,8 @@ window.confirm = () => true;
   check("V10 : bilan importé", (await page.evaluate(() => db.metrics.MT5.auto.src + " " + db.metrics.MT5.auto.dayText)) === "v10 +958 $");
   check("V10 : mot de passe absent du stockage", !(await page.evaluate(() => localStorage.getItem("jour-v1"))).includes("\"bon\""));
   const tileV10 = (await page.locator(".tile", { hasText: "MT5" }).textContent()).replace(/\s/g, " ");
-  check("V10 : tuile jour et semaine " + tileV10, tileV10.includes("+958 $") && tileV10.includes("Semaine +4 251 $"));
+  check("V10 : tuile solde et positions en cours " + tileV10, tileV10.includes("200 988 $") && tileV10.includes("En cours +247 $ · 2 pos.") && !tileV10.includes("+958 $"));
+  await page.locator(".tiles").first().screenshot({ path: OUT + "/tuiles.png" });
   const v10Sum = (await page.locator("#mt5").textContent()).replace(/\s/g, " ");
   check("V10 : petit résumé " + v10Sum.slice(0, 140), v10Sum.includes("Positions en cours+247 $2 positions ouvertes") && v10Sum.includes("Fermées aujourd’hui+958 $Semaine +4 251 $") && v10Sum.includes("Pause : spread trop large") && !v10Sum.includes("201 235 $") && (await page.locator("#mt5 .mt5-sum .pos").count()) === 2);
   await page.locator("#mt5").screenshot({ path: OUT + "/mt5-resume.png" });

@@ -83,7 +83,11 @@ par `wizard(titre, données, plan)` : une étape par écran, `plan(données)` re
 `db.cats` (créés, renommés, réordonnés dans l'appli), rayon retenu par article (`good.cat`),
 deviné par `guessCat()`. Interface :
 thème clair type One UI (`style.css`), icônes SVG au trait dans `ICONS`, aides `icon()`,
-`ibtn()`, `round()`, `badge()`, `tile()`, `ring()`, `stat()`.
+`ibtn()`, `round()`, `badge()`, `tile()`, `ring()`, `stat()`. Feuilles : `openBox()` / `closeBox()`
+sur `#dialog`, fermées aussi en glissant vers le bas (`sheetSwipe`, évènements tactiles non
+passifs, seulement si la feuille et l'élément touché ne sont pas défilés). Mails : sélection
+multiple dans `picked` (Set d'`id`, remis à `null` par `go()` et `back()`), `deletePicked()`
+envoie les `mailId` à `trashMails()` et retire les autres de Yellow. Tuile MT5 : `mt5Tile()`.
 
 **Relais MT5** : message `YB2:<nonce hex>:<chiffré hex>:<mac hex>`, AES-256-CTR (compteur sur les
 4 derniers octets du nonce), HMAC-SHA256 sur `"YB2" || nonce || chiffré`. Clés

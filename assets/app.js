@@ -45,6 +45,8 @@ const ICONS = {
   home: "M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z",
   mail: "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z M3.5 6.5 12 13l8.5-6.5",
   check: "M9 11l3 3 8-8 M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9",
+  tick: "M5 12.5l4.5 4.5L19 7.5",
+  close: "M6 6l12 12 M18 6 6 18",
   chart: "M5 20v-6 M12 20V5 M19 20v-10",
   link: "M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1 M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1",
   heart: "M12 20s-7-4.35-7-10a4 4 0 0 1 7-2.65A4 4 0 0 1 19 10c0 5.65-7 10-7 10z",
@@ -282,12 +284,18 @@ function card(t, cls = "", ic = "", color = "") {
 function go(p, s = "") {
   page = p;
   sub = s;
+  picked = null;
   render();
   window.scrollTo(0, 0);
 }
 function back() {
   if ($("dialog").open) {
     closeBox();
+    return true;
+  }
+  if (picked) {
+    picked = null;
+    render();
     return true;
   }
   if (sub) {
@@ -903,26 +911,18 @@ function home() {
         : "Saisie manuelle",
     onclick: () => (h ? $("sante")?.scrollIntoView({ behavior: "smooth" }) : healthConnect()),
   });
-  // MT5
+  // MT5 : solde du compte et positions en cours.
   const m = db.metrics.MT5;
-  const r = m?.auto;
-  tile(grid, {
+  const s = mt5Tile(m);
+  const t = tile(grid, {
     icon: "trend",
     color: "var(--green)",
-    title: "MT5 · jour",
-    value: r ? r.dayText || signed(r.day || 0) : m ? m.values[1] || "–" : "Relier",
-    tone: r ? ((r.day || 0) >= 0 ? "pos" : "neg") : "",
-    sub: r
-      ? r.src === "v10"
-        ? r.weekText
-          ? "Semaine " + r.weekText
-          : "ClaudeV10"
-        : "Solde " + money(r.bal, r.cur)
-      : m
-        ? "Saisie " + shortTime(m.time)
-        : "Bilan automatique",
+    title: "MT5 · solde",
+    value: s.value,
+    sub: s.sub,
     onclick: () => (m ? $("mt5")?.scrollIntoView({ behavior: "smooth" }) : mt5Link()),
   });
+  t.querySelector("small").className = s.tone;
 
   morningCard();
   const a = activeItems().filter((x) => x.fresh && (x.important || x.task || x.kind !== "mail"));
@@ -1059,6 +1059,35 @@ function healthCard() {
     put(r, "small", "Non autorisé : " + h.missing.join(", "), "muted");
     btn(r, "Gérer", () => Device.healthSettings(), "text");
   }
+}
+// Tuile d’accueil MT5 : solde du compte, puis positions en cours (latent et nombre).
+function mt5Tile(m) {
+  const r = m?.auto;
+  if (!m) return { value: "Relier", sub: "Solde et positions", tone: "" };
+  let bal, pos, open, openText;
+  if (r) {
+    bal = r.balText || (r.bal != null ? money(r.bal, r.cur) : r.eqText || "–");
+    pos = r.pos || 0;
+    open = r.open || 0;
+    openText = r.openText || signed(open, r.cur);
+  } else {
+    const [b, , o, p] = m.values;
+    const v = parseFloat(
+      String(o || "")
+        .replace(/[^\d.,-]/g, "")
+        .replace(",", "."),
+    );
+    bal = b || "–";
+    pos = Number(p) || (o ? 1 : 0);
+    open = isNaN(v) ? 0 : v;
+    openText = o || "";
+  }
+  if (!pos) return { value: bal, sub: "Aucune position en cours", tone: "" };
+  return {
+    value: bal,
+    sub: "En cours " + openText + " · " + pos + " pos.",
+    tone: open >= 0 ? "pos" : "neg",
+  };
 }
 // Heartbeat de l’EA de plus de 10 minutes (seuil d’alerte du tableau ClaudeV10).
 function hbLate(s) {
@@ -2030,6 +2059,14 @@ function mails() {
   const xs = all.filter(
     (x) => filterAccount === "Tous" || (x.account || x.source) === filterAccount,
   );
+  // En tête des puces : reste visible même avec plusieurs boîtes.
+  if (xs.length && !picked) {
+    const c = btn(bar, "Sélectionner", () => startPicking(), "chip pick-chip");
+    c.prepend(icon("check"));
+    bar.prepend(c);
+  }
+  const shown = [];
+  if (picked) pickBar(shown);
   for (const [title, values, empty] of [
     ["Importants", xs.filter((x) => x.important), "Rien d’important pour l’instant."],
     ["À lire", xs.filter((x) => !x.important && !x.promo), "Tout est lu."],
@@ -2039,7 +2076,7 @@ function mails() {
     const p = card(title + (values.length ? " · " + values.length : ""), "list");
     if (!values.length) put(p, "p", empty, "muted");
     const boxed = values.filter((x) => x.mailId);
-    if (title.startsWith("Promotions") && boxed.length) {
+    if (title.startsWith("Promotions") && boxed.length && !picked) {
       const t = put(p, "div", "", "actions");
       ibtn(t, "trash", "Tout mettre à la corbeille", () => {
         if (
@@ -2054,8 +2091,15 @@ function mails() {
     }
     for (const x of values
       .sort((a, b) => (b.time || 0) - (a.time || 0) || b.id - a.id)
-      .slice(0, 60))
+      .slice(0, 60)) {
+      shown.push(x.id);
       mailRow(p, x);
+    }
+  }
+  if (picked) {
+    // La barre est construite avant la liste : son bouton « Tout » lit les mails affichés.
+    for (const k of [...picked]) if (!shown.includes(k)) picked.delete(k);
+    pickCount();
   }
   const tools = put($("root"), "div", "", "actions center");
   if (accts.mail.length) ibtn(tools, "refresh", syncing ? "Relève…" : "Relever", () => syncNow());
@@ -2086,10 +2130,126 @@ function mailDeleted(t, json) {
       (gone.size > 1 ? gone.size + " mails mis à la corbeille" : "Mail mis à la corbeille"),
   );
 }
+// Sélection multiple : « Sélectionner » ou appui long sur un mail, puis suppression groupée.
+let picked = null,
+  pressed = false;
+function startPicking(x) {
+  picked = new Set(x ? [x.id] : []);
+  render();
+}
+function togglePick(x, b) {
+  if (pressed) {
+    pressed = false;
+    return;
+  }
+  if (picked.has(x.id)) picked.delete(x.id);
+  else picked.add(x.id);
+  b.classList.toggle("picked", picked.has(x.id));
+  b.setAttribute("aria-pressed", String(picked.has(x.id)));
+  pickCount();
+}
+function pickBar(shown) {
+  const bar = put($("root"), "div", "", "pick-bar");
+  bar.id = "pickbar";
+  put(bar, "strong", "", "pick-count");
+  const all = btn(
+    bar,
+    "Tout",
+    () => {
+      const every = shown.every((k) => picked.has(k));
+      picked = new Set(every ? [] : shown);
+      render();
+    },
+    "text pick-all",
+  );
+  all.dataset.role = "all";
+  round(bar, "trash", "Supprimer la sélection", () => deletePicked(), "danger pick-del");
+  round(
+    bar,
+    "close",
+    "Annuler la sélection",
+    () => {
+      picked = null;
+      render();
+    },
+    "pick-cancel",
+  );
+}
+function pickCount() {
+  const bar = $("pickbar");
+  if (!bar) return;
+  const n = picked.size;
+  bar.querySelector(".pick-count").textContent = n
+    ? n + (n > 1 ? " sélectionnés" : " sélectionné")
+    : "Touche les mails à supprimer";
+  bar.querySelector(".pick-del").disabled = !n;
+  const rows = [...document.querySelectorAll("button.mail.picking")];
+  bar.querySelector(".pick-all").textContent =
+    rows.length && rows.every((r) => picked.has(+r.dataset.id)) ? "Aucun" : "Tout";
+}
+function deletePicked() {
+  const xs = db.items.filter((x) => picked?.has(x.id) && !x.trash);
+  if (!xs.length) return;
+  const boxed = xs.filter((x) => x.mailId),
+    local = xs.filter((x) => !x.mailId);
+  const what = xs.length > 1 ? "ces " + xs.length + " messages" : "ce message";
+  if (
+    !confirm(
+      boxed.length
+        ? "Supprimer " +
+            what +
+            " ? Les mails vont dans la corbeille de leur boîte" +
+            (local.length ? ", les autres sont retirés de Yellow." : ".")
+        : "Retirer " + what + " de Yellow ?",
+    )
+  )
+    return;
+  picked = null;
+  for (const x of local) x.trash = true;
+  if (local.length) save();
+  render();
+  if (boxed.length) trashMails(boxed);
+  else toast(local.length > 1 ? local.length + " messages retirés" : "Message retiré");
+}
+// Appui long (≈ 0,5 s sans bouger) ; le clic qui suit est ignoré.
+function longPress(el, fn) {
+  let timer = 0,
+    x0 = 0,
+    y0 = 0;
+  const stop = () => clearTimeout(timer);
+  el.addEventListener("pointerdown", (e) => {
+    pressed = false;
+    x0 = e.clientX;
+    y0 = e.clientY;
+    stop();
+    timer = setTimeout(() => {
+      pressed = true;
+      fn();
+    }, 500);
+  });
+  el.addEventListener("pointermove", (e) => {
+    if (Math.abs(e.clientX - x0) + Math.abs(e.clientY - y0) > 12) stop();
+  });
+  for (const k of ["pointerup", "pointercancel", "pointerleave"]) el.addEventListener(k, stop);
+  el.addEventListener("contextmenu", (e) => e.preventDefault());
+}
 function mailRow(p, x) {
-  const b = btn(p, "", () => showItem(x), "mail" + (x.fresh ? " unread" : ""));
+  const on = !!picked?.has(x.id);
+  const b = btn(
+    p,
+    "",
+    () => (picked ? togglePick(x, b) : showItem(x)),
+    "mail" + (x.fresh ? " unread" : "") + (picked ? " picking" : "") + (on ? " picked" : ""),
+  );
+  if (picked) b.setAttribute("aria-pressed", String(on));
+  b.dataset.id = x.id;
+  longPress(b, () => {
+    if (picked) return;
+    startPicking(x);
+  });
   const name = x.from || x.source || "?";
-  avatar(b, name, colorFor(x.address || name));
+  const a = avatar(b, name, colorFor(x.address || name));
+  a.append(icon("tick", "pick-tick"));
   const body = put(b, "span", "", "mail-body");
   const top = put(body, "span", "", "mail-top");
   put(top, "strong", name);
@@ -4028,6 +4188,70 @@ $("dialog").addEventListener("close", () => {
   // Mot de passe saisi dans un assistant : oublié dès la fermeture.
   if (wiz) wiz.data.password = "";
 });
+// Volets : glisser la feuille vers le bas, depuis son haut, la ferme ; un petit geste la remet en place.
+function sheetSwipe(d) {
+  let x0 = 0,
+    y0 = 0,
+    t0 = 0,
+    dy = 0,
+    drag = false,
+    undecided = false;
+  // Un élément intérieur défilé (zone de texte, liste) garde le geste pour lui.
+  const scrolled = (el) => {
+    for (; el && el !== d; el = el.parentElement)
+      if (el.scrollTop > 0 || el.matches("input[type=range]")) return true;
+    return false;
+  };
+  d.addEventListener(
+    "touchstart",
+    (e) => {
+      drag = false;
+      undecided = e.touches.length === 1 && d.scrollTop <= 0 && !scrolled(e.target);
+      if (!undecided) return;
+      x0 = e.touches[0].clientX;
+      y0 = e.touches[0].clientY;
+      t0 = Date.now();
+      dy = 0;
+    },
+    { passive: true },
+  );
+  d.addEventListener(
+    "touchmove",
+    (e) => {
+      if (!undecided && !drag) return;
+      const mx = e.touches[0].clientX - x0,
+        my = e.touches[0].clientY - y0;
+      if (undecided) {
+        if (Math.abs(mx) < 6 && Math.abs(my) < 6) return;
+        undecided = false;
+        drag = my > 0 && my >= Math.abs(mx);
+        if (!drag) return;
+        d.classList.add("dragging");
+      }
+      if (e.cancelable) e.preventDefault();
+      dy = Math.max(0, my);
+      d.style.transform = "translateY(" + dy + "px)";
+    },
+    { passive: false },
+  );
+  const end = () => {
+    undecided = false;
+    if (!drag) return;
+    drag = false;
+    d.classList.remove("dragging");
+    const speed = dy / Math.max(1, Date.now() - t0);
+    const away = dy > Math.min(120, d.offsetHeight / 3) || (dy > 40 && speed > 0.6);
+    d.style.transition = "transform 0.18s " + (away ? "ease-in" : "ease-out");
+    d.style.transform = away ? "translateY(100%)" : "";
+    setTimeout(() => {
+      if (away) closeBox();
+      d.style.transition = d.style.transform = "";
+    }, 190);
+  };
+  d.addEventListener("touchend", end);
+  d.addEventListener("touchcancel", end);
+}
+sheetSwipe($("dialog"));
 accts = accounts();
 pull();
 render();

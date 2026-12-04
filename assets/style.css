@@ -412,6 +412,12 @@ nav button.active .icon {
 .neg {
   color: var(--red);
 }
+.tile small.pos {
+  color: var(--green);
+}
+.tile small.neg {
+  color: var(--red);
+}
 
 /* Lignes */
 .entry {
@@ -500,6 +506,7 @@ button.chip.active {
   display: inline-grid;
   place-items: center;
   flex: none;
+  position: relative;
   width: 42px;
   height: 42px;
   border-radius: 50%;
@@ -522,6 +529,73 @@ button.mail {
 }
 button.mail:active {
   background: var(--field);
+}
+/* Sélection multiple des mails */
+.pick-tick {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  display: none;
+  stroke-width: 2.6;
+}
+button.mail.picked {
+  background: var(--accent-soft);
+}
+button.mail.picked .avatar {
+  background: var(--ink) !important;
+  color: transparent;
+}
+button.mail.picked .pick-tick {
+  display: block;
+  color: var(--accent);
+}
+button.mail.picking:not(.picked) .avatar {
+  opacity: 0.6;
+}
+.pick-bar {
+  position: sticky;
+  top: 8px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 0 8px;
+  padding: 5px 5px 5px 18px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: white;
+  box-shadow: 0 6px 18px rgba(15, 15, 25, 0.22);
+}
+.pick-count {
+  flex: 1;
+  font-size: 0.95rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pick-bar button {
+  margin: 0;
+}
+.pick-bar button.text {
+  color: var(--accent);
+}
+.pick-bar button.round {
+  color: white;
+}
+.pick-bar button.round:active {
+  background: rgba(255, 255, 255, 0.16);
+}
+.pick-bar button.pick-del {
+  background: var(--red);
+}
+.pick-bar button.pick-del:disabled {
+  background: transparent;
+  opacity: 0.4;
+}
+button.chip .icon {
+  width: 17px;
+  height: 17px;
+  margin-left: -4px;
 }
 .mail-body {
   display: flex;
@@ -936,6 +1010,7 @@ dialog {
   background: var(--card);
   color: var(--ink);
   overflow: auto;
+  overscroll-behavior: contain;
 }
 dialog[open] {
   animation: rise 0.22s ease-out;
@@ -945,6 +1020,9 @@ dialog[open] {
     transform: translateY(40px);
     opacity: 0.4;
   }
+}
+dialog.dragging {
+  user-select: none;
 }
 dialog::backdrop {
   background: rgba(15, 15, 25, 0.38);
