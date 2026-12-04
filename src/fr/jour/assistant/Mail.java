@@ -28,6 +28,8 @@ import org.json.JSONObject;
  * objet, aperçu) y sont transmis.
  */
 final class Mail {
+    static final String[] SPACES = {"Pro", "Perso", "Trading", "Immobilier"};
+
     private Mail() {}
 
     static final String PREFS = "mail";
@@ -146,7 +148,7 @@ final class Mail {
                             .put("host", server)
                             .put("port", port > 0 && port < 65536 && p[2].isEmpty() ? port : 993)
                             .put("auth", "password")
-                            .put("space", "Pro".equals(space) ? "Pro" : "Perso");
+                            .put("space", java.util.Arrays.asList(SPACES).contains(space) ? space : "Perso");
             try (Imap imap = connect(c, a, password)) {
                 imap.examine("INBOX");
                 imap.logout();
@@ -187,7 +189,7 @@ final class Mail {
         JSONObject a = find(accounts, id);
         if (a == null) return;
         try {
-            a.put("space", "Pro".equals(space) ? "Pro" : "Perso");
+            a.put("space", java.util.Arrays.asList(SPACES).contains(space) ? space : "Perso");
         } catch (JSONException ignored) {
         }
         saveAccounts(c, accounts);

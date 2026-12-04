@@ -249,7 +249,12 @@ function toast(s) {
     if ($("status").textContent === s) $("status").textContent = "";
   }, 4000);
 }
-const scope = () => (db.filter === "Pro" ? "Pro" : "Perso"),
+const SPACES = ["Pro", "Perso", "Trading", "Immobilier"];
+function chooseSpace(current, apply) {
+  const f = openBox("Catégorie");
+  for (const space of SPACES) btn(f, space, () => { apply(space); finish(); }, space === current ? "primary" : "");
+}
+const scope = () => (SPACES.includes(db.filter) ? db.filter : "Perso"),
   visible = (x) => db.filter === "Tout" || db.filter === x.space;
 // Feuille de dialogue ; keep : remplace le contenu d’une feuille déjà ouverte, sans l’animer.
 function openBox(title, keep = false) {
@@ -282,6 +287,7 @@ function card(t, cls = "", ic = "", color = "") {
   return c;
 }
 function go(p, s = "") {
+  manageGoods = false;
   page = p;
   sub = s;
   picked = null;
@@ -366,7 +372,7 @@ function receive(body, title, plain = false) {
       "Gmail",
     ),
     account = field(f, "Compte"),
-    space = select(f, "Espace", ["Pro", "Perso"], scope());
+    space = select(f, "Espace", SPACES, scope());
   btn(
     f,
     "Enregistrer",
@@ -451,7 +457,7 @@ function taskForm(x) {
   x = x || { kind: "task", title: "", space: scope(), urgent: false, important: false };
   const f = openBox(isNew ? "Nouvelle tâche" : "Modifier la tâche");
   const title = field(f, "Tâche", x.title),
-    space = select(f, "Espace", ["Pro", "Perso"], x.space),
+    space = select(f, "Espace", SPACES, x.space),
     urgent = field(f, " Urgent", x.urgent, "checkbox"),
     imp = field(f, " Important", x.important, "checkbox"),
     rem = field(f, "Rappel (facultatif)", x.reminder || "", "datetime-local"),
@@ -626,11 +632,7 @@ function assistant(context) {
           title: title || cmd,
           reminder: when.date ? localTime(when.date) : "",
           repeat: when.repeat,
-          space: /\bpro\b/.test(lower)
-            ? "Pro"
-            : /\bperso\b/.test(lower)
-              ? "Perso"
-              : context?.space || scope(),
+          space: SPACES.find((v) => new RegExp("\\b" + v.toLowerCase() + "\\b").test(lower)) || context?.space || scope(),
           ...state({ title: cmd }),
         },
         context,
@@ -798,7 +800,7 @@ function preview(a, x) {
       { task: "Tâche", buy: "Courses", note: "Note" }[a.action],
     ),
     title = field(f, "Texte", a.title),
-    space = select(f, "Espace", ["Pro", "Perso"], a.space === "Pro" ? "Pro" : "Perso"),
+    space = select(f, "Espace", SPACES, SPACES.includes(a.space) ? a.space : scope()),
     u = field(f, " Urgent", a.urgent === true, "checkbox"),
     i = field(f, " Important", a.important === true, "checkbox"),
     r = field(f, "Rappel pour la tâche", a.reminder || "", "datetime-local"),
@@ -1639,6 +1641,17 @@ function weatherCard() {
 }
 function weatherForm() {
   const f = openBox("Ville de la météo");
+  const favorites = db.weatherFavorites ||= [];
+  const favs = put(f, "div", "", "options");
+  put(favs, "strong", "Villes préférées");
+  const same = (a,b) => Math.abs(a.lat-b.lat)<0.001 && Math.abs(a.lon-b.lon)<0.001;
+  if (meteo.place && meteo.place.mode !== "gps" && !favorites.some(p => same(p,meteo.place)))
+    btn(favs, "Ajouter " + meteo.place.name + " aux préférées", () => { favorites.push({...meteo.place}); save(); weatherForm(); });
+  for (const place of favorites) {
+    const r = row(favs);
+    btn(r, place.name, () => useWeatherCity(place));
+    round(r, "trash", "Retirer " + place.name, () => { db.weatherFavorites = favorites.filter(p => p !== place); save(); weatherForm(); });
+  }
   const here = btn(
     put(f, "div", "", "options"),
     "",
@@ -1690,6 +1703,13 @@ function weatherForm() {
   );
   setTimeout(() => q.focus(), 50);
 }
+function useWeatherCity(p) {
+  meteoToken = "c" + Date.now();
+  meteoManual = true;
+  const f = openBox("Ville de la météo", true);
+  put(f, "p", "Relève des prévisions pour " + p.name + "…", "muted");
+  Device.weatherSet(p.name, p.lat, p.lon, meteoToken);
+}
 function weatherFound(t, json, error) {
   const list = $("form").querySelector(".wx-found");
   if (t !== meteoToken || !$("dialog").open || !list) return;
@@ -1702,19 +1722,16 @@ function weatherFound(t, json, error) {
     const o = btn(
       list,
       "",
-      () => {
-        meteoToken = "c" + Date.now();
-        meteoManual = true;
-        const f = openBox("Ville de la météo", true);
-        put(f, "p", "Relève des prévisions pour " + p.name + "…", "muted");
-        Device.weatherSet(p.name, p.lat, p.lon, meteoToken);
-      },
+      () => useWeatherCity(p),
       "option",
     );
     badge(o, "pin", "var(--orange)");
     const tx = put(o, "span", "", "grow");
     put(tx, "strong", p.name);
     put(tx, "small", p.detail);
+    const favs = db.weatherFavorites ||= [];
+    if (!favs.some(v => v.lat === p.lat && v.lon === p.lon))
+      btn(list, "☆ Ajouter " + p.name + " aux préférées", e => { favs.push({...p}); save(); e.currentTarget.disabled = true; toast("Ville enregistrée"); });
   }
 }
 function weatherReady(t, error) {
@@ -2020,10 +2037,7 @@ function agenda() {
     btn(
       r,
       space,
-      () => {
-        db.accounts["cal " + account] = space === "Pro" ? "Perso" : "Pro";
-        finish();
-      },
+      () => chooseSpace(space, (next) => { db.accounts["cal " + account] = next; }),
       "chip",
     );
   }
@@ -2266,7 +2280,7 @@ function mailRow(p, x) {
 }
 function ruleForm(x) {
   const f = openBox("Classement");
-  const sp = select(f, "Espace de ce compte", ["Pro", "Perso"], x.space);
+  const sp = select(f, "Espace de ce compte", SPACES, x.space);
   const imp = field(
     f,
     " Toujours classer comme important pour ce titre / expéditeur",
@@ -2325,6 +2339,14 @@ async function displayPhoto(p, id) {
       const img = put(p, "img");
       const url = URL.createObjectURL(req.result);
       img.alt = "Image insérée";
+      img.onclick = () => {
+        const f = openBox("Aperçu de l’image");
+        const large = put(f, "img");
+        const src = URL.createObjectURL(req.result);
+        large.src = src;
+        large.onload = large.onerror = () => URL.revokeObjectURL(src);
+        btn(f, "Fermer", closeBox);
+      };
       img.onload = img.onerror = () => URL.revokeObjectURL(url);
       img.src = url;
     }
@@ -2442,17 +2464,59 @@ function grow(t) {
   requestAnimationFrame(fit);
   return t;
 }
+async function exportNote(note, editor) {
+  $("print-note")?.remove();
+  const sheet = put(document.body, "article");
+  sheet.id = "print-note";
+  put(sheet, "h1", note.title || (note.sticky ? "Post-it" : "Note rapide"));
+  put(sheet, "small", note.space);
+  const canvases = [...editor.querySelectorAll("canvas")];
+  try {
+    for (const block of note.blocks) {
+      if (block.type === "texte") put(sheet, "p", block.value);
+      else if (block.type === "case") put(sheet, "p", (block.done ? "☑ " : "☐ ") + block.value);
+      else if (block.type === "image") {
+        const dbi = await photos();
+        const blob = await new Promise((ok, no) => {
+          const req = dbi.transaction("images").objectStore("images").get(block.id);
+          req.onsuccess = () => ok(req.result); req.onerror = no;
+        });
+        if (!blob) throw Error();
+        const url = URL.createObjectURL(blob);
+        const image = put(sheet, "img");
+        try { image.src = url; await image.decode(); } finally { URL.revokeObjectURL(url); }
+      } else {
+        const image = put(sheet, "img");
+        image.src = canvases.shift().toDataURL(); await image.decode();
+      }
+    }
+    Device.printNote(note.title || "Note Yellow");
+  } catch { sheet.remove(); toast("Export impossible : vérifie les images de la note."); }
+}
 function noteEditor() {
   const n = db.notes.find((x) => x.id === noteId);
   if (!n) return go("Organiser");
   const c = card(n.sticky ? "Post-it" : "Note rapide", n.sticky ? "sun" : "");
   btn(c, "‹ Notes", () => go("Organiser", "Notes"));
+  btn(c, "Exporter en PDF", () => exportNote(n, c));
+  if (n.sticky) btn(c, "Supprimer le post-it", () => {
+    if (!confirm("Supprimer ce post-it ?")) return;
+    db.notes = db.notes.filter(note => note.id !== n.id);
+    save();
+    const ids = n.blocks.filter(b => b.type === "image" &&
+      !db.notes.some(other => other.blocks.some(block => block.type === "image" && block.id === b.id))).map(b => b.id);
+    if (ids.length) photos().then(dbi => {
+      const store = dbi.transaction("images", "readwrite").objectStore("images");
+      for (const id of ids) store.delete(id);
+    }).catch(() => toast("Nettoyage des images indisponible"));
+    go("Organiser", "Notes");
+  });
   const title = field(c, "Titre (facultatif)", n.title);
   title.oninput = () => {
     n.title = title.value;
     save();
   };
-  select(c, "Espace", ["Pro", "Perso"], n.space).onchange = (e) => {
+  select(c, "Espace", SPACES, n.space).onchange = (e) => {
     n.space = e.target.value;
     save();
   };
@@ -2465,11 +2529,20 @@ function noteEditor() {
         save();
       };
     } else if (b.type === "case") {
-      field(p, " Coché", b.done, "checkbox").onchange = (e) => {
+      p.classList.add("note-check");
+      const check = put(p, "input");
+      check.type = "checkbox";
+      check.checked = !!b.done;
+      check.setAttribute("aria-label", "Marquer l’élément comme fait");
+      check.onchange = (e) => {
         b.done = e.target.checked;
         save();
       };
-      const i = field(p, "Libellé", b.value);
+      const i = put(p, "input");
+      i.type = "text";
+      i.placeholder = "Élément à cocher";
+      i.setAttribute("aria-label", i.placeholder);
+      i.value = b.value || "";
       i.oninput = () => {
         b.value = i.value;
         save();
@@ -2583,13 +2656,14 @@ function removeGood(x) {
   db.goods = db.goods.filter((item) => item !== x);
   finish();
 }
+let manageGoods = false;
 function shopping() {
   const c = card("Ma liste de courses", "", "cart", "var(--green)");
   const input = field(c, "Article");
   input.placeholder = "Lait, pommes, lessive…";
   const r = put(c, "div", "", "row two");
   const cat = choices(r, "Rayon", [...db.cats.map((x) => [x.id, x.name]), ["", "Sans rayon"]], "");
-  const sp = select(r, "Espace", ["Pro", "Perso"], scope());
+  const sp = select(r, "Espace", SPACES, scope());
   let chosen = false;
   cat.onchange = () => (chosen = true);
   input.oninput = () => {
@@ -2606,6 +2680,7 @@ function shopping() {
   const a = put(c, "div", "", "actions");
   ibtn(a, "plus", "Ajouter", add, "primary");
   ibtn(a, "tag", "Rayons", catsBox);
+  btn(a, manageGoods ? "Terminé" : "Gérer", () => { manageGoods = !manageGoods; render(); });
   // Raccourci vers l’application Lidl Plus (catalogues, coupons), ou sa page du Play Store.
   ibtn(
     a,
@@ -2636,7 +2711,7 @@ function shopping() {
         finish();
       };
       round(line, "tag", "Rayon de « " + x.title + " »", () => goodBox(x));
-      round(line, "trash", "Supprimer « " + x.title + " »", () => removeGood(x));
+      if (manageGoods) round(line, "trash", "Supprimer « " + x.title + " »", () => removeGood(x));
     }
   }
   const s = card("Déjà achetés", "", "refresh", "#475569");
@@ -2658,7 +2733,7 @@ function shopping() {
         },
         "chip",
       );
-      round(pair, "trash", "Supprimer « " + x.title + " »", () => removeGood(x));
+      if (manageGoods) round(pair, "trash", "Supprimer « " + x.title + " »", () => removeGood(x));
     }
   }
   save();
@@ -2747,7 +2822,7 @@ function lists() {
   btn(c, "Créer une liste", () => {
     const f = openBox("Nouvelle liste");
     const title = field(f, "Nom"),
-      sp = select(f, "Espace", ["Pro", "Perso"], scope());
+      sp = select(f, "Espace", SPACES, scope());
     btn(
       f,
       "Créer",
@@ -2763,16 +2838,38 @@ function lists() {
   for (const x of db.lists.filter(visible)) {
     const p = card(x.title);
     put(p, "small", x.space);
-    for (const it of x.rows)
-      field(p, " " + it.title, it.done, "checkbox").onchange = (e) => {
-        it.done = e.target.checked;
-        save();
-      };
+    for (const it of x.rows) {
+      const box = field(p, " " + it.title, it.done, "checkbox");
+      box.onchange = () => { it.done = box.checked; save(); };
+      const label = box.parentNode;
+      let held = false;
+      label.onpointerdown = () => { held = false; };
+      label.addEventListener("click", e => { if (held) { e.preventDefault(); e.stopPropagation(); } }, true);
+      longPress(label, () => {
+        held = true;
+        const f = openBox("Modifier l’élément");
+        const edit = field(f, "Texte", it.title);
+        edit.oninput = () => { if (edit.value.trim()) { it.title = edit.value.trim(); save(); label.firstChild.textContent = " " + it.title; } };
+        btn(f, "Supprimer", () => { if (confirm("Supprimer cet élément ?")) { x.rows = x.rows.filter(v => v !== it); finish(); } });
+        btn(f, "Fermer", finish);
+      });
+    }
     const i = field(p, "Nouvel élément");
-    btn(p, "Ajouter", () => {
-      if (i.value.trim()) x.rows.push({ title: i.value.trim(), done: false });
-      finish();
-    });
+    let draft;
+    i.oninput = () => {
+      const title = i.value.trim();
+      if (!title) {
+        if (draft) x.rows = x.rows.filter(it => it !== draft);
+        draft = null;
+      } else {
+        if (!draft) { draft = {title, done:false}; x.rows.push(draft); }
+        draft.title = title;
+      }
+      save();
+    };
+    const next = () => { if (draft) { const index = [...$("root").children].indexOf(p); render(); $("root").children[index]?.querySelector('input:not([type=checkbox])')?.focus(); } };
+    i.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); next(); } };
+    btn(p, "Ajouter", next);
   }
 }
 function documentAdded(id, name, space) {
@@ -2782,15 +2879,12 @@ function documentAdded(id, name, space) {
 }
 function documents() {
   const c = card("Mes documents");
-  const s = select(c, "Ranger dans", ["Pro", "Perso"], scope());
+  const s = select(c, "Ranger dans", SPACES, scope());
   btn(c, "+ Enregistrer un document", () => Device.pickDoc(s.value), "primary");
   for (const d of db.docs.filter(visible)) {
     const r = put(c, "div", "", "entry");
     btn(r, d.name, () => Device.openDoc(d.id));
-    btn(r, d.space, () => {
-      d.space = d.space === "Pro" ? "Perso" : "Pro";
-      finish();
-    });
+    btn(r, d.space, () => chooseSpace(d.space, (next) => { d.space = next; }));
     btn(r, "Supprimer", () => {
       if (!confirm("Supprimer « " + d.name + " » de l’application ?")) return;
       Device.deleteDoc(d.id);
@@ -2919,6 +3013,15 @@ function activity() {
     meter(r, ms / usage[0][1], "var(--blue)");
   }
 }
+const QUOTES = [
+  "Un petit pas aujourd’hui ouvre un chemin pour demain.", "Le temps consacré à l’essentiel se retrouve dans la journée.",
+  "Une idée prend forme dès le premier geste.", "Laisse une place à ce qui te rend curieux.",
+  "Commence là où tu es, avec ce que tu as.", "La patience donne de la force aux petites habitudes.",
+  "Aujourd’hui, une seule chose bien faite peut suffire.", "Le progrès se mesure aussi aux efforts discrets.",
+  "Accorde à ton prochain pas toute ton attention.", "Une pause éclaire parfois la prochaine décision.",
+  "Choisis ce qui compte, puis donne-lui du temps.", "Une question simple peut ouvrir une nouvelle voie.",
+  "Chaque journée offre une occasion d’apprendre.", "Garde de la place pour les bonnes surprises."
+];
 function render() {
   advanceRepeats();
   accts = accounts();
@@ -2934,7 +3037,11 @@ function render() {
     month: "long",
   });
   const greeting = now.getHours() >= 18 || now.getHours() < 4 ? "Bonsoir" : "Bonjour";
-  $("heading").textContent = sub || (page === "Aujourd’hui" ? greeting : page);
+  const homePage = !sub && page === "Aujourd’hui";
+  $("heading").textContent = sub || (homePage ? greeting + " Julien" : page);
+  const day = Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000);
+  $("quote").hidden = !homePage;
+  $("quote").textContent = homePage ? QUOTES[day % QUOTES.length] : "";
   if (sub || page === "Comptes") round($("back"), "back", "Retour", back);
   if (page === "Aujourd’hui" || page === "Mails") {
     if (accts.mail.length || accts.relay.paired || accts.v10.configured)
@@ -2944,7 +3051,7 @@ function render() {
   }
   if (!["Activité", "Comptes"].includes(page) && sub !== "Note rapide" && sub !== "Sauvegarde") {
     const seg = put($("filter"), "div", "", "segmented");
-    for (const v of ["Tout", "Pro", "Perso"])
+    for (const v of ["Tout", ...SPACES])
       btn(
         seg,
         v,
@@ -3269,13 +3376,11 @@ function accountsPage() {
     btn(
       r,
       space,
-      () => {
-        const next = space === "Pro" ? "Perso" : "Pro";
+      () => chooseSpace(space, (next) => {
         db.accounts[key] = next;
         Device.mailSpace(a.id, next);
         for (const x of db.items) if (x.mailId && x.account === a.email) x.space = next;
-        finish();
-      },
+      }),
       "chip",
     );
     round(r, "trash", "Retirer " + a.email, () => {
@@ -3489,10 +3594,7 @@ const STEP_ADDRESS = {
     const sp = choices(
       f,
       "Ranger ses mails dans",
-      [
-        ["Perso", "Perso"],
-        ["Pro", "Pro"],
-      ],
+      SPACES.map(v => [v, v]),
       d.space,
     );
     return () => {

@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="fr.jour.assistant"
-    android:versionCode="13"
-    android:versionName="0.3.6">
+    android:versionCode="14"
+    android:versionName="0.3.7">
 
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
 
@@ -64,6 +64,7 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
+        <activity android:name=".Preview" android:exported="false" />
         <activity android:name=".Vault" android:exported="false" />
 
         <!-- Retour de la page de connexion Microsoft (Outlook). -->

@@ -77,7 +77,7 @@ public class OAuth extends Activity {
                 .putString("verifier", verifier)
                 .putString("email", email.trim())
                 .putString("clientId", clientId.trim().toLowerCase())
-                .putString("space", "Pro".equals(space) ? "Pro" : "Perso")
+                .putString("space", java.util.Arrays.asList(Mail.SPACES).contains(space) ? space : "Perso")
                 .putLong("time", System.currentTimeMillis())
                 .commit();
         return AUTHORITY

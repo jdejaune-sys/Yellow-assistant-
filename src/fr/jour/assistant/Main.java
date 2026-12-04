@@ -246,10 +246,9 @@ public class Main extends Activity {
             js("importBackup(" + quote(name) + ")");
             return;
         }
-        new android.app.AlertDialog.Builder(this).setTitle("Enregistrer dans Documents")
-                .setMessage(name + "\nChoisis l’espace de destination.")
-                .setPositiveButton("Pro", (d, w) -> storeShared(files, "Pro"))
-                .setNegativeButton("Perso", (d, w) -> storeShared(files, "Perso"))
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(name + " · Choisis la catégorie")
+                .setItems(Mail.SPACES, (d, w) -> storeShared(files, Mail.SPACES[w]))
                 .setNeutralButton("Annuler", null).show();
     }
 
@@ -476,15 +475,35 @@ public class Main extends Activity {
         }
 
         @JavascriptInterface
+        public void printNote(String title) {
+            runOnUiThread(() -> {
+                try {
+                    android.print.PrintManager printer = (android.print.PrintManager)getSystemService(PRINT_SERVICE);
+                    printer.print(title, web.createPrintDocumentAdapter(title), null);
+                } catch (RuntimeException e) { js("toast('Service d’impression indisponible')"); }
+            });
+        }
+
+        @JavascriptInterface
         public void openDoc(String id) {
             if (id == null || !id.matches(DOC_ID)) return;
             runOnUiThread(
                     () -> {
                         try {
                             Uri uri = Uri.parse("content://fr.jour.assistant.files/" + id);
+                            String type = getContentResolver().getType(uri);
+                            String name = fileName(uri);
+                            String guessed = java.net.URLConnection.guessContentTypeFromName(name);
+                            if (type == null || type.equals("application/octet-stream")) type = guessed;
+                            boolean pdf = "application/pdf".equals(type) || name.toLowerCase(Locale.ROOT).endsWith(".pdf");
+                            if (pdf || (type != null && type.startsWith("image/"))) {
+                                startActivity(new Intent(Main.this, Preview.class).putExtra("id", id)
+                                        .putExtra("pdf", pdf).putExtra("name", name));
+                                return;
+                            }
                             startActivity(
                                     new Intent(Intent.ACTION_VIEW)
-                                            .setDataAndType(uri, getContentResolver().getType(uri))
+                                            .setDataAndType(uri, type)
                                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
                         } catch (Exception e) {
                             Toast.makeText(Main.this, "Aucun lecteur disponible", Toast.LENGTH_SHORT)

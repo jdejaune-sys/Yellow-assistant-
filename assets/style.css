@@ -1491,3 +1491,15 @@ button.lidl {
 }
 
 .chip-pair { display: inline-flex; align-items: center; gap: 2px; }
+
+#quote {margin: 0 0 12px; color: var(--muted); font-style: italic}
+#filter .segmented {overflow-x:auto; max-width:100%} #filter .segmented button {padding-inline:7px; flex-shrink:0}
+.note-check {display:flex; align-items:center; gap:10px} .note-check input[type=text] {min-width:0; flex:1} .note-check input:checked + input {text-decoration:line-through}
+
+#print-note {display:none}
+@media print {
+  body > :not(#print-note) {display:none!important}
+  body {background:white!important; margin:0; padding:0}
+  #print-note {display:block; color:black; background:white; font:12pt/1.5 sans-serif; overflow-wrap:anywhere}
+  #print-note p {white-space:pre-wrap} #print-note img {display:block;max-width:100%;max-height:230mm;object-fit:contain;break-inside:avoid}
+}

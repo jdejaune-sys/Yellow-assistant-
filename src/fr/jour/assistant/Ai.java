@@ -23,7 +23,7 @@ final class Ai {
     static final String SYSTEM =
             "Tu transformes une demande en français en une action pour un assistant personnel. "
                     + "Renvoie uniquement un objet JSON avec : action (task, note ou buy), "
-                    + "title (texte court de l’action, sans la date), space (Pro ou Perso), "
+                    + "title (texte court de l’action, sans la date), space (Pro, Perso, Trading ou Immobilier), "
                     + "urgent et important (booléens), reminder (date et heure locales au format "
                     + "AAAA-MM-JJTHH:mm, ou chaîne vide), repeat (chaîne vide, day, weekdays, week "
                     + "ou month). Calcule les dates relatives à partir de la date locale fournie. "
@@ -118,7 +118,7 @@ final class Ai {
                 new JSONObject()
                         .put("action", choice("task", "note", "buy"))
                         .put("title", new JSONObject().put("type", "string"))
-                        .put("space", choice("Pro", "Perso"))
+                        .put("space", choice("Pro", "Perso", "Trading", "Immobilier"))
                         .put("urgent", new JSONObject().put("type", "boolean"))
                         .put("important", new JSONObject().put("type", "boolean"))
                         .put("reminder", new JSONObject().put("type", "string"))

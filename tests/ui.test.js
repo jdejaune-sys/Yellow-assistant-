@@ -54,7 +54,7 @@ window.Device = {
     }, 20);
   },
   v10Remove: () => { window.calls.push(["v10Remove"]); mock.v10 = {}; },
-  backup: rec("backup"), restore: rec("restore"),
+  printNote: rec("printNote"), backup: rec("backup"), restore: rec("restore"),
   restoredData: () => { const r = window.__restore; window.__restore = null; return r; },
   // Comptes connectés (état simulé dans window.mock)
   accounts: () => JSON.stringify({ mail: mock.accounts, relay: { paired: mock.paired, checked: 0, report: mock.report }, v10: mock.v10, health: { available: true, granted: mock.granted, total: 7, android: 34 }, calendar: true, claude: claudeKey }),
@@ -495,6 +495,7 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   await page.locator("section.aisle label", { hasText: "Lessive" }).locator("input").click();
   check("Article coché proposé ensuite", (await page.locator("section", { hasText: "Déjà achetés" }).textContent()).includes("Lessive"));
 
+  await page.getByRole("button", {name:"Gérer", exact:true}).click();
   for (const article of ["Lessive", "Truc rare"]) {
     await page.getByRole("button", { name: "Supprimer « " + article + " »", exact: true }).click();
     check("Article oublié : " + article, await page.evaluate((t) => !db.goods.some(x => x.title === t), article));
@@ -639,6 +640,26 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   check("Restauration des données : " + restoredTitles.join(", "), restoredTitles.includes("Tâche restaurée"));
   check("Restauration des photos : " + JSON.stringify(photoBack), JSON.stringify(photoBack) === "[1,2,3,250]");
 
+  // L’édition d’un élément persiste même en quittant la liste sans toucher Ajouter.
+  await page.evaluate(() => { db.lists.push({id: db.next++, title:"À visiter", space:"Immobilier", rows:[]}); db.filter="Immobilier"; go("Organiser","Listes"); });
+  await page.getByLabel("Nouvel élément").last().fill("Arradon");
+  await page.reload();
+  await page.evaluate(() => go("Organiser","Listes"));
+  const item = page.getByLabel("Arradon", {exact:true});
+  check("Élément enregistré automatiquement", await item.count() === 1);
+  const pos = await item.boundingBox();
+  await page.mouse.move(pos.x+4,pos.y+4); await page.mouse.down(); await page.waitForTimeout(580); await page.mouse.up();
+  await page.getByLabel("Texte",{exact:true}).fill("Auray");
+  await inDialog("Fermer");
+  check("Appui long et modification", await page.getByLabel("Auray",{exact:true}).count() === 1);
+  await page.evaluate(() => { const n=newNote("Trading","Bilan du jour","Revoir la séance",true); n.blocks.push({type:"case",value:"Relire",done:true}); editNote(n); });
+  await page.getByRole("button",{name:"Exporter en PDF",exact:true}).click();
+  check("Export d’une note avec case cochée", (await calls()).some(x=>x[0]==="printNote"&&x[1]==="Bilan du jour") && (await page.locator("#print-note").textContent()).includes("☑ Relire"));
+  await page.pdf({path:OUT+"/yellow-note-test.pdf"});
+  await page.getByRole("button",{name:"Supprimer le post-it"}).click();
+  check("Post-it supprimé", !(await page.evaluate(()=>db.notes.some(n=>n.title==="Bilan du jour"))));
+  await page.evaluate(()=>go("Aujourd’hui"));
+  check("Accueil personnalisé", (await page.textContent("#heading")).includes("Julien") && !!await page.textContent("#quote"));
   check("Aucune erreur JavaScript " + JSON.stringify(errors), errors.length === 0);
   await browser.close();
   console.log(fail ? fail + " échec(s)" : "Tous les tests d’interface passent");
