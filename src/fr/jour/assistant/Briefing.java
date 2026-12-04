@@ -203,6 +203,7 @@ public class Briefing extends BroadcastReceiver {
             }
         }
         int priorities = 0;
+        List<String[]> podcasts = new ArrayList<>();
         try {
             JSONObject snap =
                     new JSONObject(c.getSharedPreferences(PREFS, 0).getString("snapshot", "{}"));
@@ -254,6 +255,24 @@ public class Briefing extends BroadcastReceiver {
             String health = Health.briefingLine(c);
             if (health.isEmpty()) health = snap.optString("health");
             if (!health.isEmpty()) lines.add(health);
+            // Routine du matin : podcasts prévus aujourd'hui, en boutons de la notification.
+            JSONArray list = snap.optJSONArray("podcasts");
+            int today = Calendar.getInstance().get(Calendar.DAY_OF_WEEK);
+            for (int k = 0; list != null && k < list.length(); k++) {
+                JSONArray p = list.optJSONArray(k);
+                if (p == null || !Routine.httpsLink(p.optString(1))) continue;
+                JSONArray d = p.optJSONArray(2);
+                int[] days = new int[d == null ? 0 : d.length()];
+                for (int j = 0; j < days.length; j++) days[j] = d.optInt(j);
+                if (Routine.scheduled(days, today))
+                    podcasts.add(new String[] {p.optString(0), p.optString(1)});
+            }
+            if (!podcasts.isEmpty()) {
+                StringBuilder sb = new StringBuilder("🎧 Routine : ");
+                for (int k = 0; k < podcasts.size(); k++)
+                    sb.append(k > 0 ? " · " : "").append(podcasts.get(k)[0]);
+                lines.add(sb.toString());
+            }
         } catch (Exception ignored) {
         }
         if (lines.isEmpty()) lines.add("Rien de prévu. Bonne journée !");
@@ -279,7 +298,7 @@ public class Briefing extends BroadcastReceiver {
                                                 | Intent.FLAG_ACTIVITY_SINGLE_TOP),
                         PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         String day = new SimpleDateFormat("EEEE d MMMM", Locale.FRANCE).format(new Date());
-        Notification n =
+        Notification.Builder builder =
                 new Notification.Builder(c, "briefing")
                         .setSmallIcon(android.R.drawable.ic_menu_today)
                         .setContentTitle("Briefing · " + day)
@@ -294,8 +313,26 @@ public class Briefing extends BroadcastReceiver {
                                         .setSmallIcon(android.R.drawable.ic_menu_today)
                                         .setContentTitle("Briefing · " + day)
                                         .setContentText("Déverrouille le téléphone pour le lire.")
-                                        .build())
-                        .build();
+                                        .build());
+        // Jusqu'à trois podcasts : chaque bouton ouvre le lien dans son application.
+        for (int k = 0; k < podcasts.size() && k < 3; k++) {
+            String[] p = podcasts.get(k);
+            PendingIntent listen =
+                    PendingIntent.getActivity(
+                            c,
+                            NOTIFICATION_ID + 10 + k,
+                            new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(p[1]))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            builder.addAction(
+                    new Notification.Action.Builder(
+                                    android.graphics.drawable.Icon.createWithResource(
+                                            c, android.R.drawable.ic_media_play),
+                                    p[0].length() > 24 ? p[0].substring(0, 23) + "…" : p[0],
+                                    listen)
+                            .build());
+        }
+        Notification n = builder.build();
         try {
             manager.notify(NOTIFICATION_ID, n);
         } catch (SecurityException ignored) {

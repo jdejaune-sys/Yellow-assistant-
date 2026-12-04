@@ -584,6 +584,20 @@ public class Main extends Activity {
             }
         }
 
+        /** Ouvre un podcast de la routine (lien https) dans son application ou le navigateur. */
+        @JavascriptInterface
+        public String openMedia(String url) {
+            if (!Routine.httpsLink(url)) return "Lien invalide : il doit commencer par https://";
+            try {
+                startActivity(
+                        new Intent(Intent.ACTION_VIEW, Uri.parse(url.trim()))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                return "";
+            } catch (ActivityNotFoundException e) {
+                return "Aucune application ne peut ouvrir ce lien";
+            }
+        }
+
         /** Applications que la page peut ouvrir : identifiant → paquet (déclaré dans queries). */
         private final java.util.Map<String, String> apps =
                 java.util.Collections.singletonMap("lidl", "com.lidl.eci.lidlplus");

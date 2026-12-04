@@ -21,7 +21,9 @@ Android.
   (TLS implicite, nom d'hôte vérifié) et le décodage des mails dans `Mime.java`.
 - **Ouvrir une autre application** : seulement par `Device.openApp(id)`, avec une liste fermée
   (`apps` dans `Main.java`) et le paquet déclaré dans `<queries>` du manifeste (sans quoi
-  Android 11+ le dit absent). Pas de `QUERY_ALL_PACKAGES`.
+  Android 11+ le dit absent). Pas de `QUERY_ALL_PACKAGES`. Exception : les podcasts de la routine
+  du matin s'ouvrent par `Device.openMedia(url)` (`ACTION_VIEW`), réservé aux liens https sans
+  identifiants (`Routine.httpsLink`, même règle que `validLink` en JavaScript).
 - **HTTP en clair seulement vers le réseau privé** : `usesCleartextTraffic="true"` existe pour le
   tableau ClaudeV10, servi en HTTP sur Tailscale. `V10.normalize` refuse le HTTP vers toute adresse
   publique (seuls 100.64.0.0/10, `*.ts.net`, 10/8, 172.16/12, 192.168/16) ; tout autre appel
@@ -50,7 +52,8 @@ Android.
 | `Main.java` | WebView, pont `Device`, partages reçus, dictée, sauvegarde/restauration |
 | `Ai.java` | Appels Ollama et API Claude (sortie JSON structurée) |
 | `Reminder.java` | Rappels de tâches ; répétitions `day`, `weekdays`, `week`, `month:<jour>` |
-| `Briefing.java` | Notification quotidienne (heure fixe, ou prochain réveil du matin de l'Horloge via `getNextAlarmClock()` et `NEXT_ALARM_CLOCK_CHANGED`), relève 20 min avant |
+| `Briefing.java` | Notification quotidienne (heure fixe, ou prochain réveil du matin de l'Horloge via `getNextAlarmClock()` et `NEXT_ALARM_CLOCK_CHANGED`), relève 20 min avant ; jusqu'à 3 boutons « Écouter » pour les podcasts du jour (`podcasts` de l'instantané) |
+| `Routine.java` | Règles pures des podcasts (lien https, jours prévus), testées par `ConnectTest` |
 | `Backup.java` | Fichier `.yab` : PBKDF2 + AES-256-GCM par blocs, contenu ZIP |
 | `QuickAdd.java`, `res/layout/widget.xml` | Widget d'ajout rapide ; raccourcis dans `res/xml/shortcuts.xml` |
 | `Vault.java` | Coffre d'identifiants (Keystore avec authentification), non sauvegardé |

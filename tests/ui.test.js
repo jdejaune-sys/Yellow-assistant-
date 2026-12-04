@@ -21,6 +21,7 @@ window.Device = {
   briefingInfo: () => JSON.stringify({ time: briefing, wake: !!mock.wake, next: briefing ? Date.now() + 8 * 3600000 : 0, alarm: mock.alarm }),
   setAlarm: (h, m, days, label) => { window.calls.push(["setAlarm", h, m, days, label]); return ""; },
   showAlarms: rec("showAlarms"), paste: () => mock.clip || "",
+  openMedia: (url) => { window.calls.push(["openMedia", url]); return /^https:/.test(url) ? "" : "Lien invalide"; },
   appInstalled: (id) => id === "lidl" && !!mock.lidl,
   openApp: (id) => { window.calls.push(["openApp", id]); return mock.lidl ? "" : "store"; },
   v10Connect: (address, password, token) => {
@@ -366,7 +367,50 @@ window.confirm = () => true;
   await inDialog("Créer le réveil");
   const al = (await calls()).filter((x) => x[0] === "setAlarm").pop();
   check("Réveil créé en semaine " + JSON.stringify(al), al && al[1] === 6 && al[2] === 45 && JSON.stringify(JSON.parse(al[3]).sort()) === "[2,3,4,5,6]");
+  check("Carte Routine du matin", (await page.locator("#routine").textContent()).includes("Programme tes podcasts"));
+
+  // Routine du matin : podcast ajouté par « Coller » depuis un texte de partage
+  await clickText("Ajouter un podcast");
+  await page.evaluate(() => { mock.clip = "Écoute Le 7/9 sur Radio France https://www.radiofrance.fr/franceinter/podcasts/le-7-9."; });
+  await inDialog("Coller");
+  check("Lien extrait du texte collé", (await page.inputValue("dialog input[type=url]")) === "https://www.radiofrance.fr/franceinter/podcasts/le-7-9" && (await page.inputValue("dialog input[type=text]")) === "Le 7/9" && (await page.textContent("dialog")).includes("Ouvert avec Radio France"));
+  await inDialog("En semaine");
+  check("Jours en semaine cochés", (await page.locator("dialog button.day.active").count()) === 5 && (await page.locator("dialog small", { hasText: "En semaine" }).count()) === 1);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: OUT + "/podcast-form.png" });
+  await inDialog("Enregistrer");
+  let pods = await page.evaluate(() => db.podcasts);
+  check("Podcast enregistré en semaine " + JSON.stringify(pods), pods.length === 1 && pods[0].name === "Le 7/9" && JSON.stringify([...pods[0].days].sort()) === "[2,3,4,5,6]");
+  // Lien http refusé
+  await clickText("Ajouter un podcast");
+  await page.fill("dialog input[type=url]", "http://exemple.fr/podcast");
+  await page.fill("dialog input[type=text]", "Non sécurisé");
+  await inDialog("Enregistrer");
+  check("Lien http refusé", (await page.evaluate(() => db.podcasts.length)) === 1 && (await page.locator("dialog[open]").count()) === 1);
+  await inDialog("Annuler");
+  // Partage depuis Spotify : formulaire de podcast prérempli, tous les jours par défaut
+  await page.evaluate(() => receive("https://open.spotify.com/show/2abcDEF?si=x1", "Les Échos"));
+  check("Partage d’un lien de podcast", (await page.textContent("dialog h2")) === "Ajouter un podcast" && (await page.inputValue("dialog input[type=text]")) === "Les Échos");
+  await inDialog("Enregistrer");
+  pods = await page.evaluate(() => db.podcasts);
+  check("Podcast partagé tous les jours", pods.length === 2 && pods[1].url === "https://open.spotify.com/show/2abcDEF?si=x1" && pods[1].days.length === 0);
+  await page.waitForTimeout(900);
+  const podSnap = JSON.parse((await calls()).filter((x) => x[0] === "snapshot").pop()[1]);
+  check("Podcasts transmis au briefing " + JSON.stringify(podSnap.podcasts), podSnap.podcasts.length === 2 && podSnap.podcasts[1][0] === "Les Échos" && podSnap.podcasts[0][2].length === 5);
+  await page.locator("#routine button.play").nth(1).click();
+  check("Écoute du podcast", (await calls()).some((x) => x[0] === "openMedia" && x[1] === "https://open.spotify.com/show/2abcDEF?si=x1"));
+  await page.locator("#routine button[aria-label^='Monter']").click();
+  check("Ordre de la routine modifié", (await page.evaluate(() => db.podcasts[0].name)) === "Les Échos");
   await page.screenshot({ path: OUT + "/reveil.png", fullPage: true });
+  // Partage d’un texte ordinaire : import classique
+  await page.evaluate(() => receive("Rendez-vous chez le garagiste jeudi", "Garage"));
+  check("Partage ordinaire importé", (await page.textContent("dialog h2")) === "Importer un partage");
+  await inDialog("Annuler");
+  // Accueil : routine affichée le matin uniquement (un mardi à 7 h, puis à 15 h)
+  const homeAt = (h) => page.evaluate((h) => { const H = Date.prototype.getHours, D = Date.prototype.getDay; Date.prototype.getHours = () => h; Date.prototype.getDay = () => 2; go("Aujourd’hui"); const t = [...document.querySelectorAll("main section h2")].map((x) => x.textContent); Date.prototype.getHours = H; Date.prototype.getDay = D; return t; }, h);
+  check("Routine sur l’accueil le matin", (await homeAt(7)).includes("Routine du matin") && (await page.locator("section", { hasText: "Routine du matin" }).locator("button.play").count()) === 2);
+  await page.screenshot({ path: OUT + "/home-routine.png", fullPage: true });
+  check("Pas de routine l’après-midi", !(await homeAt(15)).includes("Routine du matin"));
 
   // Post-it lisibles en entier
   const longText = "Appeler le notaire pour la signature, apporter le RIB, la pièce d’identité et le justificatif de domicile de moins de trois mois.";

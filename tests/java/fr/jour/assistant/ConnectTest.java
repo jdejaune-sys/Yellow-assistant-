@@ -271,5 +271,15 @@ public class ConnectTest {
         headers.put(null, Collections.singletonList("HTTP/1.1 302 FOUND"));
         headers.put("Set-Cookie", Arrays.asList("autre=1; Path=/", "session=eyJhYmMi.xyz; Expires=Sat, 04 Dec 2027 12:00:00 GMT; HttpOnly; Path=/; SameSite=Strict"));
         check("V10 : cookie de session", "session=eyJhYmMi.xyz".equals(V10.sessionCookie(headers)));
+
+        // Routine du matin : liens des podcasts et jours prévus
+        check("Podcast : lien https accepté", Routine.httpsLink("https://open.spotify.com/show/2abc?si=x1"));
+        check("Podcast : http, javascript, identifiants refusés",
+                !Routine.httpsLink("http://open.spotify.com/show/2abc") && !Routine.httpsLink("javascript:alert(1)")
+                        && !Routine.httpsLink("https://moi:mdp@exemple.fr/x") && !Routine.httpsLink("https://localhost/x")
+                        && !Routine.httpsLink(null));
+        check("Podcast : tous les jours sans jour choisi", Routine.scheduled(new int[0], 4));
+        check("Podcast : en semaine, pas le dimanche",
+                Routine.scheduled(new int[] {2, 3, 4, 5, 6}, 2) && !Routine.scheduled(new int[] {2, 3, 4, 5, 6}, 1));
     }
 }

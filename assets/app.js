@@ -78,6 +78,8 @@ const ICONS = {
   circle: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z",
   done: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M8.5 12.5l2.5 2.5 4.5-5",
   warn: "M12 9v4 M12 17h.01 M10.3 4 2.6 18a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 4a2 2 0 0 0-3.4 0z",
+  play: "M8 5.5v13l10-6.5z",
+  headphones: "M4 15v-3a8 8 0 0 1 16 0v3 M4 15h3v5H5a1 1 0 0 1-1-1z M20 15h-3v5h2a1 1 0 0 0 1-1z",
   walk: "M13 4.5h.01 M10 21l2-6 3 3v3 M9 12l3-4 3 3h3 M12 8l-2 4-3 1",
 };
 function icon(name, cls = "") {
@@ -203,6 +205,7 @@ const db = Object.assign(
     notes: [],
     goods: [],
     lists: [],
+    podcasts: [],
     rules: {},
     accounts: {},
     metrics: {},
@@ -338,7 +341,10 @@ function importMetric(m) {
   if (ok) db.metrics[m.source] = { values, time: m.time, source: "Import Samsung Health" };
   return ok;
 }
-function receive(body, title) {
+function receive(body, title, plain = false) {
+  const link = firstLink(body);
+  if (!plain && link && podService(link, false))
+    return podcastForm(null, { url: link, name: podName(body, title, link), body, title });
   const f = openBox("Importer un partage");
   const t = field(f, "Objet", title || body.split("\n")[0].slice(0, 110));
   const excerpt = field(f, "Texte partagé", body, "textarea");
@@ -905,6 +911,7 @@ function home() {
     onclick: () => (m ? $("mt5")?.scrollIntoView({ behavior: "smooth" }) : mt5Link()),
   });
 
+  morningCard();
   const a = activeItems().filter((x) => x.fresh && (x.important || x.task || x.kind !== "mail"));
   const c = card("À traiter", "", "sparkle", "var(--violet)");
   if (!a.length) put(c, "p", "Aucune nouvelle priorité.", "muted");
@@ -1186,6 +1193,7 @@ function briefingCard(p) {
   }
   const a = put(c, "div", "", "actions");
   btn(a, time ? "Modifier" : "Activer", briefingSettings, time ? "" : "primary");
+  if (!p) btn(a, "Podcasts", () => go("Organiser", "Réveil"));
   if (time)
     btn(a, "Voir maintenant", () => {
       sendSnapshot();
@@ -1273,48 +1281,22 @@ function alarmPage() {
     "Les réveils sont ceux de l’application Horloge du téléphone : ils sonnent même si Yellow est fermé.",
     "muted foot",
   );
+  routineCard();
   briefingCard(card("Briefing au réveil", "", "bell", "var(--accent-ink)"));
 }
 function alarmForm() {
   const f = openBox("Nouveau réveil");
   const time = field(f, "Heure", "07:00", "time");
   put(f, "p", "Répéter", "muted");
-  const g = put(f, "div", "", "days");
-  const days = new Set();
-  for (const [v, l, name] of WEEK) {
-    const b = btn(
-      g,
-      l,
-      () => {
-        days.has(v) ? days.delete(v) : days.add(v);
-        b.classList.toggle("active", days.has(v));
-        b.setAttribute("aria-pressed", days.has(v));
-      },
-      "day",
-    );
-    b.setAttribute("aria-label", name);
-    b.setAttribute("aria-pressed", "false");
-  }
-  const presets = put(f, "div", "", "chips");
-  for (const [l, set] of [
-    ["En semaine", [2, 3, 4, 5, 6]],
-    ["Tous les jours", [1, 2, 3, 4, 5, 6, 7]],
-    ["Une seule fois", []],
-  ])
-    btn(
-      presets,
-      l,
-      () => {
-        days.clear();
-        set.forEach((d) => days.add(d));
-        for (const b of g.children) {
-          const v = WEEK[[...g.children].indexOf(b)][0];
-          b.classList.toggle("active", days.has(v));
-          b.setAttribute("aria-pressed", days.has(v));
-        }
-      },
-      "chip",
-    );
+  const days = dayPicker(
+    f,
+    [],
+    [
+      ["En semaine", [2, 3, 4, 5, 6]],
+      ["Tous les jours", [1, 2, 3, 4, 5, 6, 7]],
+      ["Une seule fois", []],
+    ],
+  );
   const label = field(f, "Nom (facultatif)", "");
   label.placeholder = "Réveil";
   put(f, "small", "Le réveil est créé dans l’application Horloge du téléphone.", "muted");
@@ -1334,6 +1316,239 @@ function alarmForm() {
   );
   btn(a, "Annuler", closeBox, "text");
 }
+// Jours à cocher (format Android) avec des raccourcis ; change() suit chaque modification.
+function dayPicker(f, initial, presets, change = () => {}) {
+  const g = put(f, "div", "", "days");
+  const days = new Set(initial);
+  const show = () => {
+    WEEK.forEach(([v], i) => {
+      g.children[i].classList.toggle("active", days.has(v));
+      g.children[i].setAttribute("aria-pressed", days.has(v));
+    });
+    change(days);
+  };
+  for (const [v, l, name] of WEEK) {
+    const b = btn(
+      g,
+      l,
+      () => {
+        days.has(v) ? days.delete(v) : days.add(v);
+        show();
+      },
+      "day",
+    );
+    b.setAttribute("aria-label", name);
+  }
+  const chips = put(f, "div", "", "chips");
+  for (const [l, set] of presets)
+    btn(
+      chips,
+      l,
+      () => {
+        days.clear();
+        set.forEach((d) => days.add(d));
+        show();
+      },
+      "chip",
+    );
+  show();
+  return days;
+}
+
+// Routine du matin : podcasts ouverts depuis la notification du briefing et l’accueil.
+const PODCASTS = [
+  [/(^|\.)spotify\.(com|link)$/, "Spotify", "var(--green)"],
+  [/(^|\.)deezer\.(com|page\.link)$|^dzr\.page\.link$/, "Deezer", "var(--violet)"],
+  [/^podcasts\.apple\.com$/, "Apple Podcasts", "var(--violet)"],
+  [
+    /(^|\.)(radiofrance|franceinter|franceculture|franceinfo|francemusique|fip|mouv)\.fr$/,
+    "Radio France",
+    "var(--blue)",
+  ],
+  [/(^|\.)youtube\.com$|^youtu\.be$/, "YouTube", "var(--pink)"],
+  [/^music\.amazon\.[a-z.]+$/, "Amazon Music", "var(--blue)"],
+  [/(^|\.)audible\.[a-z.]+$/, "Audible", "var(--orange)"],
+  [/(^|\.)podcastaddict\.com$/, "Podcast Addict", "var(--orange)"],
+  [/(^|\.)castbox\.fm$/, "Castbox", "var(--orange)"],
+  [/(^|\.)pocketcasts\.com$|^pca\.st$/, "Pocket Casts", "var(--pink)"],
+  [/(^|\.)(ausha\.co|acast\.com|podcastics\.com|soundcloud\.com)$/, "Podcast", "var(--orange)"],
+  [/(^|\.)(rtl|europe1|rfi|arteradio)\.(fr|com)$|^rmc\.bfmtv\.com$/, "Radio", "var(--blue)"],
+];
+function podHost(url) {
+  try {
+    return new URL(url).hostname.toLowerCase().replace(/^www\./, "");
+  } catch (e) {
+    return "";
+  }
+}
+// Service reconnu d’après le lien ; sinon le domaine (ou "" si fallback est faux).
+function podService(url, fallback = true) {
+  const h = podHost(url),
+    s = PODCASTS.find(([re]) => re.test(h));
+  return s ? s[1] : fallback ? h : "";
+}
+function podColor(url) {
+  const h = podHost(url);
+  return (PODCASTS.find(([re]) => re.test(h)) || [])[2] || "var(--accent-ink)";
+}
+// Lien https sans identifiants (même règle que Routine.httpsLink côté Android).
+function validLink(url) {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && !u.username && !u.password && u.hostname.includes(".");
+  } catch (e) {
+    return false;
+  }
+}
+function firstLink(text) {
+  const m = String(text || "").match(/https:\/\/[^\s<>"'«»]+/i);
+  return m ? m[0].replace(/[.,;:!?)\]]+$/, "") : "";
+}
+// Nom proposé pour un lien partagé : l’objet du partage, sinon le texte qui précède le lien.
+function podName(body, title, link) {
+  for (const s of [title, String(body || "").split(link)[0]]) {
+    const t = String(s || "")
+      .replace(/https?:\/\/\S+/g, "")
+      .replace(/^\s*(écoute|ecoute|listen to)\s+/i, "")
+      .replace(/\s+(sur|on)\s+(spotify|deezer|youtube|apple podcasts|radio france)\b.*$/i, "")
+      .replace(/[\s:\-–—|]+$/, "")
+      .trim();
+    if (t.length > 1 && t.length <= 80) return t;
+  }
+  return "";
+}
+function daysText(days) {
+  const s = [...new Set(days)].sort((a, b) => ((a + 5) % 7) - ((b + 5) % 7));
+  if (!s.length || s.length === 7) return "Tous les jours";
+  if (s.join() === "2,3,4,5,6") return "En semaine";
+  if (s.join() === "7,1") return "Week-end";
+  return s.map((d) => WEEK.find(([v]) => v === d)[2].slice(0, 3) + ".").join(" ");
+}
+function todayPodcasts() {
+  const today = new Date().getDay() + 1;
+  return db.podcasts.filter((p) => !p.days.length || p.days.includes(today));
+}
+function playPodcast(p) {
+  const error = Device.openMedia(p.url);
+  if (error) toast(error);
+}
+function podRow(c, p, i = -1) {
+  const r = put(c, "div", "", "pod");
+  const b = btn(r, "", () => podcastForm(p), "pod-main");
+  b.setAttribute("aria-label", "Modifier « " + p.name + " »");
+  badge(b, "headphones", podColor(p.url));
+  const t = put(b, "span", "", "grow");
+  put(t, "strong", p.name);
+  put(t, "small", podService(p.url) + " · " + daysText(p.days), "muted");
+  if (i > 0)
+    round(r, "up", "Monter « " + p.name + " »", () => {
+      db.podcasts.splice(i - 1, 0, db.podcasts.splice(i, 1)[0]);
+      save();
+      render();
+    });
+  round(r, "play", "Écouter « " + p.name + " »", () => playPodcast(p), "play");
+}
+function routineCard() {
+  const c = card("Routine du matin", "", "headphones", "var(--green)");
+  c.id = "routine";
+  if (!db.podcasts.length)
+    put(
+      c,
+      "p",
+      "Programme tes podcasts du matin : ils s’ouvrent d’une touche depuis la notification du briefing et depuis l’accueil.",
+    );
+  db.podcasts.forEach((p, i) => podRow(c, p, i));
+  const a = put(c, "div", "", "actions");
+  ibtn(a, "plus", "Ajouter un podcast", () => podcastForm(), db.podcasts.length ? "" : "primary");
+  put(
+    c,
+    "small",
+    (briefingInfo().time ?? Device.briefingTime())
+      ? "Les trois premiers du jour ont leur bouton « Écouter » dans la notification du briefing."
+      : "Active le briefing ci-dessous pour les retrouver dans la notification du réveil.",
+    "muted foot",
+  );
+}
+// Sur l’accueil, de 4 h à midi : les podcasts prévus aujourd’hui.
+function morningCard() {
+  const h = new Date().getHours(),
+    list = todayPodcasts();
+  if (h < 4 || h >= 12 || !list.length) return;
+  const c = card("Routine du matin", "", "headphones", "var(--green)");
+  for (const p of list) podRow(c, p);
+}
+function podcastForm(p, shared) {
+  const f = openBox(p ? "Modifier le podcast" : "Ajouter un podcast");
+  if (!p)
+    put(
+      f,
+      "p",
+      "Dans ton application (Spotify, Deezer, Radio France, YouTube…), ouvre l’émission puis Partager → Copier le lien. Tu peux aussi la partager directement vers Yellow.",
+      "muted",
+    );
+  const url = pasteField(f, "Lien", p?.url || shared?.url || "", "url");
+  url.placeholder = "https://open.spotify.com/show/…";
+  const service = put(f, "small", "", "muted");
+  const name = field(f, "Nom", p?.name || shared?.name || "");
+  name.placeholder = "Le 7/9, Les Échos, Journal de 8 h…";
+  url.oninput = () => {
+    const text = url.value,
+      link = firstLink(text);
+    if (link && link !== text.trim()) {
+      url.value = link;
+      if (!name.value.trim()) name.value = podName(text, "", link);
+    }
+    const v = url.value.trim();
+    service.textContent = !v
+      ? ""
+      : validLink(v)
+        ? "Ouvert avec " + podService(v)
+        : "Le lien doit commencer par https://";
+  };
+  url.oninput();
+  put(f, "p", "Jours d’écoute", "muted");
+  const summary = put(f, "small", "", "muted");
+  const days = dayPicker(
+    f,
+    p?.days.length ? p.days : [1, 2, 3, 4, 5, 6, 7],
+    [
+      ["Tous les jours", [1, 2, 3, 4, 5, 6, 7]],
+      ["En semaine", [2, 3, 4, 5, 6]],
+      ["Week-end", [7, 1]],
+    ],
+    (d) => (summary.textContent = daysText([...d])),
+  );
+  const a = put(f, "div", "", "actions");
+  btn(
+    a,
+    "Enregistrer",
+    () => {
+      const link = url.value.trim();
+      if (!validLink(link)) {
+        toast("Colle le lien https de l’émission");
+        return url.focus();
+      }
+      const title = name.value.trim() || podService(link);
+      const d = days.size === 7 ? [] : [...days];
+      if (p) Object.assign(p, { url: link, name: title, days: d });
+      else db.podcasts.push({ id: "p" + db.next++, url: link, name: title, days: d });
+      finish();
+      toast(p ? "Podcast modifié" : "Ajouté à ta routine du matin");
+    },
+    "primary",
+  );
+  if (p) {
+    btn(a, "Écouter", () => playPodcast(p));
+    btn(a, "Supprimer", () => {
+      if (!confirm("Retirer « " + p.name + " » de la routine ?")) return;
+      db.podcasts.splice(db.podcasts.indexOf(p), 1);
+      finish();
+    });
+  }
+  if (shared) btn(a, "Importer le texte", () => receive(shared.body, shared.title, true), "text");
+  btn(a, "Annuler", closeBox, "text");
+}
+
 // Résumé transmis à Android pour composer le briefing sans ouvrir l’application.
 function sendSnapshot() {
   const open = db.items.filter((x) => !x.done && !x.trash && (x.kind === "task" || x.task));
@@ -1368,6 +1583,7 @@ function sendSnapshot() {
       mailSeq: db.mailSeq || 0,
       mt5: line("MT5", ["Solde", "Clôturé", "Latent", "Positions"], mt5),
       health: line("Santé", ["Sommeil", "Énergie"], health),
+      podcasts: db.podcasts.filter((p) => validLink(p.url)).map((p) => [p.name, p.url, p.days]),
     }),
   );
 }
