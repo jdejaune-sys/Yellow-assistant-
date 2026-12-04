@@ -2,20 +2,31 @@ package fr.jour.assistant;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.location.Address;
+import android.location.Geocoder;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Looper;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * Météo par Open-Meteo (gratuit, sans clé ni compte). La ville est choisie dans l'application :
- * seules ses coordonnées partent vers le service, jamais la position du téléphone. Les prévisions
+ * Météo par Open-Meteo (gratuit, sans clé ni compte), pour la position actuelle (approximative,
+ * arrondie à environ 1 km) ou une ville choisie dans l'application. Les prévisions
  * (24 heures et 14 jours) sont gardées pour l'affichage hors ligne et le briefing du matin.
  */
 final class Weather {
@@ -87,11 +98,125 @@ final class Weather {
         String n = name.trim();
         prefs(c).edit()
                 .clear()
+                .putString("mode", "city")
                 .putString("name", n.length() > 60 ? n.substring(0, 60) : n)
                 .putString("lat", Double.toString(lat))
                 .putString("lon", Double.toString(lon))
                 .apply();
         return true;
+    }
+
+    // ---- Position actuelle ------------------------------------------------------------------
+
+    /** Dernière position connue des différents fournisseurs, la plus récente. */
+    static Location lastLocation(LocationManager lm) {
+        Location best = null;
+        for (String provider :
+                new String[] {
+                    "fused",
+                    LocationManager.NETWORK_PROVIDER,
+                    LocationManager.PASSIVE_PROVIDER,
+                    LocationManager.GPS_PROVIDER
+                }) {
+            try {
+                Location l = lm.getLastKnownLocation(provider);
+                if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
+            } catch (SecurityException | IllegalArgumentException ignored) {
+                // fournisseur absent ou réservé à la position précise
+            }
+        }
+        return best;
+    }
+
+    /** Position récente (moins de 2 h), sinon une nouvelle mesure (20 s au plus). */
+    static Location position(Context c) {
+        LocationManager lm = c.getSystemService(LocationManager.class);
+        if (lm == null) return null;
+        Location last = lastLocation(lm);
+        if (last != null && System.currentTimeMillis() - last.getTime() < 2 * 3600 * 1000L)
+            return last;
+        final Location[] got = {null};
+        CountDownLatch done = new CountDownLatch(1);
+        for (String provider :
+                new String[] {LocationManager.NETWORK_PROVIDER, "fused", LocationManager.GPS_PROVIDER}) {
+            try {
+                if (!lm.isProviderEnabled(provider)) continue;
+                if (Build.VERSION.SDK_INT >= 30)
+                    lm.getCurrentLocation(
+                            provider,
+                            null,
+                            c.getMainExecutor(),
+                            l -> {
+                                got[0] = l;
+                                done.countDown();
+                            });
+                else
+                    lm.requestSingleUpdate(
+                            provider,
+                            new LocationListener() {
+                                @Override
+                                public void onLocationChanged(Location l) {
+                                    got[0] = l;
+                                    done.countDown();
+                                }
+
+                                @Override
+                                public void onStatusChanged(String p, int status, Bundle extras) {}
+
+                                @Override
+                                public void onProviderEnabled(String p) {}
+
+                                @Override
+                                public void onProviderDisabled(String p) {}
+                            },
+                            Looper.getMainLooper());
+                done.await(20, TimeUnit.SECONDS);
+                break;
+            } catch (SecurityException | IllegalArgumentException e) {
+                // essaie le fournisseur suivant
+            } catch (InterruptedException e) {
+                break;
+            }
+        }
+        return got[0] != null ? got[0] : last;
+    }
+
+    /** Nom de la commune (géocodeur d'Android), ou "" s'il n'est pas disponible. */
+    static String placeName(Context c, double lat, double lon) {
+        try {
+            if (!Geocoder.isPresent()) return "";
+            @SuppressWarnings("deprecation")
+            List<Address> found = new Geocoder(c, Locale.FRANCE).getFromLocation(lat, lon, 1);
+            if (found == null || found.isEmpty()) return "";
+            Address a = found.get(0);
+            for (String v : new String[] {a.getLocality(), a.getSubAdminArea(), a.getAdminArea()})
+                if (v != null && !v.isEmpty()) return v;
+        } catch (IOException | IllegalArgumentException ignored) {
+        }
+        return "";
+    }
+
+    /** Météo de la position actuelle : enregistre la position arrondie puis relève. */
+    static String locate(Context c) {
+        Location l = position(c);
+        if (l == null) return "Position introuvable : active la localisation ou choisis une ville";
+        double lat = Forecast.coarse(l.getLatitude()), lon = Forecast.coarse(l.getLongitude());
+        SharedPreferences p = prefs(c);
+        boolean moved =
+                !"gps".equals(p.getString("mode", ""))
+                        || !Double.toString(lat).equals(p.getString("lat", ""))
+                        || !Double.toString(lon).equals(p.getString("lon", ""));
+        String name = moved || p.getString("name", "").isEmpty() ? placeName(c, lat, lon) : "";
+        SharedPreferences.Editor e =
+                p.edit()
+                        .putString("mode", "gps")
+                        .putLong("located", System.currentTimeMillis())
+                        .putString("lat", Double.toString(lat))
+                        .putString("lon", Double.toString(lon));
+        if (moved) e.remove("data").putLong("t", 0).putString("name", name.isEmpty() ? "Ma position" : name);
+        else if (!name.isEmpty()) e.putString("name", name);
+        e.commit();
+        return refresh(c, moved);
     }
 
     /** Relève les prévisions (force : même si elles ont moins d'une heure) ; renvoie l'erreur. */
@@ -129,6 +254,8 @@ final class Weather {
                         "place",
                         new JSONObject()
                                 .put("name", p.getString("name", ""))
+                                .put("mode", p.getString("mode", "city"))
+                                .put("located", p.getLong("located", 0))
                                 .put("lat", Double.parseDouble(p.getString("lat", "0")))
                                 .put("lon", Double.parseDouble(p.getString("lon", "0"))));
             String data = p.getString("data", null);

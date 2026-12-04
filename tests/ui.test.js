@@ -39,6 +39,8 @@ window.Device = {
   weatherSearch: (name, token) => { window.calls.push(["weatherSearch", name]); setTimeout(() => weatherFound(token, JSON.stringify(/^ly/i.test(name) ? [{ name: "Lyon", detail: "Rhône, Auvergne-Rhône-Alpes, France", lat: 45.7578, lon: 4.8351 }, { name: "Lyons-la-Forêt", detail: "Eure, Normandie, France", lat: 49.4, lon: 1.47 }] : []), ""), 20); },
   weatherSet: (name, lat, lon, token) => { window.calls.push(["weatherSet", name, lat, lon]); mock.weather = forecast(name, lat, lon); setTimeout(() => weatherReady(token, ""), 20); },
   weatherRefresh: (token) => { window.calls.push(["weatherRefresh"]); if (mock.weather) mock.weather.t = Date.now(); setTimeout(() => weatherReady(token, ""), 20); },
+  locationAllowed: () => !mock.locDenied,
+  weatherLocate: (token) => { window.calls.push(["weatherLocate"]); if (mock.locDenied) return setTimeout(() => weatherReady(token, "Position refusée : choisis une ville"), 20); mock.weather = forecast("Villeurbanne", 45.77, 4.88); Object.assign(mock.weather.place, { mode: "gps", located: Date.now() }); setTimeout(() => weatherReady(token, ""), 20); },
   weatherRemove: () => { window.calls.push(["weatherRemove"]); mock.weather = null; },
   openMedia: (url) => { window.calls.push(["openMedia", url]); return /^https:/.test(url) ? "" : "Lien invalide"; },
   appInstalled: (id) => id === "lidl" && !!mock.lidl,
@@ -72,6 +74,7 @@ window.Device = {
   },
   mailRemove: (id) => { window.calls.push(["mailRemove", id]); mock.accounts = mock.accounts.filter((a) => a.id !== id); },
   mailSpace: rec("mailSpace"),
+  mailDelete: (ids, token) => { window.calls.push(["mailDelete", ids]); const list = JSON.parse(ids); setTimeout(() => mailDeleted(token, JSON.stringify({ deleted: list, error: "" })), 20); },
   outlook: (email, client, space) => { window.calls.push(["outlook", email, client, space]); return /^[0-9a-f-]{36}$/.test(client) ? "" : "ID d’application (client) invalide"; },
   mails: (since) => JSON.stringify(mock.box.filter((m) => m.seq > (since > mock.box.length ? 0 : since))),
   sync: (t) => { window.calls.push(["sync", t]); setTimeout(() => synced(t), 20); },
@@ -84,6 +87,7 @@ window.Device = {
   healthRefresh: (t) => { window.calls.push(["healthRefresh", t]); setTimeout(() => healthReady(t, ""), 20); },
 };
 const mock = (window.mock = {
+  locDenied: true,
   accounts: [], box: [], paired: false, report: null, granted: 0, health: null, v10: {}, clip: "",
   alarm: new Date(new Date().setHours(30, 30, 0, 0)).getTime(),
   // Bilan tel que V10.parse le lit sur la page Trades d’exemple du tableau ClaudeV10.
@@ -125,6 +129,9 @@ window.confirm = () => true;
   check("Accueil affiché", await page.locator("text=À traiter").count() > 0);
   check("Tuiles à relier", (await page.locator(".tile").count()) === 4 && (await page.locator(".tile", { hasText: "Mails" }).textContent()).includes("Relier"));
   check("Carte briefing affichée", await page.locator("text=Briefing du matin").count() > 0);
+  await page.waitForTimeout(100);
+  check("Position demandée une fois pour la météo", (await calls()).filter((x) => x[0] === "weatherLocate").length === 1 && (await page.evaluate(() => db.locAsked)) === true);
+  check("Météo en bas de l’accueil", (await page.evaluate(() => [...document.querySelectorAll("main section")].pop().id)) === "meteo" && (await page.locator("#meteo").textContent()).includes("Utiliser ma position"));
   await page.screenshot({ path: OUT + "/home.png", fullPage: true });
 
   // Assistant local : répétition hebdomadaire
@@ -251,6 +258,20 @@ window.confirm = () => true;
   check("Pas de doublon à la relève suivante", (await page.evaluate(() => db.items.filter((x) => x.mailId).length)) === 3);
   await page.evaluate(() => { db.mailSeq = 150; mock.box.push({ seq: 4, id: "b0:1:1", provider: "Gmail", email: "moi@gmail.com", space: "Perso", from: "Banque", address: "info@banque.fr", subject: "Relevé disponible", date: Date.now(), snippet: "Votre relevé", seen: false, important: false }); pull(); });
   check("Numéros repris après restauration", (await page.evaluate(() => [db.mailSeq, db.items.filter((x) => x.mailId).length].join())) === "4,4");
+  // Suppression dans la boîte : un mail, puis toutes les promotions
+  await page.evaluate(() => { page = "Mails"; render(); });
+  await page.locator("button.mail", { hasText: "Relevé disponible" }).click();
+  page.once("dialog", (d) => d.accept());
+  await page.locator("dialog button.danger", { hasText: "Supprimer" }).click();
+  await page.waitForTimeout(100);
+  let del = (await calls()).filter((x) => x[0] === "mailDelete").pop();
+  check("Mail mis à la corbeille " + (del && del[1]), del && del[1] === '["b0:1:1"]' && (await page.evaluate(() => db.items.find((x) => x.mailId === "b0:1:1").trash)) === true && (await page.textContent("#status")).includes("corbeille"));
+  check("Mail retiré de la liste", (await page.locator("button.mail", { hasText: "Relevé disponible" }).count()) === 0);
+  page.once("dialog", (d) => d.accept());
+  await page.locator("section", { hasText: "Promotions" }).locator("button", { hasText: "Tout mettre à la corbeille" }).click();
+  await page.waitForTimeout(100);
+  del = (await calls()).filter((x) => x[0] === "mailDelete").pop();
+  check("Promotions mises à la corbeille", del[1] === '["a0:1:11"]' && (await page.locator("section", { hasText: "Promotions" }).count()) === 0);
 
   // Outlook : deux solutions, puis connexion Microsoft pas à pas
   await page.evaluate(() => mailWizard());
@@ -288,6 +309,8 @@ window.confirm = () => true;
   check("Bilan MT5 importé", (await page.evaluate(() => db.metrics.MT5.auto.day)) === 182.4);
   await page.evaluate(() => go("Aujourd’hui"));
   check("Résultat du jour sur l’accueil", (await page.locator(".tile", { hasText: "MT5" }).textContent()).includes("+182,40"));
+  const relaySum = (await page.locator("#mt5 .mt5-sum").textContent()).replace(/\s/g, " ");
+  check("Résumé MT5 (EA) : en cours / fermées " + relaySum, relaySum.includes("Positions en cours+59,70 EUR2 positions ouvertes") && relaySum.includes("Fermées aujourd’hui+182,40 EUR") && relaySum.includes("Solde 10 250,50 EUR"));
 
   // MT5 par le tableau ClaudeV10
   await page.evaluate(() => mt5Link());
@@ -315,9 +338,14 @@ window.confirm = () => true;
   check("V10 : mot de passe absent du stockage", !(await page.evaluate(() => localStorage.getItem("jour-v1"))).includes("\"bon\""));
   const tileV10 = (await page.locator(".tile", { hasText: "MT5" }).textContent()).replace(/\s/g, " ");
   check("V10 : tuile jour et semaine " + tileV10, tileV10.includes("+958 $") && tileV10.includes("Semaine +4 251 $"));
+  const v10Sum = (await page.locator("#mt5").textContent()).replace(/\s/g, " ");
+  check("V10 : petit résumé " + v10Sum.slice(0, 140), v10Sum.includes("Positions en cours+247 $2 positions ouvertes") && v10Sum.includes("Fermées aujourd’hui+958 $Semaine +4 251 $") && v10Sum.includes("Pause : spread trop large") && !v10Sum.includes("201 235 $") && (await page.locator("#mt5 .mt5-sum .pos").count()) === 2);
+  await page.locator("#mt5").screenshot({ path: OUT + "/mt5-resume.png" });
+  await page.locator("#mt5 button", { hasText: "Voir le détail" }).click();
   const mt5Text = (await page.locator("#mt5").textContent()).replace(/\s/g, " ");
-  check("V10 : carte complète", ["Résultat net du jour", "2 positions ouvertes · latent +247 $ · jour + latent +1 205 $", "201 235 $", "200 988 $", "0,31 %", "Broker fictif", "Pause : spread trop large", "heartbeat il y a 25 min"].every((t) => mt5Text.includes(t)));
+  check("V10 : détail déplié", ["Jour + latent : +1 205 $", "201 235 $", "200 988 $", "0,31 %", "Broker fictif", "heartbeat il y a 25 min"].every((t) => mt5Text.includes(t)) && (await page.evaluate(() => db.mt5Details)) === true);
   await page.locator("#mt5").screenshot({ path: OUT + "/mt5-v10.png" });
+  await page.locator("#mt5 button", { hasText: "Masquer le détail" }).click();
   await page.evaluate(() => go("Comptes"));
   check("Comptes : tableau relié", (await page.locator("section", { hasText: "MetaTrader 5" }).textContent()).includes("http://100.101.102.103:8765"));
   await page.evaluate(() => go("Aujourd’hui"));
@@ -389,8 +417,8 @@ window.confirm = () => true;
   check("Carte Routine du matin", (await page.locator("#routine").textContent()).includes("Programme tes podcasts"));
 
   // Météo : choix de la ville, aujourd’hui, 1 ou 2 semaines
-  check("Météo à configurer", (await page.locator("#meteo").textContent()).includes("Choisis ta ville"));
-  await page.locator("#meteo button", { hasText: "Choisir ma ville" }).click();
+  check("Météo à configurer", (await page.locator("#meteo").textContent()).includes("Choisir une ville"));
+  await page.locator("#meteo button", { hasText: "Choisir une ville" }).click();
   await page.fill("dialog input[type=text]", "lyo");
   await page.press("dialog input[type=text]", "Enter");
   await page.waitForSelector("dialog .wx-found button.option");
@@ -413,12 +441,23 @@ window.confirm = () => true;
   await page.waitForTimeout(100);
   check("Météo actualisée", (await calls()).some((x) => x[0] === "weatherRefresh") && (await page.textContent("#status")).includes("Météo à jour"));
   // Ville sans résultat
-  await page.locator("#meteo button", { hasText: "Changer de ville" }).click();
+  await page.locator("#meteo button", { hasText: "Changer de lieu" }).click();
   await page.fill("dialog input[type=text]", "Zzz");
   await inDialog("Rechercher");
   await page.waitForTimeout(100);
   check("Aucune ville trouvée", (await page.textContent("dialog .wx-found")).includes("Aucune ville"));
   await inDialog("Annuler");
+  // Accueil : la météo en bas, puis la position actuelle une fois autorisée
+  await page.evaluate(() => go("Aujourd’hui"));
+  check("Météo de Lyon en bas de l’accueil", (await page.evaluate(() => [...document.querySelectorAll("main section")].pop().id)) === "meteo" && (await page.locator("#meteo h2").textContent()) === "Météo · Lyon");
+  await page.evaluate(() => { mock.locDenied = false; });
+  await page.locator("#meteo button", { hasText: "Changer de lieu" }).click();
+  await page.locator("dialog button.option", { hasText: "Ma position actuelle" }).click();
+  await page.waitForFunction(() => !document.getElementById("dialog").open);
+  const here = await page.locator("#meteo").textContent();
+  check("Météo de la position actuelle", here.includes("Météo · Villeurbanne") && here.includes("Position actuelle (à 1 km près)"));
+  await page.screenshot({ path: OUT + "/home-meteo.png", fullPage: true });
+  await page.evaluate(() => go("Organiser", "Réveil"));
 
   // Routine du matin : podcast ajouté par « Coller » depuis un texte de partage
   await clickText("Ajouter un podcast");

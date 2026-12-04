@@ -153,6 +153,44 @@ public class ConnectTest {
                         && sent.endsWith("Y5 LOGOUT\r\n")
                         && !sent.contains("SELECT") && !sent.contains("STORE"));
 
+        // Suppression : corbeille trouvée par l'attribut \Trash puis UID MOVE
+        String gmailTrash =
+                "* OK [CAPABILITY IMAP4rev1 MOVE UIDPLUS] ready\r\n"
+                        + "* LIST (\\HasNoChildren) \"/\" \"INBOX\"\r\n"
+                        + "* LIST (\\HasChildren \\Noselect) \"/\" \"[Gmail]\"\r\n"
+                        + "* LIST (\\HasNoChildren \\Trash) \"/\" \"[Gmail]/Corbeille\"\r\n"
+                        + "Y1 OK Success\r\n"
+                        + "* OK [UIDVALIDITY 7] UIDs valid.\r\n* 42 EXISTS\r\n"
+                        + "Y2 OK [READ-WRITE] INBOX selected.\r\n"
+                        + "* OK [COPYUID 9 1040,1041 88:89]\r\n* 41 EXPUNGE\r\n* 40 EXPUNGE\r\n"
+                        + "Y3 OK Done\r\n";
+        ByteArrayOutputStream out3 = new ByteArrayOutputStream();
+        Imap g = new Imap(null, new ByteArrayInputStream(bytes(gmailTrash)), out3);
+        g.greeting();
+        String trash = g.trashFolder();
+        g.select("INBOX");
+        g.moveToTrash(Arrays.asList(1040L, 1041L), trash);
+        String sent3 = new String(out3.toByteArray(), StandardCharsets.UTF_8);
+        check("Corbeille Gmail trouvée (" + trash + ")", "[Gmail]/Corbeille".equals(trash) && g.uidValidity == 7);
+        check("Mails déplacés vers la corbeille",
+                sent3.equals("Y1 LIST \"\" \"*\"\r\nY2 SELECT \"INBOX\"\r\nY3 UID MOVE 1040,1041 \"[Gmail]/Corbeille\"\r\n"));
+        // Serveur sans MOVE : corbeille trouvée par son nom, COPY puis effacement
+        String plain =
+                "* OK [CAPABILITY IMAP4rev1 UIDPLUS] ready\r\n"
+                        + "* LIST (\\HasNoChildren) \".\" INBOX\r\n"
+                        + "* LIST (\\HasNoChildren) \".\" \"INBOX.Trash\"\r\n"
+                        + "Y1 OK LIST done\r\nY2 OK COPY done\r\nY3 OK STORE done\r\nY4 OK EXPUNGE done\r\n";
+        ByteArrayOutputStream out4 = new ByteArrayOutputStream();
+        Imap o = new Imap(null, new ByteArrayInputStream(bytes(plain)), out4);
+        o.greeting();
+        String trash2 = o.trashFolder();
+        o.moveToTrash(Collections.singletonList(77L), trash2);
+        check("Corbeille par son nom, copie puis effacement",
+                "INBOX.Trash".equals(trash2)
+                        && new String(out4.toByteArray(), StandardCharsets.UTF_8).equals(
+                                "Y1 LIST \"\" \"*\"\r\nY2 UID COPY 77 \"INBOX.Trash\"\r\n"
+                                        + "Y3 UID STORE 77 +FLAGS.SILENT (\\Deleted)\r\nY4 UID EXPUNGE 77\r\n"));
+
         String refused =
                 "* OK IMAP ready\r\nY1 OK [CAPABILITY IMAP4rev1 SASL-IR AUTH=XOAUTH2] Capability\r\n"
                         + "* CAPABILITY IMAP4rev1 SASL-IR AUTH=XOAUTH2\r\n"
@@ -284,6 +322,7 @@ public class ConnectTest {
         check("Météo : recherche encodée",
                 Forecast.searchUrl(" Saint-Étienne ").endsWith("&name=Saint-%C3%89tienne")
                         && Forecast.searchUrl("Aix en Provence").endsWith("&name=Aix+en+Provence"));
+        check("Météo : position arrondie à 0,01°", Forecast.coarse(45.76789) == 45.77 && Forecast.coarse(-4.8349) == -4.83);
         check("Météo : coordonnées", Forecast.validPlace(45.7, 4.8) && !Forecast.validPlace(91, 0)
                 && !Forecast.validPlace(0, -181) && !Forecast.validPlace(Double.NaN, 0));
         check("Météo : libellés", "Pluie faible".equals(Forecast.label(61)) && "⛈️".equals(Forecast.emoji(95))

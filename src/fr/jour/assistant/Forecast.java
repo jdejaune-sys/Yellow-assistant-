@@ -17,6 +17,11 @@ final class Forecast {
         return lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180;
     }
 
+    /** Coordonnée arrondie à 0,01° (environ 1 km) : assez pour la météo, sans adresse précise. */
+    static double coarse(double v) {
+        return Math.round(v * 100) / 100.0;
+    }
+
     static String forecastUrl(double lat, double lon) {
         return String.format(
                 Locale.ROOT,

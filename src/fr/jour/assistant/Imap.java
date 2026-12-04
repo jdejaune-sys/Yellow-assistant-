@@ -25,8 +25,9 @@ import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 
 /**
- * Client IMAP minimal et en lecture seule : la boîte est ouverte avec EXAMINE et les messages
- * lus avec BODY.PEEK, donc rien n'est marqué comme lu ni modifié sur le serveur.
+ * Client IMAP minimal. La relève est en lecture seule : la boîte est ouverte avec EXAMINE et les
+ * messages lus avec BODY.PEEK, donc rien n'est marqué comme lu. Seule la suppression demandée
+ * dans Yellow modifie la boîte : SELECT puis déplacement vers la corbeille.
  */
 final class Imap implements Closeable {
     static final int MAX_LITERAL = 4 * 1024 * 1024;
@@ -44,6 +45,8 @@ final class Imap implements Closeable {
     final List<String> capabilities = new ArrayList<>();
     final List<Long> found = new ArrayList<>();
     final List<Map<String, Object>> fetched = new ArrayList<>();
+    /** Réponses LIST : {attributs, nom}. */
+    final List<String[]> listed = new ArrayList<>();
     long uidValidity;
     long exists;
     int tag;
@@ -119,6 +122,54 @@ final class Imap implements Closeable {
         uidValidity = 0;
         exists = 0;
         run("EXAMINE ", astring(mailbox));
+    }
+
+    /** Ouvre une boîte en écriture (suppression). */
+    void select(String mailbox) throws IOException {
+        uidValidity = 0;
+        exists = 0;
+        run("SELECT ", astring(mailbox));
+    }
+
+    /** Noms usuels des corbeilles quand le serveur n'annonce pas l'attribut \Trash. */
+    static final List<String> TRASH_NAMES =
+            java.util.Arrays.asList(
+                    "trash",
+                    "deleted",
+                    "deleted items",
+                    "deleted messages",
+                    "corbeille",
+                    "&amk-l&aok-ments supprim&aok-s"); // « Éléments supprimés » en UTF-7 modifié
+
+    /** Corbeille du compte (attribut spécial \Trash, sinon nom usuel), ou null. */
+    String trashFolder() throws IOException {
+        listed.clear();
+        run("LIST \"\" \"*\"");
+        for (String[] f : listed)
+            if (f[0].toUpperCase(Locale.ROOT).contains("\\TRASH")) return f[1];
+        for (String[] f : listed) {
+            String leaf = f[1].toLowerCase(Locale.ROOT).replaceAll(".*[./]", "");
+            if (TRASH_NAMES.contains(leaf)) return f[1];
+        }
+        return null;
+    }
+
+    /**
+     * Met des messages de la boîte ouverte à la corbeille (MOVE, ou COPY puis effacement). Sans
+     * corbeille, ils sont effacés.
+     */
+    void moveToTrash(List<Long> uids, String trash) throws IOException {
+        StringBuilder set = new StringBuilder();
+        for (Long u : uids) set.append(set.length() > 0 ? "," : "").append(u);
+        if (trash != null) {
+            if (can("MOVE")) {
+                run("UID MOVE " + set + " ", astring(trash));
+                return;
+            }
+            run("UID COPY " + set + " ", astring(trash));
+        }
+        run("UID STORE " + set + " +FLAGS.SILENT (\\Deleted)");
+        run(can("UIDPLUS") ? "UID EXPUNGE " + set : "EXPUNGE");
     }
 
     /** UID SEARCH : liste des UID correspondant aux critères. */
@@ -263,7 +314,11 @@ final class Imap implements Closeable {
         String kind = head.toUpperCase(Locale.ROOT);
         String text = rest();
         if (kind.equals("CAPABILITY")) setCapabilities(text);
-        else if (kind.equals("SEARCH")) {
+        else if (kind.equals("LIST") || kind.equals("XLIST")) {
+            Matcher m = LIST.matcher(text);
+            if (m.matches() && !m.group(3).startsWith("{"))
+                listed.add(new String[] {m.group(1), unquote(m.group(3))});
+        } else if (kind.equals("SEARCH")) {
             for (String n : text.trim().split("\\s+"))
                 if (n.matches("\\d+")) found.add(Long.parseLong(n));
         } else if (kind.equals("OK")) {
@@ -273,6 +328,16 @@ final class Imap implements Closeable {
         } else if (kind.equals("BYE")) {
             // annonce de déconnexion : la réponse étiquetée suit ou la lecture échouera
         }
+    }
+
+    static final Pattern LIST =
+            Pattern.compile("\\(([^)]*)\\)\\s+(NIL|\"(?:[^\"\\\\]|\\\\.)*\")\\s+(.+)");
+
+    static String unquote(String s) {
+        s = s.trim();
+        if (s.length() >= 2 && s.startsWith("\"") && s.endsWith("\""))
+            return s.substring(1, s.length() - 1).replace("\\\"", "\"").replace("\\\\", "\\");
+        return s;
     }
 
     /** Liste FETCH (nom valeur nom valeur…) vers une table aux noms en majuscules. */

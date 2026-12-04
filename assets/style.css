@@ -212,6 +212,9 @@ button.text {
   color: var(--link);
   padding: 10px 6px;
 }
+button.danger {
+  color: var(--red);
+}
 button.round {
   width: 42px;
   height: 42px;
@@ -1088,6 +1091,12 @@ button.option {
 }
 
 /* MT5 */
+.mt5-sum strong {
+  font-size: 1.45rem;
+}
+.mt5-sum + button.text {
+  margin-top: 4px;
+}
 p.live {
   background: #e9f7ef;
   color: #156b3a;

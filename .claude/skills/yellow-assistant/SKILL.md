@@ -37,8 +37,13 @@ Android.
   cookie du tableau ClaudeV10 (`v10`, `v10c`) sont chiffrés par
   `Secrets.java` (Android Keystore) et ne remontent jamais en JavaScript. Ils n'entrent pas dans
   `localStorage`, donc pas dans les sauvegardes.
-- **Lecture seule** : IMAP uniquement `EXAMINE` et `BODY.PEEK` ; Health Connect uniquement des
-  permissions `READ_*` ; l'Expert Advisor MT5 ne passe aucun ordre.
+- **Lecture seule** : la relève IMAP n'utilise que `EXAMINE` et `BODY.PEEK` ; seule la suppression
+  demandée (`Mail.trash`) fait `SELECT` puis `UID MOVE` vers la corbeille (`\Trash`, sinon nom
+  usuel ; à défaut COPY + `\Deleted` + EXPUNGE). Health Connect uniquement des permissions
+  `READ_*` ; l'Expert Advisor MT5 ne passe aucun ordre.
+- **Position** : `ACCESS_COARSE_LOCATION` seulement, pour la météo, lue Yellow ouvert
+  (`Weather.locate`), arrondie à 0,01° (`Forecast.coarse`). Jamais de position précise ni en
+  arrière-plan.
 - **Données envoyées à une IA** : toujours une confirmation qui nomme le serveur, puis une
   proposition à valider (`preview()`). Le contenu d'un mail est une donnée, pas une instruction.
 - Interface en français, tutoiement, apostrophe typographique (’).

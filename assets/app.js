@@ -561,7 +561,17 @@ function showItem(x) {
   btn(a, "Rappel", () => taskForm(x));
   btn(a, "Règle", () => ruleForm(x));
   btn(a, "Traité", () => done(x));
-  if (x.promo && !x.important)
+  if (x.mailId)
+    btn(
+      a,
+      "Supprimer",
+      () => {
+        if (confirm("Mettre ce mail à la corbeille de " + (x.account || "sa boîte") + " ?"))
+          trashMails([x]);
+      },
+      "danger",
+    );
+  else if (x.promo && !x.important)
     btn(a, "Retirer", () => {
       if (confirm("Retirer ce mail de Yellow ? Il reste dans ta boîte.")) {
         x.trash = true;
@@ -927,6 +937,7 @@ function home() {
   healthCard();
   mt5Card();
   briefingCard();
+  weatherCard();
 }
 function healthConnect() {
   if (!accts.health.available) {
@@ -1054,20 +1065,57 @@ function hbLate(s) {
   const m = /il y a (\d+) (min|h|j)/.exec(s || "");
   return !!m && (m[2] !== "min" || +m[1] > 10);
 }
+// Petit résumé MT5 : positions en cours (latent) et positions fermées (résultat du jour).
+function mt5Summary(c, s) {
+  const g = put(c, "div", "", "stats mt5-sum");
+  const tone = (v) => (v == null || isNaN(v) ? "" : v >= 0 ? "pos" : "neg");
+  const a = stat(
+    g,
+    "Positions en cours",
+    s.pos > 0 ? s.openText : "Aucune",
+    s.pos > 0 ? s.pos + (s.pos > 1 ? " positions ouvertes" : " position ouverte") : "",
+  );
+  if (s.pos > 0) a.querySelector("strong").className = tone(s.open);
+  const b = stat(g, "Fermées aujourd’hui", s.closedText, s.sub || "");
+  b.querySelector("strong").className = tone(s.closed);
+}
+// Détail repliable sous le résumé (choix retenu).
+function mt5Details(c) {
+  const t = btn(
+    c,
+    db.mt5Details ? "Masquer le détail" : "Voir le détail",
+    () => {
+      db.mt5Details = !db.mt5Details;
+      save();
+      render();
+    },
+    "text",
+  );
+  t.setAttribute("aria-expanded", String(!!db.mt5Details));
+  return !!db.mt5Details;
+}
 function v10Card(c, r) {
-  const k = put(c, "div", "", "kpi");
-  put(k, "small", "Résultat net du jour");
-  put(k, "strong", r.dayText || signed(r.day || 0, r.cur), (r.day || 0) >= 0 ? "pos" : "neg");
-  if (r.pos > 0)
+  mt5Summary(c, {
+    pos: r.pos || 0,
+    open: r.open,
+    openText: r.openText || signed(r.open || 0, r.cur),
+    closed: r.day || 0,
+    closedText: r.dayText || signed(r.day || 0, r.cur),
+    sub: r.weekText ? "Semaine " + r.weekText : r.balText ? "Solde " + r.balText : "",
+  });
+  if (r.pause) put(c, "p", "Pause : " + r.pause, "warn");
+  if (hbLate(r.hbAge))
     put(
       c,
       "p",
-      r.pos +
-        (r.pos > 1 ? " positions ouvertes" : " position ouverte") +
-        (r.openText ? " · latent " + r.openText : "") +
-        (r.dayLiveText ? " · jour + latent " + r.dayLiveText : ""),
-      "live",
+      "Heartbeat de l’EA " + r.hbAge + " : vérifie que MetaTrader 5 tourne sur le VPS.",
+      "warn",
     );
+  if (accts.v10.error) put(c, "p", accts.v10.error, "warn");
+  else if (Date.now() - r.t * 1000 > 3 * 3600000)
+    put(c, "p", "Tableau non relevé depuis plus de 3 h.", "warn");
+  if (!mt5Details(c)) return;
+  if (r.pos > 0 && r.dayLiveText) put(c, "p", "Jour + latent : " + r.dayLiveText, "live");
   const g = put(c, "div", "", "stats");
   if (r.weekText) stat(g, "Semaine", r.weekText, r.weekFrom ? "depuis le " + r.weekFrom : "");
   if (r.eqText) stat(g, "Équité", r.eqText);
@@ -1085,17 +1133,6 @@ function v10Card(c, r) {
       ago(r.t * 1000),
     "muted foot",
   );
-  if (r.pause) put(c, "p", "Pause : " + r.pause, "warn");
-  if (hbLate(r.hbAge))
-    put(
-      c,
-      "p",
-      "Heartbeat de l’EA " + r.hbAge + " : vérifie que MetaTrader 5 tourne sur le VPS.",
-      "warn",
-    );
-  if (accts.v10.error) put(c, "p", accts.v10.error, "warn");
-  else if (Date.now() - r.t * 1000 > 3 * 3600000)
-    put(c, "p", "Tableau non relevé depuis plus de 3 h.", "warn");
 }
 function mt5Card() {
   const m = db.metrics.MT5;
@@ -1104,15 +1141,14 @@ function mt5Card() {
   const r = m?.auto;
   if (r && r.src === "v10") return v10Card(c, r);
   if (r) {
-    const k = put(c, "div", "", "kpi");
-    put(k, "small", "Résultat du jour");
-    put(k, "strong", signed(r.day, r.cur), r.day >= 0 ? "pos" : "neg");
-    const g = put(c, "div", "", "stats");
-    stat(g, "Solde", money(r.bal, r.cur));
-    stat(g, "Équité", money(r.eq, r.cur));
-    stat(g, "Latent", signed(r.open, r.cur));
-    stat(g, "Positions", String(r.pos));
-    put(c, "small", (r.broker ? r.broker + " · " : "") + "reçu " + ago(r.t * 1000), "muted foot");
+    mt5Summary(c, {
+      pos: r.pos || 0,
+      open: r.open,
+      openText: signed(r.open || 0, r.cur),
+      closed: r.day || 0,
+      closedText: signed(r.day || 0, r.cur),
+      sub: "Solde " + money(r.bal, r.cur),
+    });
     if (Date.now() - r.t * 1000 > 3 * 3600000)
       put(
         c,
@@ -1120,9 +1156,34 @@ function mt5Card() {
         "Aucun bilan depuis plus de 3 h : vérifie que MetaTrader 5 tourne avec YellowBrief.",
         "warn",
       );
+    if (!mt5Details(c)) return;
+    const g = put(c, "div", "", "stats");
+    stat(g, "Solde", money(r.bal, r.cur));
+    stat(g, "Équité", money(r.eq, r.cur));
+    stat(g, "Latent", signed(r.open, r.cur));
+    stat(g, "Positions", String(r.pos));
+    put(c, "small", (r.broker ? r.broker + " · " : "") + "reçu " + ago(r.t * 1000), "muted foot");
     return;
   }
   if (m) {
+    const [bal, closed, open, pos] = m.values;
+    if (closed || open)
+      mt5Summary(c, {
+        pos: Number(pos) || (open ? 1 : 0),
+        open: parseFloat(
+          String(open)
+            .replace(/[^\d.,-]/g, "")
+            .replace(",", "."),
+        ),
+        openText: open || "–",
+        closed: parseFloat(
+          String(closed)
+            .replace(/[^\d.,-]/g, "")
+            .replace(",", "."),
+        ),
+        closedText: closed || "–",
+        sub: bal ? "Solde " + bal : "",
+      });
     const g = put(c, "div", "", "stats");
     ["Solde", "Clôturé", "Latent", "Positions"].forEach(
       (l, i) => m.values[i] && stat(g, l, m.values[i]),
@@ -1374,6 +1435,14 @@ function meteoLoad() {
   }
   return meteo;
 }
+// Météo de la position actuelle (demande l’autorisation de position la première fois).
+function meteoLocate(manual) {
+  meteoToken = "l" + Date.now();
+  meteoManual = manual;
+  meteoAsked = Date.now();
+  Device.weatherLocate(meteoToken);
+  if (manual) toast("Localisation…");
+}
 function meteoRefresh(manual) {
   meteoToken = "r" + Date.now();
   meteoManual = manual;
@@ -1409,18 +1478,31 @@ function weatherCard() {
   const w = meteoLoad();
   const c = card(w.place ? "Météo · " + w.place.name : "Météo du jour", "", "sun", "var(--orange)");
   c.id = "meteo";
+  const gps = w.place?.mode === "gps";
+  // Par défaut, la météo suit la position actuelle : autorisation demandée une seule fois.
+  if (!db.locAsked && !gps) {
+    db.locAsked = true;
+    save();
+    meteoLocate(false);
+  }
   if (!w.place) {
     put(
       c,
       "p",
-      "Choisis ta ville pour voir la météo du jour et les prévisions sur une ou deux semaines. Elle apparaît aussi dans le briefing du réveil.",
+      "Météo du jour et prévisions sur une ou deux semaines, là où tu es ou dans la ville de ton choix. Elle apparaît aussi dans le briefing du réveil.",
     );
     const a = put(c, "div", "", "actions");
-    ibtn(a, "pin", "Choisir ma ville", weatherForm, "primary");
+    ibtn(a, "pin", "Utiliser ma position", () => meteoLocate(true), "primary");
+    btn(a, "Choisir une ville", weatherForm);
     return;
   }
-  // Prévisions de plus d’une heure : nouvelle relève (au plus une demande par minute).
-  if (Date.now() - (w.t || 0) > 3600000 && Date.now() - meteoAsked > 60000) meteoRefresh(false);
+  // Position de plus de 3 heures (Yellow ouvert) ou prévisions de plus d’une heure : nouvelle
+  // relève, au plus une demande par minute.
+  if (Date.now() - meteoAsked > 60000) {
+    if (gps && Device.locationAllowed() && Date.now() - (w.place.located || 0) > 3 * 3600000)
+      meteoLocate(false);
+    else if (Date.now() - (w.t || 0) > 3600000) meteoRefresh(false);
+  }
   const days = w.data?.daily ? meteoDays(w.data) : [];
   if (!days.length) {
     put(c, "p", w.error || "Relève des prévisions en cours…", "muted");
@@ -1517,17 +1599,32 @@ function weatherCard() {
   put(
     c,
     "small",
-    (w.t ? "Prévisions Open-Meteo, relevées " + ago(w.t) + "." : "Prévisions Open-Meteo.") +
+    (gps ? "Position actuelle (à 1 km près). " : "") +
+      (w.t ? "Prévisions Open-Meteo, relevées " + ago(w.t) + "." : "Prévisions Open-Meteo.") +
       (w.error && days.length ? " " + w.error + "." : ""),
     "muted foot",
   );
   const a = put(c, "div", "", "actions");
-  ibtn(a, "refresh", "Actualiser", () => meteoRefresh(true));
-  ibtn(a, "pin", "Changer de ville", weatherForm);
+  ibtn(a, "refresh", "Actualiser", () => (gps ? meteoLocate(true) : meteoRefresh(true)));
+  ibtn(a, "pin", "Changer de lieu", weatherForm);
 }
 function weatherForm() {
   const f = openBox("Ville de la météo");
-  put(f, "p", "Tape le nom de ta ville ou son code postal.", "muted");
+  const here = btn(
+    put(f, "div", "", "options"),
+    "",
+    () => {
+      const box = openBox("Ville de la météo", true);
+      put(box, "p", "Localisation et relève des prévisions…", "muted");
+      meteoLocate(true);
+    },
+    "option",
+  );
+  badge(here, "pin", "var(--blue)");
+  const ht = put(here, "span", "", "grow");
+  put(ht, "strong", "Ma position actuelle");
+  put(ht, "small", "La météo suit le téléphone (à 1 km près), sans réglage.");
+  put(f, "p", "Ou tape le nom d’une ville ou son code postal.", "muted");
   const q = field(f, "Ville", "");
   q.placeholder = "Lyon, 69003, Annecy…";
   q.enterKeyHint = "search";
@@ -1559,7 +1656,7 @@ function weatherForm() {
   put(
     f,
     "small",
-    "Seule la ville choisie est envoyée au service Open-Meteo, jamais la position du téléphone.",
+    "Seules les coordonnées du lieu (arrondies à 1 km) sont envoyées au service Open-Meteo.",
     "muted",
   );
   setTimeout(() => q.focus(), 50);
@@ -1598,7 +1695,7 @@ function weatherReady(t, error) {
   if ($("dialog").open && $("form").querySelector("h2")?.textContent === "Ville de la météo")
     closeBox();
   if (manual) toast(error || "Météo à jour");
-  if (page === "Organiser" && sub === "Réveil") render();
+  if (page === "Aujourd’hui" || (page === "Organiser" && sub === "Réveil")) render();
 }
 
 // Jours à cocher (format Android) avec des raccourcis ; change() suit chaque modification.
@@ -1941,6 +2038,20 @@ function mails() {
     if (!values.length && !empty) continue;
     const p = card(title + (values.length ? " · " + values.length : ""), "list");
     if (!values.length) put(p, "p", empty, "muted");
+    const boxed = values.filter((x) => x.mailId);
+    if (title.startsWith("Promotions") && boxed.length) {
+      const t = put(p, "div", "", "actions");
+      ibtn(t, "trash", "Tout mettre à la corbeille", () => {
+        if (
+          confirm(
+            "Mettre " +
+              (boxed.length > 1 ? "ces " + boxed.length + " mails" : "ce mail") +
+              " à la corbeille de leur boîte ?",
+          )
+        )
+          trashMails(boxed);
+      });
+    }
     for (const x of values
       .sort((a, b) => (b.time || 0) - (a.time || 0) || b.id - a.id)
       .slice(0, 60))
@@ -1949,6 +2060,31 @@ function mails() {
   const tools = put($("root"), "div", "", "actions center");
   if (accts.mail.length) ibtn(tools, "refresh", syncing ? "Relève…" : "Relever", () => syncNow());
   ibtn(tools, "plus", "Importer un texte", () => receive("", ""));
+}
+// Suppression dans les boîtes : les mails vont dans la corbeille du compte (récupérables).
+let trashToken = "";
+function trashMails(xs) {
+  trashToken = "t" + Date.now();
+  closeBox();
+  toast(xs.length > 1 ? "Suppression de " + xs.length + " mails…" : "Suppression…");
+  Device.mailDelete(JSON.stringify(xs.map((x) => x.mailId)), trashToken);
+}
+function mailDeleted(t, json) {
+  if (t !== trashToken) return;
+  let r;
+  try {
+    r = JSON.parse(json);
+  } catch (e) {
+    r = { deleted: [], error: "Suppression impossible" };
+  }
+  const gone = new Set(r.deleted || []);
+  for (const x of db.items) if (x.mailId && gone.has(x.mailId)) x.trash = true;
+  if (gone.size) save();
+  render();
+  toast(
+    r.error ||
+      (gone.size > 1 ? gone.size + " mails mis à la corbeille" : "Mail mis à la corbeille"),
+  );
 }
 function mailRow(p, x) {
   const b = btn(p, "", () => showItem(x), "mail" + (x.fresh ? " unread" : ""));
@@ -2529,6 +2665,22 @@ function organize() {
     if (!notes.length) put(c, "p", "Aucune note.", "muted");
     return;
   }
+  const h = card("Mes outils", "", "list", "var(--blue)");
+  const g = put(h, "div", "", "tools");
+  for (const [l, ic, color, fn] of [
+    ["Courses", "cart", "var(--green)", () => go("Organiser", "Courses")],
+    ["Listes", "list", "var(--blue)", () => go("Organiser", "Listes")],
+    ["Notes", "note", "var(--accent-ink)", () => go("Organiser", "Notes")],
+    ["Documents", "doc", "var(--orange)", () => go("Organiser", "Documents")],
+    ["Réveil", "alarm", "var(--orange)", () => go("Organiser", "Réveil")],
+    ["Sauvegarde", "cloud", "var(--violet)", () => go("Organiser", "Sauvegarde")],
+    ["Coffre", "lock", "#475569", () => Device.vault()],
+    ["Comptes", "link", "var(--pink)", () => go("Comptes")],
+  ]) {
+    const t = btn(g, "", fn, "tool");
+    badge(t, ic, color);
+    put(t, "span", l);
+  }
   const c = card("Mes priorités", "", "check", "var(--violet)");
   ibtn(c, "plus", "Nouvelle tâche", () => taskForm(), "primary");
   const xs = activeItems()
@@ -2552,22 +2704,6 @@ function organize() {
       );
   }
   if (!xs.length) put(c, "p", "Aucune tâche en cours.", "muted");
-  const h = card("Mes outils", "", "list", "var(--blue)");
-  const g = put(h, "div", "", "tools");
-  for (const [l, ic, color, fn] of [
-    ["Courses", "cart", "var(--green)", () => go("Organiser", "Courses")],
-    ["Listes", "list", "var(--blue)", () => go("Organiser", "Listes")],
-    ["Notes", "note", "var(--accent-ink)", () => go("Organiser", "Notes")],
-    ["Documents", "doc", "var(--orange)", () => go("Organiser", "Documents")],
-    ["Réveil", "alarm", "var(--orange)", () => go("Organiser", "Réveil")],
-    ["Sauvegarde", "cloud", "var(--violet)", () => go("Organiser", "Sauvegarde")],
-    ["Coffre", "lock", "#475569", () => Device.vault()],
-    ["Comptes", "link", "var(--pink)", () => go("Comptes")],
-  ]) {
-    const t = btn(g, "", fn, "tool");
-    badge(t, ic, color);
-    put(t, "span", l);
-  }
   const completed = db.items.filter((x) => x.done && visible(x));
   if (completed.length) {
     const p = card("Terminées · " + completed.length, "", "done", "var(--green)");

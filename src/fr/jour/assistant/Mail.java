@@ -268,6 +268,76 @@ final class Mail {
         }
     }
 
+    /**
+     * Met des messages à la corbeille de leur boîte (ids « compte:uidvalidity:uid »). Renvoie
+     * {deleted: [ids supprimés], error: ""}.
+     */
+    static synchronized String trash(Context c, String idsJson) {
+        JSONArray deleted = new JSONArray();
+        String error = "";
+        try {
+            JSONArray ids = new JSONArray(idsJson);
+            Map<String, List<String[]>> byAccount = new java.util.LinkedHashMap<>();
+            for (int i = 0; i < ids.length(); i++) {
+                String[] p = ids.optString(i).split(":");
+                if (p.length != 3 || !p[1].matches("\\d{1,10}") || !p[2].matches("\\d{1,10}"))
+                    continue;
+                List<String[]> list = byAccount.get(p[0]);
+                if (list == null) byAccount.put(p[0], list = new ArrayList<>());
+                list.add(p);
+            }
+            JSONArray accounts = accounts(c);
+            for (Map.Entry<String, List<String[]>> e : byAccount.entrySet()) {
+                JSONObject a = find(accounts, e.getKey());
+                if (a == null) {
+                    error = "Compte retiré de Yellow : supprime ce mail depuis ta messagerie";
+                    continue;
+                }
+                try (Imap imap = connect(c, a, null)) {
+                    String trash = imap.trashFolder();
+                    imap.select("INBOX");
+                    List<Long> uids = new ArrayList<>();
+                    List<String> done = new ArrayList<>();
+                    for (String[] p : e.getValue()) {
+                        if (Long.parseLong(p[1]) != imap.uidValidity) {
+                            error = "Boîte réorganisée depuis la relève : supprime ce mail depuis ta messagerie";
+                            continue;
+                        }
+                        uids.add(Long.parseLong(p[2]));
+                        done.add(p[0] + ":" + p[1] + ":" + p[2]);
+                    }
+                    if (!uids.isEmpty()) imap.moveToTrash(uids, trash);
+                    imap.logout();
+                    for (String id : done) deleted.put(id);
+                } catch (Exception ex) {
+                    String m = explain(ex, a.optString("provider"));
+                    error = m.equals("Relève impossible") ? "Suppression impossible" : m;
+                }
+            }
+            if (deleted.length() > 0) forget(c, deleted);
+            return new JSONObject().put("deleted", deleted).put("error", error).toString();
+        } catch (JSONException e) {
+            return "{\"deleted\":[],\"error\":\"Suppression impossible\"}";
+        }
+    }
+
+    /** Retire des messages du stockage local (supprimés de la boîte). */
+    static synchronized void forget(Context c, JSONArray ids) {
+        java.util.Set<String> drop = new java.util.HashSet<>();
+        for (int i = 0; i < ids.length(); i++) drop.add(ids.optString(i));
+        JSONObject store = store(c);
+        JSONArray all = store.optJSONArray("messages"), kept = new JSONArray();
+        for (int i = 0; all != null && i < all.length(); i++) {
+            JSONObject m = all.optJSONObject(i);
+            if (m != null && !drop.contains(m.optString("id"))) kept.put(m);
+        }
+        try {
+            store.put("messages", kept);
+        } catch (JSONException ignored) {
+        }
+        saveStore(c, store);
+    }
+
     /** Message relevé → objet transmis à la page. */
     static JSONObject message(JSONObject account, long validity, Map<String, Object> m)
             throws JSONException {

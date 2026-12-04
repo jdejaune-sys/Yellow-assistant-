@@ -17,6 +17,8 @@ wait_for() {
   return 1
 }
 
+# Position approximative (météo) accordée d'avance : pas de fenêtre d'autorisation pendant l'essai.
+adb shell pm grant fr.jour.assistant android.permission.ACCESS_COARSE_LOCATION || true
 adb shell am start -W -n fr.jour.assistant/.Main
 wait_for 'À traiter'
 # Même intention que le widget et le raccourci « Nouvelle tâche ».

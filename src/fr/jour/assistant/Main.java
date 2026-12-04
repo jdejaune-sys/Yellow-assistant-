@@ -56,6 +56,9 @@ public class Main extends Activity {
     static final int REQ_BACKUP = 14;
     static final int REQ_RESTORE = 15;
     static final int REQ_HEALTH = 16;
+    static final int REQ_LOCATION = 17;
+    /** Demande de météo en attente de l'autorisation de position. */
+    String locateToken;
     /** Pages d'aide externes que la page peut ouvrir dans le navigateur. */
     static final List<String> LINK_HOSTS =
             Arrays.asList(
@@ -343,6 +346,31 @@ public class Main extends Activity {
         super.onRequestPermissionsResult(request, permissions, grants);
         js("render()");
         if (request == REQ_HEALTH) refreshHealth("");
+        if (request == REQ_LOCATION && locateToken != null) {
+            String token = locateToken;
+            locateToken = null;
+            if (grants.length > 0 && grants[0] == PackageManager.PERMISSION_GRANTED) locate(token);
+            else
+                js(
+                        "weatherReady("
+                                + quote(token)
+                                + ","
+                                + quote("Position refusée : choisis une ville")
+                                + ")");
+        }
+    }
+
+    /** Météo de la position actuelle, relevée en arrière-plan ; la page reçoit weatherReady. */
+    void locate(String token) {
+        new Thread(
+                        () ->
+                                js(
+                                        "weatherReady("
+                                                + quote(token)
+                                                + ","
+                                                + quote(Weather.locate(this))
+                                                + ")"))
+                .start();
     }
 
     /** Lit Health Connect en arrière-plan puis prévient la page. */
@@ -833,6 +861,20 @@ public class Main extends Activity {
                     .start();
         }
 
+        /** Met des mails à la corbeille de leur boîte ; la page reçoit mailDeleted(token, résultat). */
+        @JavascriptInterface
+        public void mailDelete(String ids, String token) {
+            new Thread(
+                            () ->
+                                    js(
+                                            "mailDeleted("
+                                                    + quote(token)
+                                                    + ","
+                                                    + quote(Mail.trash(Main.this, ids))
+                                                    + ")"))
+                    .start();
+        }
+
         /** Météo enregistrée : {place, data (réponse Open-Meteo), t, error}. */
         @JavascriptInterface
         public String weather() {
@@ -889,6 +931,27 @@ public class Main extends Activity {
                                                     + quote(Weather.refresh(Main.this, true))
                                                     + ")"))
                     .start();
+        }
+
+        @JavascriptInterface
+        public boolean locationAllowed() {
+            return checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
+                    == PackageManager.PERMISSION_GRANTED;
+        }
+
+        /** Météo de la position actuelle ; demande l'autorisation la première fois. */
+        @JavascriptInterface
+        public void weatherLocate(String token) {
+            if (locationAllowed()) {
+                locate(token);
+                return;
+            }
+            locateToken = token;
+            runOnUiThread(
+                    () ->
+                            requestPermissions(
+                                    new String[] {Manifest.permission.ACCESS_COARSE_LOCATION},
+                                    REQ_LOCATION));
         }
 
         @JavascriptInterface
