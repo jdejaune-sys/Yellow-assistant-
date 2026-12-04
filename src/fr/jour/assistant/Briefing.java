@@ -26,20 +26,85 @@ import org.json.JSONObject;
 
 /**
  * Briefing du matin : une notification quotidienne avec les rendez-vous du jour, les priorités,
- * le dernier bilan MT5 et les scores Samsung Health saisis dans l'application.
+ * les nouveaux mails, le bilan MT5 et la santé. Il part à heure fixe, ou au réveil : à l'heure de
+ * la prochaine alarme du téléphone (application Horloge), avec l'heure fixe en secours. Une
+ * relève complète a lieu 20 minutes avant, puis au moment du briefing.
  */
 public class Briefing extends BroadcastReceiver {
     static final String ACTION = "fr.jour.assistant.BRIEFING";
+    static final String PRESYNC = "fr.jour.assistant.PRESYNC";
     static final String PREFS = "briefing";
     static final int NOTIFICATION_ID = 900_000;
+    static final long PRESYNC_BEFORE = 20 * 60 * 1000L;
+    static final long ALARM_HORIZON = 26 * 3600 * 1000L;
 
-    /** Enregistre l'heure du briefing (hour < 0 : désactivé) et le programme. */
-    static void configure(Context c, int hour, int minute) {
+    /** Enregistre l'heure du briefing (hour < 0 : désactivé), le mode réveil, et le programme. */
+    static void configure(Context c, int hour, int minute, boolean wake) {
         SharedPreferences.Editor edit = c.getSharedPreferences(PREFS, 0).edit();
         if (hour < 0 || hour > 23 || minute < 0 || minute > 59) edit.remove("hour").remove("minute");
         else edit.putInt("hour", hour).putInt("minute", minute);
+        edit.putBoolean("wake", wake);
         edit.commit();
         schedule(c);
+    }
+
+    static boolean wake(Context c) {
+        return c.getSharedPreferences(PREFS, 0).getBoolean("wake", false);
+    }
+
+    /** Heure de la prochaine alarme du téléphone (réveil de l'Horloge), ou 0. */
+    static long nextAlarm(Context c) {
+        AlarmManager alarms = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+        AlarmManager.AlarmClockInfo info = alarms == null ? null : alarms.getNextAlarmClock();
+        return info == null ? 0 : info.getTriggerTime();
+    }
+
+    static String day(long t) {
+        return new SimpleDateFormat("yyyyMMdd", Locale.FRANCE).format(new Date(t));
+    }
+
+    static long fixedNext(SharedPreferences p, long now) {
+        Calendar next = Calendar.getInstance();
+        next.setTimeInMillis(now);
+        next.set(Calendar.HOUR_OF_DAY, p.getInt("hour", 7));
+        next.set(Calendar.MINUTE, p.getInt("minute", 0));
+        next.set(Calendar.SECOND, 0);
+        next.set(Calendar.MILLISECOND, 0);
+        if (next.getTimeInMillis() <= now) next.add(Calendar.DATE, 1);
+        return next.getTimeInMillis();
+    }
+
+    /** Une alarme entre 3 h et midi est un réveil du matin (pas une sieste ni un minuteur du soir). */
+    static boolean morning(long t) {
+        Calendar c = Calendar.getInstance();
+        c.setTimeInMillis(t);
+        int h = c.get(Calendar.HOUR_OF_DAY);
+        return h >= 3 && h < 12;
+    }
+
+    /**
+     * Prochain briefing (0 : désactivé). En mode réveil : la prochaine alarme si c'est un réveil
+     * du matin dans les 26 heures, un jour sans briefing encore envoyé (une répétition ne compte
+     * pas), sinon l'heure de secours.
+     */
+    static long next(Context c, long now) {
+        SharedPreferences p = c.getSharedPreferences(PREFS, 0);
+        if (!p.contains("hour")) return 0;
+        long fixed = fixedNext(p, now);
+        if (!p.getBoolean("wake", false)) return fixed;
+        String sent = p.getString("sent", "");
+        long alarm = nextAlarm(c);
+        if (alarm > now + 30000
+                && alarm - now < ALARM_HORIZON
+                && morning(alarm)
+                && !day(alarm).equals(sent)) return alarm;
+        if (day(fixed).equals(sent)) {
+            Calendar later = Calendar.getInstance();
+            later.setTimeInMillis(fixed);
+            later.add(Calendar.DATE, 1);
+            fixed = later.getTimeInMillis();
+        }
+        return fixed;
     }
 
     static String time(Context c) {
@@ -48,53 +113,67 @@ public class Briefing extends BroadcastReceiver {
         return String.format(Locale.FRANCE, "%02d:%02d", p.getInt("hour", 7), p.getInt("minute", 0));
     }
 
-    static PendingIntent pending(Context c) {
-        Intent i = new Intent(c, Briefing.class).setAction(ACTION);
-        return PendingIntent.getBroadcast(
-                c, NOTIFICATION_ID, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    static PendingIntent pending(Context c, String action, int code) {
+        Intent i = new Intent(c, Briefing.class).setAction(action);
+        return PendingIntent.getBroadcast(c, code, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
-    /** Programme la prochaine occurrence, ou annule si le briefing est désactivé. */
+    /** Programme le prochain briefing et sa relève préalable, ou annule si désactivé. */
     static void schedule(Context c) {
-        AlarmManager alarms = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
-        PendingIntent pi = pending(c);
-        alarms.cancel(pi);
-        SharedPreferences p = c.getSharedPreferences(PREFS, 0);
-        if (!p.contains("hour")) return;
-        Calendar next = Calendar.getInstance();
-        next.set(Calendar.HOUR_OF_DAY, p.getInt("hour", 7));
-        next.set(Calendar.MINUTE, p.getInt("minute", 0));
-        next.set(Calendar.SECOND, 0);
-        next.set(Calendar.MILLISECOND, 0);
-        if (next.getTimeInMillis() <= System.currentTimeMillis()) next.add(Calendar.DATE, 1);
-        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.getTimeInMillis(), pi);
+        try {
+            AlarmManager alarms = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+            PendingIntent briefing = pending(c, ACTION, NOTIFICATION_ID);
+            PendingIntent presync = pending(c, PRESYNC, NOTIFICATION_ID + 1);
+            alarms.cancel(briefing);
+            alarms.cancel(presync);
+            long now = System.currentTimeMillis();
+            long when = next(c, now);
+            c.getSharedPreferences(PREFS, 0).edit().putLong("next", when).apply();
+            if (when == 0) return;
+            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when, briefing);
+            if (when - PRESYNC_BEFORE > now + 60000)
+                alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, when - PRESYNC_BEFORE, presync);
+        } catch (RuntimeException ignored) {
+            // la programmation sera refaite à la prochaine ouverture de l'application
+        }
+    }
+
+    /** Relève tout (mails, MT5, santé) en attendant au plus maxMs. */
+    static void refresh(Context app, long maxMs) {
+        Thread sync = new Thread(() -> Sync.run(app));
+        sync.start();
+        try {
+            sync.join(maxMs);
+        } catch (InterruptedException ignored) {
+        }
     }
 
     @Override
     public void onReceive(Context c, Intent i) {
-        if (!ACTION.equals(i.getAction())) return;
-        PendingResult result = goAsync();
+        String action = i.getAction();
         Context app = c.getApplicationContext();
+        if (AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED.equals(action)) {
+            if (wake(app)) schedule(app);
+            return;
+        }
+        if (!ACTION.equals(action) && !PRESYNC.equals(action)) return;
+        PendingResult result = goAsync();
         new Thread(
                         () -> {
-                            // Relève rapide (MT5, santé) limitée à 8 secondes, puis envoi.
-                            Thread refresh =
-                                    new Thread(
-                                            () -> {
-                                                try {
-                                                    Relay.poll(app);
-                                                } catch (Exception ignored) {
-                                                }
-                                                try {
-                                                    if (Health.available(app)) Health.refresh(app);
-                                                } catch (Exception ignored) {
-                                                }
-                                            });
-                            refresh.start();
-                            try {
-                                refresh.join(8000);
-                            } catch (InterruptedException ignored) {
+                            if (PRESYNC.equals(action)) {
+                                try {
+                                    refresh(app, 45000);
+                                } finally {
+                                    result.finish();
+                                }
+                                return;
                             }
+                            // Au réveil, le réseau revient : relève complète (40 s au plus), puis envoi.
+                            refresh(app, 40000);
+                            app.getSharedPreferences(PREFS, 0)
+                                    .edit()
+                                    .putString("sent", day(System.currentTimeMillis()))
+                                    .commit();
                             try {
                                 post(app);
                                 schedule(app);
@@ -169,7 +248,7 @@ public class Briefing extends BroadcastReceiver {
             String mails = Mail.briefingLine(c, snap.optLong("mailSeq"));
             if (!mails.isEmpty()) lines.add(mails);
             // Données relevées automatiquement, sinon dernière saisie dans l'application.
-            String mt5 = Relay.briefingLine(c);
+            String mt5 = V10.configured(c) ? V10.briefingLine(c) : Relay.briefingLine(c);
             if (mt5.isEmpty()) mt5 = snap.optString("mt5");
             if (!mt5.isEmpty()) lines.add(mt5);
             String health = Health.briefingLine(c);

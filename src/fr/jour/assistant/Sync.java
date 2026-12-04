@@ -42,6 +42,10 @@ public class Sync extends JobService {
         } catch (Exception ignored) {
         }
         try {
+            V10.poll(c);
+        } catch (RuntimeException ignored) {
+        }
+        try {
             if (Health.available(c)) Health.refresh(c);
         } catch (Exception ignored) {
             // lecture en arrière-plan refusée : les données seront lues à l'ouverture

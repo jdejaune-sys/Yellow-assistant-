@@ -56,6 +56,10 @@ const ICONS = {
     "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M19 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z",
   mic: "M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v3",
   plus: "M12 5v14 M5 12h14",
+  up: "M12 19V5 M6 11l6-6 6 6",
+  down: "M12 5v14 M6 13l6 6 6-6",
+  tag: "M3 12V4h8l10 10-8 8z M7.5 7.5h.01",
+  alarm: "M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16z M12 9v4l2.5 2 M5 3 2 6 M19 3l3 3",
   refresh: "M20 11a8 8 0 1 0-2.34 5.66 M20 4v7h-7",
   back: "M15 5l-7 7 7 7",
   note: "M5 4h10l4 4v12H5z M14 4v5h5 M8 13h8 M8 17h5",
@@ -238,11 +242,15 @@ function toast(s) {
 }
 const scope = () => (db.filter === "Pro" ? "Pro" : "Perso"),
   visible = (x) => db.filter === "Tout" || db.filter === x.space;
-function openBox(title) {
+// Feuille de dialogue ; keep : remplace le contenu d’une feuille déjà ouverte, sans l’animer.
+function openBox(title, keep = false) {
   const f = $("form");
   f.replaceChildren();
-  if ($("dialog").open) $("dialog").close();
-  $("dialog").showModal();
+  if (keep && $("dialog").open) $("dialog").scrollTop = 0;
+  else {
+    if ($("dialog").open) $("dialog").close();
+    $("dialog").showModal();
+  }
   put(f, "h2", title);
   return f;
 }
@@ -882,14 +890,18 @@ function home() {
     icon: "trend",
     color: "var(--green)",
     title: "MT5 · jour",
-    value: r ? signed(r.day) : m ? m.values[1] || "–" : "Relier",
-    tone: r ? (r.day >= 0 ? "pos" : "neg") : "",
+    value: r ? r.dayText || signed(r.day || 0) : m ? m.values[1] || "–" : "Relier",
+    tone: r ? ((r.day || 0) >= 0 ? "pos" : "neg") : "",
     sub: r
-      ? "Solde " + money(r.bal, r.cur)
+      ? r.src === "v10"
+        ? r.weekText
+          ? "Semaine " + r.weekText
+          : "ClaudeV10"
+        : "Solde " + money(r.bal, r.cur)
       : m
         ? "Saisie " + shortTime(m.time)
         : "Bilan automatique",
-    onclick: () => (m ? $("mt5")?.scrollIntoView({ behavior: "smooth" }) : mt5Wizard()),
+    onclick: () => (m ? $("mt5")?.scrollIntoView({ behavior: "smooth" }) : mt5Link()),
   });
 
   const a = activeItems().filter((x) => x.fresh && (x.important || x.task || x.kind !== "mail"));
@@ -1026,11 +1038,60 @@ function healthCard() {
     btn(r, "Gérer", () => Device.healthSettings(), "text");
   }
 }
+// Heartbeat de l’EA de plus de 10 minutes (seuil d’alerte du tableau ClaudeV10).
+function hbLate(s) {
+  const m = /il y a (\d+) (min|h|j)/.exec(s || "");
+  return !!m && (m[2] !== "min" || +m[1] > 10);
+}
+function v10Card(c, r) {
+  const k = put(c, "div", "", "kpi");
+  put(k, "small", "Résultat net du jour");
+  put(k, "strong", r.dayText || signed(r.day || 0, r.cur), (r.day || 0) >= 0 ? "pos" : "neg");
+  if (r.pos > 0)
+    put(
+      c,
+      "p",
+      r.pos +
+        (r.pos > 1 ? " positions ouvertes" : " position ouverte") +
+        (r.openText ? " · latent " + r.openText : "") +
+        (r.dayLiveText ? " · jour + latent " + r.dayLiveText : ""),
+      "live",
+    );
+  const g = put(c, "div", "", "stats");
+  if (r.weekText) stat(g, "Semaine", r.weekText, r.weekFrom ? "depuis le " + r.weekFrom : "");
+  if (r.eqText) stat(g, "Équité", r.eqText);
+  if (r.balText) stat(g, "Solde", r.balText);
+  if (r.gainDay) stat(g, "Gain du jour", r.gainDay, r.gainWeek ? "semaine " + r.gainWeek : "");
+  if (r.dd) stat(g, "Creux du jour", r.dd);
+  stat(g, "Positions", String(r.pos || 0));
+  put(
+    c,
+    "small",
+    "ClaudeV10" +
+      (r.broker ? " · " + r.broker : "") +
+      (r.hbAge ? " · heartbeat " + r.hbAge : "") +
+      " · relevé " +
+      ago(r.t * 1000),
+    "muted foot",
+  );
+  if (r.pause) put(c, "p", "Pause : " + r.pause, "warn");
+  if (hbLate(r.hbAge))
+    put(
+      c,
+      "p",
+      "Heartbeat de l’EA " + r.hbAge + " : vérifie que MetaTrader 5 tourne sur le VPS.",
+      "warn",
+    );
+  if (accts.v10.error) put(c, "p", accts.v10.error, "warn");
+  else if (Date.now() - r.t * 1000 > 3 * 3600000)
+    put(c, "p", "Tableau non relevé depuis plus de 3 h.", "warn");
+}
 function mt5Card() {
   const m = db.metrics.MT5;
   const c = card("MetaTrader 5", "", "trend", "var(--green)");
   c.id = "mt5";
   const r = m?.auto;
+  if (r && r.src === "v10") return v10Card(c, r);
   if (r) {
     const k = put(c, "div", "", "kpi");
     put(k, "small", "Résultat du jour");
@@ -1060,26 +1121,70 @@ function mt5Card() {
     put(
       c,
       "p",
-      "Reçois automatiquement solde, résultat du jour et positions ouvertes, sans donner tes identifiants MT5.",
+      "Reçois automatiquement le résultat du jour, la semaine et les positions ouvertes depuis ton tableau ClaudeV10.",
     );
+  if (accts.v10.error) put(c, "p", accts.v10.error, "warn");
   const a = put(c, "div", "", "actions");
-  ibtn(a, "link", "Relier MT5", mt5Wizard, "primary");
+  ibtn(a, "link", "Relier MT5", mt5Link, "primary");
   btn(a, "Saisir à la main", () => configureMetrics("MT5"), "text");
 }
-function briefingCard() {
-  const c = card("Briefing du matin", "", "bell", "var(--accent-ink)");
-  const time = Device.briefingTime();
-  put(
-    c,
-    "p",
-    time
-      ? "Chaque jour à " +
-          time.replace(":", " h ") +
-          " : rendez-vous, mails, priorités, MT5 et santé."
-      : "Reçois chaque matin une notification avec ta journée : rendez-vous, mails, priorités, MT5 et santé.",
+function briefingInfo() {
+  try {
+    return JSON.parse(Device.briefingInfo() || "{}");
+  } catch {
+    return {};
+  }
+}
+// « 07:05 » → « 7 h 05 », « 07:00 » → « 7 h ».
+const hh = (time) =>
+  time
+    .replace(/^0(\d)/, "$1")
+    .replace(":", " h ")
+    .replace(/ h 00$/, " h");
+// « demain à 6 h 30 », « lundi à 7 h » : moment d’un réveil ou d’un envoi proche.
+function when(t) {
+  const d = new Date(t),
+    today = new Date();
+  const days = Math.round(
+    (new Date(d.getFullYear(), d.getMonth(), d.getDate()) -
+      new Date(today.getFullYear(), today.getMonth(), today.getDate())) /
+      86400000,
   );
+  const at = hh(hour(t));
+  if (days === 0) return "aujourd’hui à " + at;
+  if (days === 1) return "demain à " + at;
+  return d.toLocaleDateString("fr-FR", { weekday: "long" }) + " à " + at;
+}
+function briefingCard(p) {
+  const c = p || card("Briefing du matin", "", "bell", "var(--accent-ink)");
+  const info = briefingInfo();
+  const time = info.time ?? Device.briefingTime();
+  if (!time)
+    put(
+      c,
+      "p",
+      "Reçois chaque matin une notification avec ta journée : rendez-vous, mails, priorités, MT5 et santé.",
+    );
+  else {
+    put(
+      c,
+      "p",
+      info.wake
+        ? info.alarm
+          ? "Au réveil du téléphone : " + when(info.alarm) + "."
+          : "Au réveil du téléphone. Aucun réveil programmé : envoi à " + hh(time) + "."
+        : "Chaque jour à " + hh(time) + " : rendez-vous, mails, priorités, MT5 et santé.",
+    );
+    put(
+      c,
+      "small",
+      "Mails, MT5 et santé sont relevés 20 minutes avant." +
+        (info.next ? " Prochain briefing " + when(info.next) + "." : ""),
+      "muted",
+    );
+  }
   const a = put(c, "div", "", "actions");
-  btn(a, time ? "Modifier l’heure" : "Activer", briefingSettings, time ? "" : "primary");
+  btn(a, time ? "Modifier" : "Activer", briefingSettings, time ? "" : "primary");
   if (time)
     btn(a, "Voir maintenant", () => {
       sendSnapshot();
@@ -1088,28 +1193,145 @@ function briefingCard() {
     });
 }
 function briefingSettings() {
+  const info = briefingInfo();
+  const current = info.time ?? Device.briefingTime();
+  let wake = current ? !!info.wake : true;
   const f = openBox("Briefing du matin");
-  const time = field(f, "Heure", Device.briefingTime() || "07:30", "time");
-  put(f, "small", "Android peut décaler légèrement l’envoi pour économiser la batterie.");
+  put(f, "p", "Quand envoyer le briefing ?", "muted");
+  const seg = put(f, "div", "", "segmented");
+  const help = put(f, "small", "", "muted");
+  const time = field(f, "Heure", current || "07:30", "time");
+  const show = () => {
+    seg.replaceChildren();
+    for (const [v, l] of [
+      [true, "Au réveil"],
+      [false, "À heure fixe"],
+    ])
+      btn(
+        seg,
+        l,
+        () => {
+          wake = v;
+          show();
+        },
+        wake === v ? "active" : "",
+      );
+    time.parentNode.firstChild.textContent = wake ? "Heure s’il n’y a pas de réveil" : "Heure";
+    help.textContent = wake
+      ? "Le briefing part à l’heure du prochain réveil de l’application Horloge" +
+        (info.alarm ? " (" + when(info.alarm) + ")" : "") +
+        ". Yellow relève mails, MT5 et santé 20 minutes avant pour qu’il soit à jour."
+      : "Yellow relève mails, MT5 et santé 20 minutes avant l’heure choisie.";
+  };
+  show();
+  put(f, "small", "Android peut décaler légèrement l’envoi pour économiser la batterie.", "muted");
+  const a = put(f, "div", "", "actions");
   btn(
-    f,
+    a,
     "Enregistrer",
     () => {
       const [h, m] = time.value.split(":").map(Number);
       if (!(h >= 0 && h < 24)) return time.focus();
       sendSnapshot();
-      Device.briefing(h, m || 0);
+      Device.briefingSet(h, m || 0, wake);
       finish();
-      toast("Briefing programmé");
+      toast(wake ? "Briefing programmé au réveil" : "Briefing programmé");
     },
     "primary",
   );
-  if (Device.briefingTime())
-    btn(f, "Désactiver", () => {
-      Device.briefing(-1, 0);
+  if (current)
+    btn(a, "Désactiver", () => {
+      Device.briefingSet(-1, 0, false);
       finish();
     });
-  btn(f, "Fermer", closeBox);
+  btn(a, "Fermer", closeBox, "text");
+}
+// Jours au format d’Android (1 = dimanche … 7 = samedi), affichés du lundi au dimanche.
+const WEEK = [
+  [2, "L", "lundi"],
+  [3, "M", "mardi"],
+  [4, "M", "mercredi"],
+  [5, "J", "jeudi"],
+  [6, "V", "vendredi"],
+  [7, "S", "samedi"],
+  [1, "D", "dimanche"],
+];
+function alarmPage() {
+  const info = briefingInfo();
+  const c = card("Réveil", "hero", "alarm", "var(--orange)");
+  const k = put(c, "div", "", "kpi");
+  put(k, "small", "Prochain réveil");
+  put(k, "strong", info.alarm ? hh(hour(info.alarm)) : "Aucun");
+  if (info.alarm) put(c, "p", when(info.alarm)[0].toUpperCase() + when(info.alarm).slice(1));
+  const a = put(c, "div", "", "actions");
+  ibtn(a, "plus", "Créer un réveil", alarmForm, "primary");
+  ibtn(a, "alarm", "Mes réveils", () => Device.showAlarms());
+  put(
+    c,
+    "small",
+    "Les réveils sont ceux de l’application Horloge du téléphone : ils sonnent même si Yellow est fermé.",
+    "muted foot",
+  );
+  briefingCard(card("Briefing au réveil", "", "bell", "var(--accent-ink)"));
+}
+function alarmForm() {
+  const f = openBox("Nouveau réveil");
+  const time = field(f, "Heure", "07:00", "time");
+  put(f, "p", "Répéter", "muted");
+  const g = put(f, "div", "", "days");
+  const days = new Set();
+  for (const [v, l, name] of WEEK) {
+    const b = btn(
+      g,
+      l,
+      () => {
+        days.has(v) ? days.delete(v) : days.add(v);
+        b.classList.toggle("active", days.has(v));
+        b.setAttribute("aria-pressed", days.has(v));
+      },
+      "day",
+    );
+    b.setAttribute("aria-label", name);
+    b.setAttribute("aria-pressed", "false");
+  }
+  const presets = put(f, "div", "", "chips");
+  for (const [l, set] of [
+    ["En semaine", [2, 3, 4, 5, 6]],
+    ["Tous les jours", [1, 2, 3, 4, 5, 6, 7]],
+    ["Une seule fois", []],
+  ])
+    btn(
+      presets,
+      l,
+      () => {
+        days.clear();
+        set.forEach((d) => days.add(d));
+        for (const b of g.children) {
+          const v = WEEK[[...g.children].indexOf(b)][0];
+          b.classList.toggle("active", days.has(v));
+          b.setAttribute("aria-pressed", days.has(v));
+        }
+      },
+      "chip",
+    );
+  const label = field(f, "Nom (facultatif)", "");
+  label.placeholder = "Réveil";
+  put(f, "small", "Le réveil est créé dans l’application Horloge du téléphone.", "muted");
+  const a = put(f, "div", "", "actions");
+  btn(
+    a,
+    "Créer le réveil",
+    () => {
+      const [h, m] = time.value.split(":").map(Number);
+      if (!(h >= 0 && h < 24)) return time.focus();
+      const error = Device.setAlarm(h, m || 0, JSON.stringify([...days]), label.value.trim());
+      if (error) return toast(error);
+      finish();
+      toast("Réveil créé pour " + hh(time.value));
+    },
+    "primary",
+  );
+  btn(a, "Annuler", closeBox, "text");
 }
 // Résumé transmis à Android pour composer le briefing sans ouvrir l’application.
 function sendSnapshot() {
@@ -1366,6 +1588,62 @@ function drawPad(p, b) {
   });
   redraw();
 }
+// Texte d’une note, blocs « texte » et cases réunis.
+function noteText(n) {
+  return n.blocks
+    .filter((b) => b.type === "texte" || b.type === "case")
+    .map((b) => (b.type === "case" ? (b.done ? "☑ " : "☐ ") + b.value : b.value))
+    .filter((v) => v.trim())
+    .join("\n");
+}
+// Post-it lu en entier : titre, tout le texte, cases cochables sur place.
+function postIt(p, n) {
+  const s = put(p, "article", "", "postit");
+  s.tabIndex = 0;
+  s.setAttribute("role", "button");
+  s.setAttribute("aria-label", "Modifier le post-it " + (n.title || ""));
+  s.onclick = (e) => {
+    if (!e.target.closest("label")) editNote(n);
+  };
+  s.onkeydown = (e) => e.key === "Enter" && e.target === s && editNote(n);
+  if (n.title) put(s, "strong", n.title);
+  let shown = 0;
+  for (const b of n.blocks) {
+    if (b.type === "texte" && b.value.trim()) {
+      put(s, "p", b.value);
+      shown++;
+    } else if (b.type === "case" && b.value.trim()) {
+      const box = field(s, " " + b.value, b.done, "checkbox");
+      if (b.done) box.parentNode.classList.add("checked");
+      box.onchange = () => {
+        b.done = box.checked;
+        box.parentNode.classList.toggle("checked", b.done);
+        save();
+      };
+      shown++;
+    } else if (["image", "dessin", "manuscrit"].includes(b.type)) {
+      put(
+        s,
+        "small",
+        b.type === "image" ? "Image" : b.type === "dessin" ? "Dessin" : "Écriture manuscrite",
+        "muted",
+      );
+      shown++;
+    }
+  }
+  if (!shown && !n.title) put(s, "p", "Post-it vide", "muted");
+  put(s, "small", n.space, "postit-space");
+}
+// Zone de texte à la hauteur de son contenu.
+function grow(t) {
+  const fit = () => {
+    t.style.height = "auto";
+    t.style.height = t.scrollHeight + t.offsetHeight - t.clientHeight + "px";
+  };
+  t.addEventListener("input", fit);
+  requestAnimationFrame(fit);
+  return t;
+}
 function noteEditor() {
   const n = db.notes.find((x) => x.id === noteId);
   if (!n) return go("Organiser");
@@ -1383,7 +1661,7 @@ function noteEditor() {
   for (const b of n.blocks) {
     const p = put(c, "div", "", "entry");
     if (b.type === "texte") {
-      const i = field(p, "Texte", b.value, "textarea");
+      const i = grow(field(p, "Texte", b.value, "textarea"));
       i.oninput = () => {
         b.value = i.value;
         save();
@@ -1428,46 +1706,225 @@ function noteEditor() {
       }
     });
 }
-function addGood(title, space) {
+// Rayons proposés au départ : modifiables, supprimables, et l’utilisateur peut en créer.
+// Les mots servent à deviner le rayon d’un nouvel article (début de mot).
+const DEFAULT_CATS = [
+  [
+    "boissons",
+    "Boissons",
+    "eau|jus|soda|coca|bières?|vin(?![a-zé])|sirop|limonade|café|thé(?![a-zé])|tisane",
+  ],
+  [
+    "fruits",
+    "Fruits et légumes",
+    "pommes?|poires?|bananes?|oranges?|citrons?|fraises?|raisins?|kiwis?|melons?|pêches?|abricots?|cerises?|avocats?|tomates?|salades?|laitue|carottes?|courgettes?|poivrons?|oignons?|ail(?![a-zé])|échalotes?|patates?|concombres?|aubergines?|brocolis?|chou|épinards?|champignons?|poireaux?|radis|haricots? verts?|persil|basilic|coriandre|légumes?|fruits?",
+  ],
+  [
+    "hygiene",
+    "Hygiène et beauté",
+    "dentifrice|brosse à dents|shampo|après-shampo|savon|gel douche|déodorant|rasoirs?|cotons?|mouchoirs?|papier toilette|couches?|crème solaire|crème hydratante|maquillage",
+  ],
+  [
+    "frais",
+    "Frais",
+    "lait|beurre|crème|yaourts?|yogourts?|fromages?|œufs?|oeufs?|jambon|lardons?|saucisses?|charcuterie|emmental|comté|mozzarella|skyr|compotes?|pâte feuilletée|pâte brisée",
+  ],
+  [
+    "viande",
+    "Boucherie et poisson",
+    "viande|bœuf|boeuf|steaks?|poulet|dinde|porc|veau|agneau|haché|poissons?|saumon|cabillaud|crevettes?|filets?",
+  ],
+  ["surgeles", "Surgelés", "surgelés?|glaces?|glaçons|frites|pizza surgelée|poêlée"],
+  [
+    "epicerie",
+    "Épicerie",
+    "pâtes|pates|riz|farine|sucre|sel(?![a-zé])|poivre|huile|vinaigre|moutarde|ketchup|mayonnaise|conserves?|thon|sauce|céréales?|biscuits?|chocolat|confiture|miel|pain|semoule|lentilles?|épices?|gâteaux?|chips|olives?|levure",
+  ],
+  [
+    "maison",
+    "Maison",
+    "lessive|liquide vaisselle|éponges?|sacs? poubelle|essuie-tout|nettoyant|javel|ampoules?|piles?|papier alu|film|désodorisant|pastilles lave",
+  ],
+];
+if (!Array.isArray(db.cats)) db.cats = DEFAULT_CATS.map(([id, name]) => ({ id, name }));
+const CAT_WORDS = DEFAULT_CATS.map(([id, , words]) => [
+  id,
+  new RegExp("(^|[\\s'’-])(" + words + ")", "i"),
+]);
+// Rayon d’un article : celui déjà choisi pour le même article, sinon deviné, sinon aucun.
+function guessCat(title) {
+  const v = title.trim().toLocaleLowerCase();
+  const known = db.goods.find((x) => x.title.toLocaleLowerCase() === v && x.cat !== undefined);
+  if (known) return known.cat;
+  const hit = CAT_WORDS.find(([id, re]) => re.test(v) && db.cats.some((c) => c.id === id));
+  return hit ? hit[0] : "";
+}
+const catName = (id) => db.cats.find((c) => c.id === id)?.name || "Sans rayon";
+function addGood(title, space, cat) {
   const v = title.trim();
   if (!v) return;
   const x = db.goods.find(
     (x) => x.space === space && x.title.toLocaleLowerCase() === v.toLocaleLowerCase(),
   );
-  if (x) x.bought = false;
-  else db.goods.push({ id: db.next++, title: v, space, bought: false, times: 0 });
+  const c = cat ?? guessCat(v);
+  if (x) Object.assign(x, { bought: false, cat: c });
+  else db.goods.push({ id: db.next++, title: v, space, bought: false, times: 0, cat: c });
+}
+// Articles groupés par rayon, dans l’ordre des rayons ; « Sans rayon » à la fin.
+function byCat(goods) {
+  const order = [...db.cats.map((c) => c.id), ""];
+  const groups = new Map(order.map((id) => [id, []]));
+  for (const x of goods) {
+    if (x.cat === undefined || !groups.has(x.cat)) x.cat = guessCat(x.title);
+    groups.get(groups.has(x.cat) ? x.cat : "").push(x);
+  }
+  return [...groups].filter(([, xs]) => xs.length);
 }
 function shopping() {
-  const c = card("Ma liste de courses");
+  const c = card("Ma liste de courses", "", "cart", "var(--green)");
   const input = field(c, "Article");
-  const sp = select(c, "Espace", ["Pro", "Perso"], scope());
-  btn(
-    c,
-    "Ajouter",
-    () => {
-      addGood(input.value, sp.value);
-      finish();
-    },
-    "primary",
-  );
-  for (const x of db.goods.filter((x) => visible(x) && !x.bought)) {
-    const label = field(c, " " + x.title + " · " + x.space, false, "checkbox");
-    label.onchange = () => {
-      x.bought = true;
-      x.times++;
-      finish();
-    };
+  input.placeholder = "Lait, pommes, lessive…";
+  const r = put(c, "div", "", "row two");
+  const cat = choices(r, "Rayon", [...db.cats.map((x) => [x.id, x.name]), ["", "Sans rayon"]], "");
+  const sp = select(r, "Espace", ["Pro", "Perso"], scope());
+  let chosen = false;
+  cat.onchange = () => (chosen = true);
+  input.oninput = () => {
+    if (!chosen) cat.value = guessCat(input.value);
+  };
+  const add = () => {
+    if (!input.value.trim()) return input.focus();
+    addGood(input.value, sp.value, cat.value);
+    save();
+    render();
+    $("root").querySelector("input")?.focus();
+  };
+  input.onkeydown = (e) => e.key === "Enter" && add();
+  const a = put(c, "div", "", "actions");
+  ibtn(a, "plus", "Ajouter", add, "primary");
+  ibtn(a, "tag", "Rayons", catsBox);
+  const todo = db.goods.filter((x) => visible(x) && !x.bought);
+  if (!todo.length) put(c, "p", "Liste vide.", "muted");
+  for (const [id, xs] of byCat(todo)) {
+    const g = put($("root"), "section", "", "aisle");
+    const h = put(g, "h3");
+    h.append(document.createTextNode(catName(id)));
+    put(h, "small", String(xs.length), "count");
+    for (const x of xs) {
+      const line = put(g, "div", "", "item");
+      const box = field(line, " " + x.title, false, "checkbox");
+      box.parentNode.classList.add("grow");
+      if (db.filter === "Tout") put(box.parentNode, "small", x.space, "muted");
+      box.onchange = () => {
+        x.bought = true;
+        x.times++;
+        finish();
+      };
+      round(line, "tag", "Rayon de « " + x.title + " »", () => goodBox(x));
+    }
   }
-  const h = card("Déjà achetés");
+  const s = card("Déjà achetés", "", "refresh", "#475569");
   const suggestions = db.goods
     .filter((x) => visible(x) && x.bought)
     .sort((a, b) => b.times - a.times);
-  if (!suggestions.length) put(h, "small", "Les articles cochés seront proposés ici.");
-  for (const x of suggestions)
-    btn(h, "+ " + x.title, () => {
-      x.bought = false;
+  if (!suggestions.length) put(s, "small", "Les articles cochés seront proposés ici.", "muted");
+  for (const [id, xs] of byCat(suggestions)) {
+    put(s, "small", catName(id), "muted group");
+    const chips = put(s, "div", "", "chips wrap");
+    for (const x of xs)
+      btn(
+        chips,
+        "+ " + x.title,
+        () => {
+          x.bought = false;
+          finish();
+        },
+        "chip",
+      );
+  }
+  save();
+}
+function goodBox(x) {
+  const f = openBox(x.title);
+  put(f, "p", "Rayon", "muted");
+  const g = put(f, "div", "", "chips wrap");
+  for (const c of [...db.cats, { id: "", name: "Sans rayon" }])
+    btn(
+      g,
+      c.name,
+      () => {
+        for (const y of db.goods)
+          if (y.title.toLocaleLowerCase() === x.title.toLocaleLowerCase()) y.cat = c.id;
+        finish();
+      },
+      "chip" + ((x.cat || "") === c.id ? " active" : ""),
+    );
+  const a = put(f, "div", "", "actions");
+  btn(a, "Gérer les rayons", catsBox);
+  btn(
+    a,
+    "Oublier l’article",
+    () => {
+      db.goods = db.goods.filter((y) => y !== x);
       finish();
+    },
+    "text",
+  );
+  btn(a, "Fermer", closeBox, "text");
+}
+function catsBox() {
+  const f = openBox("Rayons");
+  put(f, "p", "Range-les dans l’ordre de ton magasin : la liste suivra cet ordre.", "muted");
+  db.cats.forEach((c, i) => {
+    const r = put(f, "div", "", "cat");
+    const name = put(r, "input");
+    name.value = c.name;
+    name.setAttribute("aria-label", "Nom du rayon " + c.name);
+    name.onchange = () => {
+      const v = name.value.trim();
+      if (v) c.name = v;
+      else name.value = c.name;
+      save();
+    };
+    const move = (to) => {
+      if (to < 0 || to >= db.cats.length) return;
+      db.cats.splice(to, 0, db.cats.splice(i, 1)[0]);
+      save();
+      catsBox();
+    };
+    round(r, "up", "Monter « " + c.name + " »", () => move(i - 1));
+    round(r, "down", "Descendre « " + c.name + " »", () => move(i + 1));
+    round(r, "trash", "Supprimer « " + c.name + " »", () => {
+      if (
+        !confirm(
+          "Supprimer le rayon « " + c.name + " » ? Ses articles passent dans « Sans rayon ».",
+        )
+      )
+        return;
+      db.cats.splice(i, 1);
+      for (const x of db.goods) if (x.cat === c.id) x.cat = "";
+      save();
+      catsBox();
     });
+  });
+  const n = field(f, "Nouveau rayon");
+  n.placeholder = "Bio, Bébé, Animaux…";
+  const a = put(f, "div", "", "actions");
+  btn(
+    a,
+    "Ajouter le rayon",
+    () => {
+      const v = n.value.trim();
+      if (!v) return n.focus();
+      if (db.cats.some((c) => c.name.toLocaleLowerCase() === v.toLocaleLowerCase()))
+        return toast("Ce rayon existe déjà");
+      db.cats.push({ id: "c" + db.next++, name: v });
+      save();
+      catsBox();
+    },
+    "primary",
+  );
+  btn(a, "Terminé", finish, "text");
 }
 function lists() {
   const c = card("Mes listes");
@@ -1532,18 +1989,30 @@ function organize() {
   if (sub === "Listes") return lists();
   if (sub === "Documents") return documents();
   if (sub === "Sauvegarde") return backupPage();
+  if (sub === "Réveil") return alarmPage();
   if (sub === "Notes") {
     const c = card("Notes et post-it", "", "note", "var(--accent-ink)");
     const a = put(c, "div", "", "actions");
     ibtn(a, "plus", "Note", () => editNote(newNote()), "primary");
     ibtn(a, "plus", "Post-it", () => editNote(newNote(scope(), "", "", true)));
-    for (const n of db.notes.filter(visible)) {
-      const r = put(c, "div", "", n.sticky ? "entry sun" : "entry");
-      btn(r, n.title || n.blocks.find((b) => b.value)?.value.slice(0, 45) || "Sans titre", () =>
-        editNote(n),
-      );
-      put(r, "small", n.space);
+    const notes = db.notes.filter(visible);
+    const stickies = notes.filter((n) => n.sticky);
+    if (stickies.length) {
+      const wall = put($("root"), "div", "", "stickies");
+      for (const n of stickies) postIt(wall, n);
     }
+    const others = notes.filter((n) => !n.sticky);
+    if (others.length) {
+      const l = card("Notes", "", "note", "var(--accent-ink)");
+      for (const n of others) {
+        const b = btn(l, "", () => editNote(n), "note-row");
+        put(b, "strong", n.title || "Sans titre");
+        const text = noteText(n);
+        if (text) put(b, "span", text, "note-preview");
+        put(b, "small", n.space, "muted");
+      }
+    }
+    if (!notes.length) put(c, "p", "Aucune note.", "muted");
     return;
   }
   const c = card("Mes priorités", "", "check", "var(--violet)");
@@ -1576,6 +2045,7 @@ function organize() {
     ["Listes", "list", "var(--blue)", () => go("Organiser", "Listes")],
     ["Notes", "note", "var(--accent-ink)", () => go("Organiser", "Notes")],
     ["Documents", "doc", "var(--orange)", () => go("Organiser", "Documents")],
+    ["Réveil", "alarm", "var(--orange)", () => go("Organiser", "Réveil")],
     ["Sauvegarde", "cloud", "var(--violet)", () => go("Organiser", "Sauvegarde")],
     ["Coffre", "lock", "#475569", () => Device.vault()],
     ["Comptes", "link", "var(--pink)", () => go("Comptes")],
@@ -1651,10 +2121,10 @@ function render() {
   $("heading").textContent = sub || (page === "Aujourd’hui" ? greeting : page);
   if (sub || page === "Comptes") round($("back"), "back", "Retour", back);
   if (page === "Aujourd’hui" || page === "Mails") {
-    if (accts.mail.length || accts.relay.paired)
+    if (accts.mail.length || accts.relay.paired || accts.v10.configured)
       round($("actions"), "refresh", "Tout relever", () => syncNow(), syncing ? "spin" : "");
     const k = round($("actions"), "link", "Comptes connectés", () => go("Comptes"));
-    if (accts.mail.some((a) => a.error)) k.classList.add("dot");
+    if (accts.mail.some((a) => a.error) || accts.v10.error) k.classList.add("dot");
   }
   if (!["Activité", "Comptes"].includes(page) && sub !== "Note rapide" && sub !== "Sauvegarde") {
     const seg = put($("filter"), "div", "", "segmented");
@@ -1834,7 +2304,7 @@ async function importPhotos(list) {
   });
 }
 // ---- Comptes connectés et relève automatique ------------------------------------------
-let accts = { mail: [], relay: {}, health: {}, calendar: false, claude: false };
+let accts = { mail: [], relay: {}, v10: {}, health: {}, calendar: false, claude: false };
 let healthData = null,
   healthAsked = 0,
   syncing = false,
@@ -1847,12 +2317,13 @@ function accounts() {
     return {
       mail: a.mail || [],
       relay: a.relay || {},
+      v10: a.v10 || {},
       health: a.health || {},
       calendar: !!a.calendar,
       claude: !!a.claude,
     };
   } catch {
-    return { mail: [], relay: {}, health: {}, calendar: false, claude: false };
+    return { mail: [], relay: {}, v10: {}, health: {}, calendar: false, claude: false };
   }
 }
 // Importe dans Yellow les mails relevés, le dernier bilan MT5 et les données de santé.
@@ -1906,8 +2377,11 @@ function pull() {
       db.metrics.MT5 = {
         auto: r,
         time: r.t * 1000,
-        source: "MT5 · automatique",
-        values: [money(r.bal, r.cur), signed(r.day, r.cur), signed(r.open, r.cur), String(r.pos)],
+        source: r.src === "v10" ? "MT5 · ClaudeV10" : "MT5 · automatique",
+        values:
+          r.src === "v10"
+            ? [r.balText || r.eqText || "", r.dayText || "", r.openText || "", String(r.pos || 0)]
+            : [money(r.bal, r.cur), signed(r.day, r.cur), signed(r.open, r.cur), String(r.pos)],
       };
       changed = true;
     }
@@ -2004,24 +2478,50 @@ function accountsPage() {
   );
 
   const m = card("MetaTrader 5", "", "trend", "var(--green)");
+  const v = accts.v10;
   const rep = accts.relay.report;
-  put(
-    m,
-    "p",
-    rep
-      ? "Relié · dernier bilan " + ago(rep.t * 1000) + (rep.broker ? " (" + rep.broker + ")" : "")
-      : accts.relay.paired
-        ? "Code créé : en attente du premier bilan de YellowBrief."
-        : "Non relié. Le bilan arrive tout seul une fois l’Expert Advisor installé.",
-    rep ? "" : "muted",
-  );
-  ibtn(
-    m,
-    "link",
-    accts.relay.paired ? "Code et installation" : "Relier MT5",
-    mt5Wizard,
-    accts.relay.paired ? "" : "primary",
-  );
+  if (v.configured) {
+    const r = put(m, "div", "", "acct");
+    avatar(r, "V10", "#1f9d55");
+    const t = put(r, "div", "", "grow");
+    put(t, "strong", "Tableau ClaudeV10");
+    put(
+      t,
+      "small",
+      v.error
+        ? v.error
+        : v.report
+          ? v.address + " · relevé " + ago(v.report.t * 1000)
+          : v.address + " · première relève en cours",
+      v.error ? "bad" : "muted",
+    );
+    round(r, "trash", "Délier le tableau ClaudeV10", () => {
+      if (!confirm("Ne plus relever le tableau ClaudeV10 ?")) return;
+      Device.v10Remove();
+      if (db.metrics.MT5?.auto?.src === "v10") delete db.metrics.MT5;
+      save();
+      render();
+    });
+    const a = put(m, "div", "", "actions");
+    btn(a, "Modifier l’adresse ou le mot de passe", v10Wizard, "text");
+  } else
+    put(
+      m,
+      "p",
+      rep
+        ? "YellowBrief · dernier bilan " +
+            ago(rep.t * 1000) +
+            (rep.broker ? " (" + rep.broker + ")" : "")
+        : accts.relay.paired
+          ? "Code YellowBrief créé : en attente du premier bilan."
+          : "Non relié. Le plus simple : ton tableau ClaudeV10, avec la même adresse et le même mot de passe que l’application Tableau V10.",
+      rep ? "" : "muted",
+    );
+  if (!v.configured) {
+    const a = put(m, "div", "", "actions");
+    ibtn(a, "link", "Tableau ClaudeV10", v10Wizard, "primary");
+    btn(a, accts.relay.paired ? "Code YellowBrief" : "Expert Advisor", mt5Wizard, "text");
+  }
 
   const s = card("Samsung Health", "", "heart", "var(--pink)");
   const hs = accts.health;
@@ -2092,196 +2592,689 @@ const PROVIDERS = [
   ["laposte", "La Poste", "#e5a800"],
   ["other", "Autre", "#6f6f78"],
 ];
-function mailWizard(id) {
-  if (!id) {
-    const f = openBox("Ajouter une boîte mail");
-    put(f, "p", "Choisis ton fournisseur de messagerie.", "muted");
-    const g = put(f, "div", "", "providers");
-    for (const [pid, name, color] of PROVIDERS) {
-      const b = btn(g, "", () => mailWizard(pid), "provider");
-      avatar(b, name, color);
-      put(b, "span", name);
-    }
-    btn(f, "Annuler", closeBox, "text");
-    return;
-  }
-  if (id === "outlook") return outlookWizard();
-  const name = PROVIDERS.find((p) => p[0] === id)[1];
-  const f = openBox(name);
-  const steps = put(f, "ol", "", "steps");
-  const appPassword = {
-    gmail: "https://myaccount.google.com/apppasswords",
-    yahoo: "https://login.yahoo.com/account/security",
-    icloud: "https://account.apple.com",
-  }[id];
-  if (id === "gmail") {
-    put(
-      steps,
-      "li",
-      "Google demande un « mot de passe d’application » (16 lettres) à la place de ton mot de passe. La validation en deux étapes doit être activée sur ton compte.",
-    );
-    const li = put(steps, "li", "Crée-le avec le nom « Yellow » puis copie-le.");
-    btn(li, "Créer le mot de passe d’application", () => Device.openLink(appPassword), "text");
-    put(steps, "li", "Colle-le ci-dessous, avec ou sans espaces.");
-  } else if (id === "yahoo" || id === "icloud") {
-    put(
-      steps,
-      "li",
-      (id === "yahoo" ? "Yahoo" : "Apple") +
-        " demande un « mot de passe d’application » à la place de ton mot de passe habituel.",
-    );
-    const li = put(
-      steps,
-      "li",
-      id === "yahoo"
-        ? "Sécurité du compte → Générer un mot de passe d’application, nom « Yellow »."
-        : "Connexion et sécurité → Mots de passe pour app, nom « Yellow ».",
-    );
-    btn(li, "Ouvrir la page", () => Device.openLink(appPassword), "text");
-    put(steps, "li", "Colle-le ci-dessous.");
-  } else if (id === "other") {
-    put(
-      steps,
-      "li",
-      "Indique le serveur IMAP de ton fournisseur (connexion sécurisée, port 993), ton adresse et ton mot de passe.",
-    );
-  } else {
-    put(steps, "li", "Utilise ton adresse et ton mot de passe de messagerie habituels.");
-    put(
-      steps,
-      "li",
-      "Si la connexion est refusée, vérifie dans ton espace client que l’accès par un logiciel de messagerie (IMAP) est autorisé.",
-    );
-  }
-  const email = field(f, "Adresse mail", "", "email");
-  const host = id === "other" ? field(f, "Serveur IMAP", "") : null;
-  if (host) host.placeholder = "imap.exemple.fr";
-  const pw = field(f, appPassword ? "Mot de passe d’application" : "Mot de passe", "", "password");
-  const space = choices(
-    f,
-    "Espace",
-    [
-      ["Perso", "Perso"],
-      ["Pro", "Pro"],
-    ],
-    scope(),
-  );
-  put(
-    f,
-    "small",
-    "Lecture seule. Le mot de passe est vérifié auprès du serveur puis chiffré sur ce téléphone ; il n’est jamais affiché ni sauvegardé.",
-    "muted",
-  );
-  const a = put(f, "div", "", "actions");
-  const connect = btn(
-    a,
-    "Connecter",
-    () => {
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.value.trim())) return email.focus();
-      if (host && !host.value.trim()) return host.focus();
-      if (!pw.value) return pw.focus();
-      connect.disabled = true;
-      connect.textContent = "Connexion…";
-      token = String(Date.now());
-      const password = appPassword ? pw.value.replace(/\s+/g, "") : pw.value;
-      Device.mailAdd(
-        id,
-        email.value.trim(),
-        password,
-        host ? host.value.trim() : "",
-        993,
-        space.value,
-        token,
-      );
-      pw.value = "";
-    },
-    "primary",
-  );
-  btn(a, "Retour", () => mailWizard(), "text");
+// Fournisseur déduit du domaine de l’adresse.
+const DOMAINS = [
+  [/^(gmail|googlemail)\.com$/, "gmail"],
+  [/^(outlook|hotmail|live|msn)\.[a-z.]+$/, "outlook"],
+  [/^(orange|wanadoo)\.fr$/, "orange"],
+  [/^free\.fr$/, "free"],
+  [/^(sfr|neuf)\.fr$/, "sfr"],
+  [/^(yahoo|ymail)\.[a-z.]+$/, "yahoo"],
+  [/^(icloud|me|mac)\.com$/, "icloud"],
+  [/^laposte\.net$/, "laposte"],
+];
+const domainOf = (email) => (email.split("@")[1] || "").trim().toLowerCase();
+const providerOf = (email) => (DOMAINS.find(([re]) => re.test(domainOf(email))) || [0, "other"])[1];
+const providerName = (id) => (PROVIDERS.find((p) => p[0] === id) || [0, "Autre"])[1];
+const APP_PASSWORD = {
+  gmail: "https://myaccount.google.com/apppasswords",
+  yahoo: "https://login.yahoo.com/account/security",
+  icloud: "https://account.apple.com",
+};
+const validEmail = (v) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v);
+function steps(p, lines) {
+  const ol = put(p, "ol", "", "steps");
+  return lines.map((l) => put(ol, "li", l));
 }
-function mailAdded(t, error) {
-  if (error) {
-    if (t === token && $("dialog").open) {
-      const b = $("form").querySelector("button.primary");
-      if (b) {
-        b.disabled = false;
-        b.textContent = "Connecter";
+function openOption(p, label, url) {
+  return ibtn(p, "share", label, () => Device.openLink(url), "wide");
+}
+function option(p, ic, color, title, text, fn) {
+  const o = btn(p, "", fn, "option");
+  badge(o, ic, color);
+  const t = put(o, "span", "", "grow");
+  put(t, "strong", title);
+  put(t, "small", text);
+  return o;
+}
+// Assistant d’ajout d’une boîte mail : adresse d’abord, puis les étapes propres au fournisseur.
+function mailWizard() {
+  wizard(
+    "Ajouter une boîte mail",
+    { email: "", provider: "", forced: "", space: scope(), password: "", host: "" },
+    mailPlan,
+  );
+}
+function mailPlan(d) {
+  const p = d.provider || "gmail";
+  const list = [STEP_ADDRESS];
+  if (p === "gmail") list.push(STEP_2FA, STEP_APP_PASSWORD, STEP_PASSWORD);
+  else if (p === "yahoo" || p === "icloud") list.push(STEP_APP_PASSWORD, STEP_PASSWORD);
+  else if (p === "other") list.push(STEP_SERVER, STEP_PASSWORD);
+  else if (p === "outlook") {
+    list.push(STEP_OUTLOOK);
+    if (d.outlook === "forward") list.push(STEP_FORWARD, STEP_FORWARD_GMAIL);
+    else list.push(STEP_ENTRA, STEP_ENTRA_APP, STEP_ENTRA_ID);
+    return list;
+  } else list.push(STEP_PASSWORD);
+  list.push(STEP_RESULT);
+  return list;
+}
+const STEP_ADDRESS = {
+  title: "Ton adresse mail",
+  body(f, d) {
+    const e = field(f, "Adresse mail", d.email, "email");
+    e.autocomplete = "email";
+    e.placeholder = "prenom.nom@gmail.com";
+    const hint = put(f, "p", "", "muted");
+    const show = () => {
+      const v = e.value.trim();
+      hint.textContent = validEmail(v)
+        ? "Fournisseur : " + providerName(d.forced || providerOf(v))
+        : "Gmail, Outlook, Hotmail, Orange, Free, SFR, Yahoo, iCloud, La Poste ou autre.";
+    };
+    e.oninput = () => {
+      d.forced = "";
+      show();
+    };
+    show();
+    const sp = choices(
+      f,
+      "Ranger ses mails dans",
+      [
+        ["Perso", "Perso"],
+        ["Pro", "Pro"],
+      ],
+      d.space,
+    );
+    return () => {
+      const v = e.value.trim();
+      if (!validEmail(v)) {
+        toast("Adresse mail incomplète");
+        e.focus();
+        return false;
       }
+      if (v !== d.email) d.host = "";
+      d.email = v;
+      d.space = sp.value;
+      d.provider = d.forced || providerOf(v);
+      if (accts.mail.some((a) => a.email.toLowerCase() === v.toLowerCase())) {
+        toast(v + " est déjà reliée");
+        return false;
+      }
+    };
+  },
+};
+const STEP_2FA = {
+  title: "Validation en deux étapes",
+  next: "Elle est activée",
+  body(f, d) {
+    put(
+      f,
+      "p",
+      "Google n’accepte pas ton mot de passe habituel dans une autre application. Il faut un « mot de passe d’application », qui n’existe que si la validation en deux étapes est activée.",
+    );
+    steps(f, [
+      "Ouvre la page Google ci-dessous, connecté avec " + d.email + ".",
+      "Si elle indique « Activée » ou « La validation en deux étapes est activée », passe à la suite.",
+      "Sinon, active-la (le téléphone suffit), puis reviens dans Yellow.",
+    ]);
+    openOption(
+      f,
+      "Ouvrir la validation en deux étapes",
+      "https://myaccount.google.com/signinoptions/twosv",
+    );
+  },
+};
+const STEP_APP_PASSWORD = {
+  name: "app",
+  title: "Créer le mot de passe d’application",
+  next: "J’ai copié le mot de passe",
+  body(f, d) {
+    if (d.provider === "gmail") {
+      steps(f, [
+        "Ouvre la page Google ci-dessous.",
+        "Dans « Nom de l’application », écris Yellow, puis touche Créer.",
+        "Google affiche 16 lettres dans un cadre : appuie longuement dessus, puis Copier.",
+        "Reviens dans Yellow avec le bouton Retour du téléphone.",
+      ]);
+      openOption(f, "Ouvrir la page Google", APP_PASSWORD.gmail);
+      put(
+        f,
+        "p",
+        "Message « Le paramètre que vous recherchez n’est pas disponible » : la validation en deux étapes n’est pas encore activée (étape précédente), ou le compte est géré par une entreprise ou une école dont l’administrateur doit l’autoriser.",
+        "tip",
+      );
+    } else if (d.provider === "yahoo") {
+      steps(f, [
+        "Ouvre la sécurité du compte Yahoo ci-dessous et connecte-toi.",
+        "Touche « Générer un mot de passe d’application » (ou « Gérer les mots de passe d’application »), nom Yellow, puis Générer.",
+        "Copie le mot de passe affiché, puis reviens dans Yellow.",
+      ]);
+      openOption(f, "Ouvrir la sécurité Yahoo", APP_PASSWORD.yahoo);
+    } else {
+      steps(f, [
+        "Ouvre le compte Apple ci-dessous et connecte-toi.",
+        "Connexion et sécurité → Mots de passe pour app → +, nom Yellow, puis Créer.",
+        "Copie le mot de passe affiché (xxxx-xxxx-xxxx-xxxx), puis reviens dans Yellow.",
+      ]);
+      openOption(f, "Ouvrir le compte Apple", APP_PASSWORD.icloud);
     }
-    return toast(error);
-  }
-  if (t === token) closeBox();
-  pull();
-  render();
-  toast("Boîte reliée : tes mails arrivent");
+  },
+};
+const STEP_SERVER = {
+  name: "server",
+  title: "Serveur de messagerie",
+  body(f, d, ctx) {
+    put(
+      f,
+      "p",
+      "Yellow ne connaît pas le domaine " +
+        domainOf(d.email) +
+        ". S’il est géré par Google ou Microsoft, choisis-le :",
+    );
+    const g = put(f, "div", "", "chips");
+    for (const [id, label] of [
+      ["gmail", "Google (Gmail, Workspace)"],
+      ["outlook", "Microsoft (Outlook, 365)"],
+    ])
+      btn(
+        g,
+        label,
+        () => {
+          d.forced = d.provider = id;
+          ctx.goTo(1);
+        },
+        "chip",
+      );
+    const h = field(f, "Sinon, serveur IMAP", d.host || "imap." + domainOf(d.email));
+    h.autocapitalize = "off";
+    h.spellcheck = false;
+    put(
+      f,
+      "small",
+      "Connexion sécurisée SSL/TLS, port 993. Le nom du serveur figure dans l’aide de ton fournisseur, rubrique IMAP.",
+      "muted",
+    );
+    return () => {
+      d.host = h.value.trim().toLowerCase();
+      if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(d.host)) {
+        toast("Serveur invalide, par exemple imap.exemple.fr");
+        h.focus();
+        return false;
+      }
+    };
+  },
+};
+const STEP_PASSWORD = {
+  name: "password",
+  next: "Se connecter",
+  title: "Mot de passe",
+  body(f, d) {
+    const app = !!APP_PASSWORD[d.provider];
+    f.querySelector(".wiz-title").textContent = app
+      ? "Coller le mot de passe d’application"
+      : "Mot de passe de la messagerie";
+    put(
+      f,
+      "p",
+      app
+        ? "Colle le mot de passe que tu viens de copier (les espaces n’ont pas d’importance)."
+        : d.provider === "other"
+          ? "Le mot de passe de " + d.email + "."
+          : "Le mot de passe que tu utilises pour lire tes mails sur le site " +
+            providerName(d.provider) +
+            ".",
+    );
+    const pw = pasteField(
+      f,
+      app ? "Mot de passe d’application" : "Mot de passe",
+      d.password,
+      "password",
+    );
+    const count = put(f, "small", "", "muted");
+    const show = () => {
+      d.password = pw.value;
+      if (d.provider !== "gmail") return;
+      const n = pw.value.replace(/\s+/g, "").length;
+      count.textContent = !n
+        ? "16 lettres attendues"
+        : n === 16
+          ? "16 lettres : c’est bon"
+          : n + " lettres sur 16";
+      count.className = n === 16 ? "good" : "muted";
+    };
+    pw.oninput = show;
+    show();
+    put(
+      f,
+      "small",
+      "Lecture seule : Yellow ne supprime rien et ne marque rien comme lu. Le mot de passe est vérifié auprès du serveur puis chiffré sur ce téléphone ; il n’est jamais affiché ni sauvegardé.",
+      "muted",
+    );
+    return () => {
+      if (!pw.value) {
+        pw.focus();
+        return false;
+      }
+      mailConnect(d);
+    };
+  },
+};
+function mailConnect(d) {
+  d.busy = true;
+  d.error = "";
+  d.done = false;
+  token = "mail" + Date.now();
+  const password = APP_PASSWORD[d.provider] ? d.password.replace(/\s+/g, "") : d.password;
+  Device.mailAdd(
+    d.provider,
+    d.email,
+    password,
+    d.provider === "other" ? d.host : "",
+    993,
+    d.space,
+    token,
+  );
 }
-function outlookWizard() {
-  const f = openBox("Outlook / Hotmail");
-  put(
-    f,
-    "p",
-    "Microsoft n’accepte plus les mots de passe : Yellow utilise la connexion Microsoft officielle. Une seule fois, déclare Yellow dans ton compte Microsoft (environ 5 minutes).",
-  );
-  const steps = put(f, "ol", "", "steps");
-  const s1 = put(
-    steps,
-    "li",
-    "Ouvre Microsoft Entra avec ton compte Microsoft, puis Inscriptions d’applications → Nouvelle inscription.",
-  );
-  btn(
-    s1,
-    "Ouvrir Microsoft Entra",
-    () =>
-      Device.openLink(
-        "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
-      ),
-    "text",
-  );
-  put(
-    steps,
-    "li",
-    "Nom : Yellow. Types de comptes : « comptes dans un annuaire organisationnel et comptes Microsoft personnels ».",
-  );
-  const s3 = put(
-    steps,
-    "li",
-    "URI de redirection : plateforme « Client public/natif (mobile et bureau) », adresse fr.jour.assistant://oauth, puis Inscrire.",
-  );
-  btn(s3, "Copier l’adresse", () => Device.copy("fr.jour.assistant://oauth"), "text");
-  put(steps, "li", "Copie l’« ID d’application (client) » et colle-le ci-dessous.");
-  const email = field(f, "Adresse Outlook ou Hotmail", "", "email");
-  const client = field(f, "ID d’application (client)", db.outlookClient || "");
-  client.placeholder = "00000000-0000-0000-0000-000000000000";
-  const space = choices(
-    f,
-    "Espace",
-    [
-      ["Perso", "Perso"],
-      ["Pro", "Pro"],
-    ],
-    scope(),
-  );
-  const a = put(f, "div", "", "actions");
-  btn(
-    a,
-    "Se connecter avec Microsoft",
-    () => {
-      const error = Device.outlook(email.value.trim(), client.value.trim(), space.value);
-      if (error) return toast(error);
-      db.outlookClient = client.value.trim();
+const STEP_RESULT = {
+  name: "result",
+  title: "Connexion",
+  next: null,
+  back: false,
+  body(f, d, ctx) {
+    const title = f.querySelector(".wiz-title");
+    if (d.busy) {
+      put(f, "p", "Connexion à " + d.email + "…", "wait");
+      put(
+        f,
+        "small",
+        "Yellow vérifie le mot de passe auprès du serveur puis importe les mails des 3 derniers jours.",
+        "muted",
+      );
+      btn(put(f, "div", "", "actions"), "Masquer", closeBox, "text");
+      return;
+    }
+    if (d.done) {
+      title.textContent = "Boîte reliée";
+      put(f, "p", d.email + " est reliée : ses mails arrivent dans Yellow.", "good");
+      put(
+        f,
+        "small",
+        "Yellow la relève ensuite toutes les 30 minutes quand le réseau est disponible.",
+        "muted",
+      );
+      const a = put(f, "div", "", "actions");
+      btn(a, "Terminé", finish, "primary");
+      btn(a, "Ajouter une autre boîte", mailWizard, "text");
+      return;
+    }
+    title.textContent = "Connexion refusée";
+    put(f, "p", d.error, "warn");
+    const refused = /refus|Identifiants/i.test(d.error);
+    let tips, fix;
+    if (refused && d.provider === "gmail") {
+      tips = [
+        "Utilise un mot de passe d’application de 16 lettres, pas ton mot de passe Google.",
+        "Vérifie que " + d.email + " est bien le compte où tu as créé ce mot de passe.",
+      ];
+      fix = ["Recréer le mot de passe", () => ctx.goTo("app")];
+    } else if (refused && APP_PASSWORD[d.provider]) {
+      tips = ["Utilise un mot de passe d’application, pas ton mot de passe habituel."];
+      fix = ["Recréer le mot de passe", () => ctx.goTo("app")];
+    } else if (refused) {
+      tips = [
+        "Vérifie le mot de passe en te connectant sur le site de ta messagerie.",
+        "Vérifie dans ton espace client que l’accès par un logiciel de messagerie (IMAP) est autorisé.",
+      ];
+      fix = ["Ressaisir le mot de passe", () => ctx.goTo("password")];
+    } else if (/serveur/i.test(d.error) && d.provider === "other") {
+      tips = ["Vérifie le nom du serveur IMAP dans l’aide de ton fournisseur."];
+      fix = ["Vérifier le serveur", () => ctx.goTo("server")];
+    } else {
+      tips = ["Vérifie que le téléphone est connecté à Internet, puis réessaie."];
+      fix = [
+        "Réessayer",
+        () => {
+          mailConnect(d);
+          wizShow();
+        },
+      ];
+    }
+    steps(f, tips);
+    const a = put(f, "div", "", "actions");
+    btn(a, fix[0], fix[1], "primary");
+    btn(a, "Fermer", closeBox, "text");
+  },
+};
+function mailAdded(t, error) {
+  const mine = wiz && t === token && $("dialog").open;
+  if (mine && !error) wiz.data.password = "";
+  if (mine) {
+    Object.assign(wiz.data, { busy: false, error: error || "", done: !error });
+    wizShow();
+  } else if (error) toast(error);
+  if (!error) {
+    pull();
+    if (!mine) {
+      render();
+      toast("Boîte reliée : tes mails arrivent");
+    }
+  }
+}
+const STEP_OUTLOOK = {
+  title: "Outlook et Hotmail",
+  next: null,
+  body(f, d, ctx) {
+    put(
+      f,
+      "p",
+      "Microsoft n’accepte plus les mots de passe dans les autres applications. Deux solutions :",
+    );
+    const g = put(f, "div", "", "options");
+    option(
+      g,
+      "share",
+      "var(--blue)",
+      "Transférer vers Gmail · le plus simple",
+      "Outlook envoie une copie de chaque mail à ta boîte Gmail, que Yellow relève. 2 minutes.",
+      () => {
+        d.outlook = "forward";
+        ctx.next();
+      },
+    );
+    option(
+      g,
+      "lock",
+      "#475569",
+      "Connexion Microsoft · avancé",
+      "Déclarer Yellow une fois dans Microsoft Entra (5 minutes), puis te connecter.",
+      () => {
+        d.outlook = "microsoft";
+        ctx.next();
+      },
+    );
+  },
+};
+const STEP_FORWARD = {
+  title: "Activer le transfert",
+  next: "C’est fait",
+  body(f, d) {
+    steps(f, [
+      "Ouvre les paramètres de transfert d’Outlook.com, connecté avec " + d.email + ".",
+      "Active « Activer le transfert ».",
+      "Indique ton adresse Gmail et coche « Conserver une copie des messages transférés ».",
+      "Touche Enregistrer, puis reviens dans Yellow.",
+    ]);
+    openOption(
+      f,
+      "Ouvrir le transfert Outlook",
+      "https://outlook.live.com/mail/0/options/mail/forwarding",
+    );
+  },
+};
+const STEP_FORWARD_GMAIL = {
+  title: "Relier Gmail",
+  get next() {
+    return accts.mail.some((a) => a.provider === "gmail") ? "Terminé" : "Relier Gmail";
+  },
+  then() {
+    if (accts.mail.some((a) => a.provider === "gmail")) {
+      closeBox();
+      toast("Les mails Outlook arriveront avec ceux de Gmail");
+    } else mailWizard();
+  },
+  body(f) {
+    const g = accts.mail.find((a) => a.provider === "gmail");
+    put(
+      f,
+      "p",
+      g
+        ? "Ta boîte Gmail " +
+            g.email +
+            " est déjà reliée : les mails Outlook y arriveront et Yellow les importera."
+        : "Relie maintenant ta boîte Gmail : les mails Outlook transférés arriveront avec les siens.",
+    );
+  },
+};
+const STEP_ENTRA = {
+  title: "Ouvrir Microsoft Entra",
+  body(f, d) {
+    steps(f, [
+      "Ouvre Microsoft Entra ci-dessous et connecte-toi avec " + d.email + ".",
+      "Va dans Inscriptions d’applications, puis Nouvelle inscription.",
+    ]);
+    openOption(
+      f,
+      "Ouvrir Microsoft Entra",
+      "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade",
+    );
+  },
+};
+const STEP_ENTRA_APP = {
+  title: "Inscrire Yellow",
+  body(f) {
+    steps(f, [
+      "Nom : Yellow.",
+      "Types de comptes : « Comptes dans un annuaire organisationnel et comptes Microsoft personnels ».",
+      "URI de redirection : choisis « Client public/natif (mobile et bureau) », colle l’adresse ci-dessous, puis touche Inscrire.",
+    ]);
+    const box = put(f, "div", "", "code");
+    put(box, "small", "URI de redirection");
+    put(box, "strong", "fr.jour.assistant://oauth");
+    ibtn(f, "copy", "Copier l’adresse", () => {
+      Device.copy("fr.jour.assistant://oauth");
+      toast("Adresse copiée");
+    });
+  },
+};
+const STEP_ENTRA_ID = {
+  title: "Coller l’ID d’application",
+  next: "Se connecter avec Microsoft",
+  body(f, d) {
+    put(f, "p", "Sur la page de l’application créée, copie l’« ID d’application (client) ».");
+    const id = pasteField(f, "ID d’application (client)", d.client || db.outlookClient || "");
+    id.placeholder = "00000000-0000-0000-0000-000000000000";
+    return () => {
+      d.client = id.value.trim();
+      if (!/^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(d.client)) {
+        toast("ID incomplet : 32 caractères avec des tirets");
+        id.focus();
+        return false;
+      }
+      const error = Device.outlook(d.email, d.client, d.space);
+      if (error) {
+        toast(error);
+        return false;
+      }
+      db.outlookClient = d.client;
       save();
       closeBox();
       toast("Connecte-toi dans le navigateur, Yellow se rouvrira ensuite");
+      return false;
+    };
+  },
+};
+// Assistant pas à pas : une étape par écran, avec sa progression. plan(data) donne la liste
+// des étapes, recalculée à chaque écran (elle dépend des réponses déjà données).
+let wiz = null;
+function wizard(title, data, plan, at = 0) {
+  wiz = { title, data, plan, at };
+  wizShow();
+}
+function wizShow() {
+  const { title, data, plan } = wiz;
+  const steps = plan(data);
+  const at = (wiz.at = Math.max(0, Math.min(wiz.at, steps.length - 1)));
+  const s = steps[at];
+  const f = openBox(title, true);
+  const head = put(f, "div", "", "wiz");
+  put(head, "small", "Étape " + (at + 1) + " sur " + steps.length);
+  meter(head, (at + 1) / steps.length, "var(--accent)");
+  put(f, "h3", s.title, "wiz-title");
+  const goTo = (i) => {
+    wiz.at = typeof i === "number" ? i : steps.findIndex((x) => x.name === i);
+    wizShow();
+  };
+  const ctx = { next: () => goTo(at + 1), back: () => goTo(at - 1), goTo };
+  const check = s.body(f, data, ctx);
+  const a = put(f, "div", "", "actions");
+  if (s.next !== null)
+    btn(
+      a,
+      s.next || "Suivant",
+      () => {
+        if (check && check() === false) return;
+        (s.then || ctx.next)();
+      },
+      "primary",
+    );
+  if (at && s.back !== false) btn(a, "Retour", ctx.back, "text");
+  else if (s.back !== false) btn(a, "Annuler", closeBox, "text");
+  return f;
+}
+// Champ avec un bouton « Coller » (presse-papiers du téléphone).
+function pasteField(p, label, value, type = "text") {
+  const i = field(p, label, value, type);
+  i.autocomplete = "off";
+  i.spellcheck = false;
+  const b = btn(
+    i.parentNode,
+    "Coller",
+    () => {
+      const t = Device.paste();
+      if (!t) return toast("Presse-papiers vide : copie d’abord le texte");
+      i.value = t;
+      i.dispatchEvent(new Event("input"));
     },
-    "primary",
+    "chip paste",
   );
-  btn(a, "Retour", () => mailWizard(), "text");
+  b.setAttribute("aria-label", "Coller dans « " + label + " »");
+  return i;
+}
+function mt5Link() {
+  const f = openBox("Relier MetaTrader 5");
+  put(f, "p", "Choisis d’où Yellow lit ton bilan.", "muted");
+  const g = put(f, "div", "", "options");
+  const o1 = btn(g, "", v10Wizard, "option");
+  badge(o1, "chart", "var(--green)");
+  const t1 = put(o1, "span", "", "grow");
+  put(t1, "strong", "Tableau ClaudeV10 · recommandé");
   put(
-    f,
+    t1,
     "small",
-    "Plus simple si tu as Gmail : dans Outlook.com → Paramètres → Courrier → Transfert, transfère tes mails vers Gmail et relie seulement Gmail.",
-    "muted",
+    "Même adresse et même mot de passe que l’application Tableau V10. Rien à installer sur le VPS.",
   );
+  const o2 = btn(g, "", mt5Wizard, "option");
+  badge(o2, "trend", "var(--blue)");
+  const t2 = put(o2, "span", "", "grow");
+  put(t2, "strong", "Expert Advisor YellowBrief");
+  put(t2, "small", "Pour un compte MT5 sans tableau ClaudeV10 : un EA envoie le bilan chiffré.");
+  btn(f, "Annuler", closeBox, "text");
+}
+function v10Wizard() {
+  wizard("Tableau ClaudeV10", { address: accts.v10.address || "", password: "" }, () => [
+    {
+      title: "Active Tailscale",
+      body(f) {
+        put(
+          f,
+          "p",
+          "Le tableau ClaudeV10 n’est joignable que par ton réseau privé Tailscale, comme dans l’application Tableau V10.",
+        );
+        const ol = put(f, "ol", "", "steps");
+        put(ol, "li", "Ouvre l’application Tailscale sur ce téléphone.");
+        put(ol, "li", "Vérifie qu’elle est connectée (interrupteur activé).");
+        put(
+          f,
+          "small",
+          "Laisse Tailscale activé : Yellow relève le tableau toutes les 30 minutes.",
+          "muted",
+        );
+      },
+    },
+    {
+      title: "Adresse du tableau",
+      body(f, d) {
+        put(
+          f,
+          "p",
+          "C’est l’adresse saisie dans l’application Tableau V10. Pour la retrouver : ouvre Tableau V10, touche Retour, puis « Changer l’adresse du tableau » et copie-la.",
+        );
+        const i = pasteField(f, "Adresse", d.address || "http://100.", "url");
+        i.placeholder = "http://100.101.102.103:8765";
+        i.oninput = () => (d.address = i.value.trim());
+        return () => {
+          d.address = i.value.trim();
+          if (
+            !/^(https?:\/\/)?[a-z0-9.\-]+(:\d+)?(\/.*)?$/i.test(d.address) ||
+            /\.$/.test(d.address)
+          ) {
+            toast("Adresse incomplète, par exemple http://100.101.102.103:8765");
+            i.focus();
+            return false;
+          }
+        };
+      },
+    },
+    {
+      title: "Mot de passe du tableau",
+      next: "Connecter",
+      body(f, d) {
+        put(f, "p", "Le même que pour ouvrir le tableau dans l’application Tableau V10.");
+        const pw = field(f, "Mot de passe", d.password, "password");
+        pw.autocomplete = "off";
+        pw.oninput = () => (d.password = pw.value);
+        put(
+          f,
+          "small",
+          "Vérifié auprès du tableau puis chiffré sur ce téléphone ; jamais affiché ni sauvegardé. Yellow ne fait que lire la page Trades.",
+          "muted",
+        );
+        return () => {
+          d.password = pw.value;
+          if (!d.password) {
+            pw.focus();
+            return false;
+          }
+          d.error = "";
+          d.busy = true;
+          token = "v10" + Date.now();
+          Device.v10Connect(d.address, d.password, token);
+        };
+      },
+    },
+    {
+      name: "result",
+      title: "Connexion",
+      next: null,
+      back: false,
+      body(f, d, ctx) {
+        if (d.busy) {
+          put(f, "p", "Connexion à " + d.address + "…", "wait");
+          btn(put(f, "div", "", "actions"), "Annuler", closeBox, "text");
+          return;
+        }
+        put(f, "p", d.error, "warn");
+        const a = put(f, "div", "", "actions");
+        if (/mot de passe/i.test(d.error))
+          btn(a, "Ressaisir le mot de passe", () => ctx.goTo(2), "primary");
+        else if (/injoignable|Tailscale/i.test(d.error)) {
+          btn(a, "Revoir Tailscale", () => ctx.goTo(0), "primary");
+          btn(a, "Vérifier l’adresse", () => ctx.goTo(1));
+        } else btn(a, "Vérifier l’adresse", () => ctx.goTo(1), "primary");
+        btn(a, "Fermer", closeBox, "text");
+      },
+    },
+  ]);
+}
+function v10Ready(t, error) {
+  if (!wiz || t !== token || !$("dialog").open) {
+    if (error) return toast(error);
+    pull();
+    render();
+    return toast("Tableau ClaudeV10 relié");
+  }
+  wiz.data.busy = false;
+  if (error) {
+    wiz.data.error = error;
+    wiz.data.password = "";
+    return wizShow();
+  }
+  closeBox();
+  pull();
+  render();
+  toast("Tableau ClaudeV10 relié : bilan MT5 importé");
 }
 function mt5Wizard() {
   const code = Device.relayCode();
@@ -2380,7 +3373,10 @@ function quick(kind) {
 }
 $("form").onsubmit = (e) => e.preventDefault();
 $("dialog").addEventListener("close", () => {
-  if (!$("dialog").open) token = "";
+  if ($("dialog").open) return;
+  token = "";
+  // Mot de passe saisi dans un assistant : oublié dès la fermeture.
+  if (wiz) wiz.data.password = "";
 });
 accts = accounts();
 pull();
@@ -2391,7 +3387,8 @@ function refresh() {
   pull();
   if (!$("dialog").open) render();
   const a = accounts();
-  if ((a.mail.length || a.relay.paired) && Date.now() - lastSync > 5 * 60000) syncNow(true);
+  if ((a.mail.length || a.relay.paired || a.v10.configured) && Date.now() - lastSync > 5 * 60000)
+    syncNow(true);
 }
 setTimeout(refresh, 300);
 window.addEventListener("focus", refresh);

@@ -3,6 +3,10 @@ package fr.jour.assistant;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Paths;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -32,6 +36,7 @@ public class ConnectTest {
         imap();
         relay();
         scores();
+        v10();
         if (fail > 0) {
             System.out.println(fail + " échec(s)");
             System.exit(1);
@@ -217,5 +222,49 @@ public class ConnectTest {
         check("Forme sans fréquence cardiaque", Scores.form(80, -1, -1, 8000, 8000) == 86);
         check("Forme sans aucune donnée : -1", Scores.form(-1, -1, -1, -1, 8000) == -1);
         check("Appréciations", Scores.label(90).equals("Excellent") && Scores.label(60).equals("Correct"));
+    }
+
+    static String fixture(String name) throws Exception {
+        return new String(java.nio.file.Files.readAllBytes(Paths.get("tests", "fixtures", name)), StandardCharsets.UTF_8);
+    }
+
+    /** Lecture de la page « Trades » du tableau ClaudeV10 (rendue avec ses données d'exemple). */
+    static void v10() throws Exception {
+        org.json.JSONObject r = V10.parse(fixture("v10_trades.html"));
+        check("V10 : page reconnue", r != null);
+        check("V10 : résultat du jour " + r.opt("day") + " / " + r.opt("dayText"), r.optDouble("day") == 958 && "+958 $".equals(r.optString("dayText")));
+        check("V10 : semaine " + r.opt("week") + " depuis " + r.opt("weekFrom"), r.optDouble("week") == 4251 && "05/10".equals(r.optString("weekFrom")));
+        check("V10 : latent et jour avec latent", r.optDouble("open") == 247 && r.optDouble("dayLive") == 1205);
+        check("V10 : équité et solde " + r.opt("eq") + " " + r.opt("bal"), r.optDouble("eq") == 201235 && r.optDouble("bal") == 200988);
+        check("V10 : positions " + r.opt("pos"), r.optInt("pos") == 2);
+        check("V10 : gains et creux " + r.opt("gainDay") + " " + r.opt("gainWeek") + " " + r.opt("dd"),
+                "0,31 %".equals(r.optString("gainDay")) && "0,62 %".equals(r.optString("gainWeek")) && "0,12 %".equals(r.optString("dd")));
+        check("V10 : heartbeat " + r.opt("hbAge") + " · " + r.opt("hbTime") + " · " + r.opt("broker"),
+                "il y a 5 min".equals(r.optString("hbAge")) && "09/10 18:00".equals(r.optString("hbTime")) && "Broker fictif".equals(r.optString("broker")));
+        check("V10 : pas de pause", !r.has("pause"));
+
+        org.json.JSONObject p = V10.parse(fixture("v10_trades_pause.html"));
+        check("V10 variante : pertes " + p.opt("day") + " / " + p.opt("week"), p.optDouble("day") == -1234 && p.optDouble("week") == -87 && "−1 234 $".equals(p.optString("dayText")));
+        check("V10 variante : sans position ouverte", p.optInt("pos") == 0 && p.optDouble("open") == 0 && !p.has("dayLive"));
+        check("V10 variante : pause et entité HTML", "spread trop large".equals(p.optString("pause")) && "Broker & Co".equals(p.optString("broker")));
+        check("V10 : autre page refusée", V10.parse("<html><form class=\"connexion\"></form></html>") == null);
+
+        check("V10 : nombres", V10.number("+1 205 $") == 1205 && V10.number("−42 $") == -42 && V10.number("0,31 %") == 0.31 && Double.isNaN(V10.number("—")));
+        check("V10 : adresse Tailscale complétée", V10.normalize(" 100.101.102.103:8765 ").equals("http://100.101.102.103:8765"));
+        check("V10 : adresse MagicDNS", V10.normalize("http://vps.tail1234.ts.net:8765/trades").equals("http://vps.tail1234.ts.net:8765"));
+        check("V10 : https accepté partout", V10.normalize("https://tableau.exemple.fr").equals("https://tableau.exemple.fr"));
+        boolean refused = false;
+        try {
+            V10.normalize("http://tableau.exemple.fr:8765");
+        } catch (IllegalArgumentException e) {
+            refused = true;
+        }
+        check("V10 : http public refusé", refused);
+        check("V10 : plages privées", V10.privateHost("100.64.0.1") && V10.privateHost("100.127.255.255") && !V10.privateHost("100.128.0.1")
+                && V10.privateHost("192.168.1.20") && !V10.privateHost("8.8.8.8"));
+        Map<String, List<String>> headers = new HashMap<>();
+        headers.put(null, Collections.singletonList("HTTP/1.1 302 FOUND"));
+        headers.put("Set-Cookie", Arrays.asList("autre=1; Path=/", "session=eyJhYmMi.xyz; Expires=Sat, 04 Dec 2027 12:00:00 GMT; HttpOnly; Path=/; SameSite=Strict"));
+        check("V10 : cookie de session", "session=eyJhYmMi.xyz".equals(V10.sessionCookie(headers)));
     }
 }

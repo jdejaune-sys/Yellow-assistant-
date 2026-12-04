@@ -25,3 +25,6 @@ wait_for 'Nouvelle tâche'
 # Page des comptes connectés.
 adb shell am start -W -n fr.jour.assistant/.Main --es quick accounts
 wait_for 'Boîtes mail'
+# Courses rangées par rayon.
+adb shell am start -W -n fr.jour.assistant/.Main --es quick buy
+wait_for 'Rayons'

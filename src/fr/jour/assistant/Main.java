@@ -66,6 +66,7 @@ public class Main extends Activity {
                     "account.apple.com",
                     "support.apple.com",
                     "entra.microsoft.com",
+                    "outlook.live.com",
                     "portal.azure.com",
                     "github.com",
                     "play.google.com",
@@ -525,8 +526,75 @@ public class Main extends Activity {
         /** Briefing quotidien : heure < 0 pour le désactiver. */
         @JavascriptInterface
         public void briefing(int hour, int minute) {
-            Briefing.configure(Main.this, hour, minute);
+            briefingSet(hour, minute, Briefing.wake(Main.this));
+        }
+
+        /** Briefing à heure fixe, ou au réveil du téléphone avec cette heure en secours. */
+        @JavascriptInterface
+        public void briefingSet(int hour, int minute, boolean wake) {
+            Briefing.configure(Main.this, hour, minute, wake);
             if (hour >= 0) askNotifications();
+        }
+
+        /** Réglage du briefing, prochain envoi et prochaine alarme du téléphone. */
+        @JavascriptInterface
+        public String briefingInfo() {
+            try {
+                return new JSONObject()
+                        .put("time", Briefing.time(Main.this))
+                        .put("wake", Briefing.wake(Main.this))
+                        .put("next", getSharedPreferences("briefing", 0).getLong("next", 0))
+                        .put("alarm", Briefing.nextAlarm(Main.this))
+                        .toString();
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+
+        /**
+         * Crée un réveil dans l'application Horloge du téléphone (jours : 1 = dimanche … 7 =
+         * samedi, comme Calendar). Renvoie "" ou une erreur.
+         */
+        @JavascriptInterface
+        public String setAlarm(int hour, int minute, String days, String label) {
+            if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return "Heure invalide";
+            Intent i =
+                    new Intent(android.provider.AlarmClock.ACTION_SET_ALARM)
+                            .putExtra(android.provider.AlarmClock.EXTRA_HOUR, hour)
+                            .putExtra(android.provider.AlarmClock.EXTRA_MINUTES, minute)
+                            .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true);
+            if (label != null && !label.trim().isEmpty())
+                i.putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, label.trim());
+            try {
+                java.util.ArrayList<Integer> list = new java.util.ArrayList<>();
+                JSONArray a = new JSONArray(days == null || days.isEmpty() ? "[]" : days);
+                for (int k = 0; k < a.length(); k++) {
+                    int d = a.getInt(k);
+                    if (d >= 1 && d <= 7 && !list.contains(d)) list.add(d);
+                }
+                if (!list.isEmpty()) i.putExtra(android.provider.AlarmClock.EXTRA_DAYS, list);
+            } catch (Exception e) {
+                return "Jours invalides";
+            }
+            try {
+                startActivity(i);
+                return "";
+            } catch (ActivityNotFoundException | SecurityException e) {
+                return "Aucune application Horloge ne permet de créer un réveil";
+            }
+        }
+
+        /** Ouvre la liste des réveils de l'application Horloge. */
+        @JavascriptInterface
+        public void showAlarms() {
+            runOnUiThread(
+                    () -> {
+                        try {
+                            startActivity(new Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS));
+                        } catch (ActivityNotFoundException e) {
+                            Toast.makeText(Main.this, "Application Horloge introuvable", Toast.LENGTH_SHORT).show();
+                        }
+                    });
         }
 
         @JavascriptInterface
@@ -611,6 +679,7 @@ public class Main extends Activity {
                                         .put("paired", Relay.paired(Main.this))
                                         .put("checked", Relay.checked(Main.this))
                                         .put("report", report == null ? JSONObject.NULL : new JSONObject(report)))
+                        .put("v10", V10.status(Main.this))
                         .put("health", Health.status(Main.this))
                         .put(
                                 "calendar",
@@ -697,8 +766,38 @@ public class Main extends Activity {
 
         @JavascriptInterface
         public String mt5() {
-            String report = Relay.last(Main.this);
+            String report = V10.configured(Main.this) ? V10.last(Main.this) : Relay.last(Main.this);
             return report == null ? "null" : report;
+        }
+
+        /** Relie le tableau ClaudeV10 ; la page reçoit v10Ready(token, erreur). */
+        @JavascriptInterface
+        public void v10Connect(String address, String password, String token) {
+            new Thread(
+                            () -> {
+                                String error = V10.connect(Main.this, address, password);
+                                js("v10Ready(" + quote(token) + "," + quote(error) + ")");
+                            })
+                    .start();
+        }
+
+        @JavascriptInterface
+        public void v10Remove() {
+            V10.remove(Main.this);
+        }
+
+        /** Texte du presse-papiers (bouton « Coller » de l'assistant mail). */
+        @JavascriptInterface
+        public String paste() {
+            try {
+                android.content.ClipboardManager clip =
+                        (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (clip == null || !clip.hasPrimaryClip() || clip.getPrimaryClip().getItemCount() == 0) return "";
+                CharSequence text = clip.getPrimaryClip().getItemAt(0).coerceToText(Main.this);
+                return text == null ? "" : text.toString().trim();
+            } catch (Exception e) {
+                return "";
+            }
         }
 
         /** Partage un texte (code de jumelage) vers une autre application. */

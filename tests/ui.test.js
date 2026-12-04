@@ -17,10 +17,23 @@ window.Device = {
   listen: rec("listen"),
   briefing: (h, m) => { window.calls.push(["briefing", h, m]); briefing = h < 0 ? "" : String(h).padStart(2,"0") + ":" + String(m).padStart(2,"0"); },
   briefingTime: () => briefing, briefingNow: rec("briefingNow"), snapshot: rec("snapshot"),
+  briefingSet: (h, m, wake) => { window.calls.push(["briefingSet", h, m, wake]); briefing = h < 0 ? "" : String(h).padStart(2,"0") + ":" + String(m).padStart(2,"0"); mock.wake = wake; },
+  briefingInfo: () => JSON.stringify({ time: briefing, wake: !!mock.wake, next: briefing ? Date.now() + 8 * 3600000 : 0, alarm: mock.alarm }),
+  setAlarm: (h, m, days, label) => { window.calls.push(["setAlarm", h, m, days, label]); return ""; },
+  showAlarms: rec("showAlarms"), paste: () => mock.clip || "",
+  v10Connect: (address, password, token) => {
+    window.calls.push(["v10Connect", address, password]);
+    setTimeout(() => {
+      if (password !== "bon") return v10Ready(token, "Mot de passe du tableau refusé");
+      mock.v10 = { configured: true, address: "http://" + address, checked: Date.now(), error: "", report: mock.v10report() };
+      v10Ready(token, "");
+    }, 20);
+  },
+  v10Remove: () => { window.calls.push(["v10Remove"]); mock.v10 = {}; },
   backup: rec("backup"), restore: rec("restore"),
   restoredData: () => { const r = window.__restore; window.__restore = null; return r; },
   // Comptes connectés (état simulé dans window.mock)
-  accounts: () => JSON.stringify({ mail: mock.accounts, relay: { paired: mock.paired, checked: 0, report: mock.report }, health: { available: true, granted: mock.granted, total: 7, android: 34 }, calendar: true, claude: claudeKey }),
+  accounts: () => JSON.stringify({ mail: mock.accounts, relay: { paired: mock.paired, checked: 0, report: mock.report }, v10: mock.v10, health: { available: true, granted: mock.granted, total: 7, android: 34 }, calendar: true, claude: claudeKey }),
   mailAdd: (provider, email, password, host, port, space, token) => {
     window.calls.push(["mailAdd", provider, email, password, host, port, space]);
     setTimeout(() => {
@@ -42,14 +55,21 @@ window.Device = {
   sync: (t) => { window.calls.push(["sync", t]); setTimeout(() => synced(t), 20); },
   relayCode: () => { mock.paired = true; return "MFRG-GZDF-MZTW-Q2LK-NNWG-23TP-OBYX-E4ZT"; },
   relayReset: () => { window.calls.push(["relayReset"]); mock.paired = false; mock.report = null; },
-  mt5: () => JSON.stringify(mock.report),
+  mt5: () => JSON.stringify(mock.v10.configured ? mock.v10.report : mock.report),
   share: rec("share"), copy: rec("copy"), openLink: rec("openLink"), healthSettings: rec("healthSettings"),
   healthAsk: () => { window.calls.push(["healthAsk"]); mock.granted = 7; mock.health = mock.sample; setTimeout(() => healthReady("", ""), 20); },
   health: () => JSON.stringify(mock.health),
   healthRefresh: (t) => { window.calls.push(["healthRefresh", t]); setTimeout(() => healthReady(t, ""), 20); },
 };
 const mock = (window.mock = {
-  accounts: [], box: [], paired: false, report: null, granted: 0, health: null,
+  accounts: [], box: [], paired: false, report: null, granted: 0, health: null, v10: {}, clip: "",
+  alarm: new Date(new Date().setHours(30, 30, 0, 0)).getTime(),
+  // Bilan tel que V10.parse le lit sur la page Trades d’exemple du tableau ClaudeV10.
+  v10report: () => ({ cur: "$", t: Math.floor(Date.now() / 1000), src: "v10", v: 2,
+    dayText: "+958 $", day: 958, weekFrom: "05/10", weekText: "+4 251 $", week: 4251,
+    pos: 2, openText: "+247 $", open: 247, dayLiveText: "+1 205 $", dayLive: 1205,
+    eqText: "201 235 $", eq: 201235, balText: "200 988 $", bal: 200988, gainDay: "0,31 %", gainWeek: "0,62 %",
+    dd: "0,12 %", hbAge: "il y a 25 min", hbTime: "09/10 18:00", broker: "Broker fictif", pause: "spread trop large" }),
   sample: {
     read: Date.now(), steps: 6240, stepGoal: 8000, stepsWeek: [],
     sleep: { start: Date.now() - 9 * 3600000, end: Date.now() - 1800000, asleep: 452, deep: 78, rem: 96, light: 262, other: 0, awake: 16, inBed: 468, stages: true },
@@ -149,22 +169,53 @@ window.confirm = () => true;
   await page.locator("header button[aria-label='Comptes connectés']").click();
   check("Page Comptes connectés", (await page.textContent("#heading")) === "Comptes" && (await page.locator("section", { hasText: "Boîtes mail" }).count()) > 0);
   await page.screenshot({ path: OUT + "/comptes.png", fullPage: true });
+  const stepTitle = () => page.textContent("dialog .wiz-title");
+  const stepCount = () => page.textContent("dialog .wiz small");
   await clickText("Ajouter une boîte mail");
-  await page.locator("dialog button.provider", { hasText: "Gmail" }).click();
-  await inDialog("Créer le mot de passe d’application");
-  check("Lien vers les mots de passe d’application Google", (await calls()).some((x) => x[0] === "openLink" && x[1] === "https://myaccount.google.com/apppasswords"));
+  check("Assistant mail : étape 1 adresse", (await stepTitle()) === "Ton adresse mail" && (await stepCount()).startsWith("Étape 1 sur"));
+  await inDialog("Suivant");
+  check("Adresse incomplète refusée", (await stepTitle()) === "Ton adresse mail" && (await page.textContent("#status")).includes("incomplète"));
   await page.fill("dialog input[type=email]", "moi@gmail.com");
+  check("Gmail reconnu à la saisie", (await page.textContent("dialog")).includes("Fournisseur : Gmail"));
+  await inDialog("Suivant");
+  check("Étape 2 : validation en deux étapes (2 sur 5)", (await stepTitle()) === "Validation en deux étapes" && (await stepCount()) === "Étape 2 sur 5");
+  await inDialog("Ouvrir la validation en deux étapes");
+  await inDialog("Elle est activée");
+  await page.screenshot({ path: OUT + "/assistant-mail.png" });
+  await inDialog("Ouvrir la page Google");
+  check("Lien vers les mots de passe d’application Google", (await calls()).some((x) => x[0] === "openLink" && x[1] === "https://myaccount.google.com/apppasswords"));
+  await inDialog("J’ai copié le mot de passe");
+  check("Étape 4 : coller le mot de passe", (await stepTitle()) === "Coller le mot de passe d’application");
   await page.fill("dialog input[type=password]", "refus");
-  await inDialog("Connecter");
+  check("Compteur de lettres", (await page.textContent("dialog")).includes("5 lettres sur 16"));
+  await inDialog("Se connecter");
   await page.waitForTimeout(100);
-  check("Refus affiché, formulaire conservé", (await page.textContent("#status")).includes("mot de passe d’application") && (await page.locator("dialog[open]").count()) === 1 && !(await page.locator("dialog button.primary").isDisabled()));
-  await page.fill("dialog input[type=password]", "abcd efgh ijkl mnop");
-  await inDialog("Connecter");
+  check("Refus : écran d’erreur avec remède", (await stepTitle()) === "Connexion refusée" && (await page.textContent("dialog")).includes("16 lettres, pas ton mot de passe Google"));
+  await page.screenshot({ path: OUT + "/assistant-refus.png" });
+  await inDialog("Recréer le mot de passe");
+  check("Retour à la création du mot de passe", (await stepTitle()) === "Créer le mot de passe d’application");
+  await inDialog("J’ai copié le mot de passe");
+  await page.evaluate(() => (mock.clip = "abcd efgh ijkl mnop"));
+  await inDialog("Coller");
+  check("Collé depuis le presse-papiers", (await page.inputValue("dialog input[type=password]")) === "abcd efgh ijkl mnop" && (await page.textContent("dialog")).includes("16 lettres : c’est bon"));
+  await inDialog("Se connecter");
   await page.waitForTimeout(100);
   const add = (await calls()).filter((x) => x[0] === "mailAdd").pop();
   check("Boîte transmise sans espaces " + JSON.stringify(add), add[1] === "gmail" && add[2] === "moi@gmail.com" && add[3] === "abcdefghijklmnop" && add[5] === 993);
+  check("Écran de réussite", (await stepTitle()) === "Boîte reliée");
+  await inDialog("Terminé");
   check("Mails importés", (await page.evaluate(() => db.items.filter((x) => x.mailId).length)) === 3 && (await page.locator("dialog[open]").count()) === 0);
   check("Mot de passe absent du stockage", !(await page.evaluate(() => localStorage.getItem("jour-v1"))).includes("abcdefghijklmnop"));
+  check("Mot de passe oublié par l’assistant", (await page.evaluate(() => wiz.data.password)) === "");
+  // Détection des autres fournisseurs
+  for (const [email, expected] of [["moi@orange.fr", "Mot de passe de la messagerie"], ["moi@exemple.org", "Serveur de messagerie"], ["moi@icloud.com", "Créer le mot de passe d’application"]]) {
+    await page.evaluate(() => mailWizard());
+    await page.fill("dialog input[type=email]", email);
+    await inDialog("Suivant");
+    check(email + " → " + expected, (await stepTitle()) === expected);
+  }
+  check("Serveur deviné", (await page.evaluate(() => { mailWizard(); wiz.data.email = "moi@exemple.org"; wiz.data.provider = "other"; wiz.at = 1; wizShow(); return document.querySelector("dialog input").value; })) === "imap.exemple.org");
+  await page.evaluate(() => closeBox());
   await page.evaluate(() => go("Mails"));
   const imp = await page.locator("section", { hasText: "Importants" }).textContent();
   const promo = await page.locator("section", { hasText: "Promotions" }).textContent();
@@ -179,14 +230,29 @@ window.confirm = () => true;
   await page.evaluate(() => { db.mailSeq = 150; mock.box.push({ seq: 4, id: "b0:1:1", provider: "Gmail", email: "moi@gmail.com", space: "Perso", from: "Banque", address: "info@banque.fr", subject: "Relevé disponible", date: Date.now(), snippet: "Votre relevé", seen: false, important: false }); pull(); });
   check("Numéros repris après restauration", (await page.evaluate(() => [db.mailSeq, db.items.filter((x) => x.mailId).length].join())) === "4,4");
 
-  // Outlook : identifiant d’application requis
-  await page.evaluate(() => mailWizard("outlook"));
+  // Outlook : deux solutions, puis connexion Microsoft pas à pas
+  await page.evaluate(() => mailWizard());
   await page.fill("dialog input[type=email]", "moi@outlook.fr");
+  await inDialog("Suivant");
+  check("Outlook : choix transfert ou Microsoft", (await page.locator("dialog button.option").count()) === 2);
+  await page.locator("dialog button.option", { hasText: "Transférer vers Gmail" }).click();
+  await inDialog("Ouvrir le transfert Outlook");
+  check("Outlook : lien du transfert", (await calls()).some((x) => x[0] === "openLink" && x[1].startsWith("https://outlook.live.com/")));
+  await inDialog("C’est fait");
+  check("Outlook : Gmail déjà relié", (await page.textContent("dialog")).includes("moi@gmail.com est déjà reliée"));
+  await inDialog("Retour");
+  await inDialog("Retour");
+  await page.locator("dialog button.option", { hasText: "Connexion Microsoft" }).click();
+  await inDialog("Suivant");
+  await inDialog("Copier l’adresse");
+  check("Outlook : adresse de redirection copiée", (await calls()).some((x) => x[0] === "copy" && x[1] === "fr.jour.assistant://oauth"));
+  await inDialog("Suivant");
+  await page.fill("dialog input", "abc");
   await inDialog("Se connecter avec Microsoft");
-  check("Outlook : identifiant invalide signalé", (await page.textContent("#status")).includes("invalide"));
-  await page.locator("dialog input").nth(1).fill("0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0");
+  check("Outlook : identifiant invalide signalé", (await page.textContent("#status")).includes("ID incomplet"));
+  await page.fill("dialog input", "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0");
   await inDialog("Se connecter avec Microsoft");
-  check("Outlook : connexion Microsoft lancée", (await calls()).some((x) => x[0] === "outlook" && x[2] === "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0") && (await page.evaluate(() => db.outlookClient)) === "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0");
+  check("Outlook : connexion Microsoft lancée", (await calls()).some((x) => x[0] === "outlook" && x[1] === "moi@outlook.fr" && x[2] === "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0") && (await page.evaluate(() => db.outlookClient)) === "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0");
 
   // MT5 : code de jumelage puis bilan reçu automatiquement
   await page.evaluate(() => mt5Wizard());
@@ -200,6 +266,39 @@ window.confirm = () => true;
   check("Bilan MT5 importé", (await page.evaluate(() => db.metrics.MT5.auto.day)) === 182.4);
   await page.evaluate(() => go("Aujourd’hui"));
   check("Résultat du jour sur l’accueil", (await page.locator(".tile", { hasText: "MT5" }).textContent()).includes("+182,40"));
+
+  // MT5 par le tableau ClaudeV10
+  await page.evaluate(() => mt5Link());
+  check("Choix ClaudeV10 recommandé", (await page.locator("dialog button.option").first().textContent()).includes("ClaudeV10 · recommandé"));
+  await page.locator("dialog button.option").first().click();
+  check("V10 : étape Tailscale", (await page.textContent("dialog .wiz-title")) === "Active Tailscale");
+  await inDialog("Suivant");
+  await page.fill("dialog input", "http://100.");
+  await inDialog("Suivant");
+  check("V10 : adresse incomplète refusée", (await page.textContent("dialog .wiz-title")) === "Adresse du tableau");
+  await page.fill("dialog input", "100.101.102.103:8765");
+  await inDialog("Suivant");
+  await page.fill("dialog input[type=password]", "mauvais");
+  await inDialog("Connecter");
+  await page.waitForTimeout(100);
+  check("V10 : mot de passe refusé, remède proposé", (await page.textContent("dialog")).includes("Mot de passe du tableau refusé") && (await page.locator("dialog button", { hasText: "Ressaisir le mot de passe" }).count()) === 1);
+  await inDialog("Ressaisir le mot de passe");
+  check("V10 : mot de passe effacé", (await page.inputValue("dialog input[type=password]")) === "");
+  await page.fill("dialog input[type=password]", "bon");
+  await inDialog("Connecter");
+  await page.waitForTimeout(100);
+  const v10c = (await calls()).filter((x) => x[0] === "v10Connect").pop();
+  check("V10 : adresse et mot de passe transmis", v10c[1] === "100.101.102.103:8765" && v10c[2] === "bon" && (await page.locator("dialog[open]").count()) === 0);
+  check("V10 : bilan importé", (await page.evaluate(() => db.metrics.MT5.auto.src + " " + db.metrics.MT5.auto.dayText)) === "v10 +958 $");
+  check("V10 : mot de passe absent du stockage", !(await page.evaluate(() => localStorage.getItem("jour-v1"))).includes("\"bon\""));
+  const tileV10 = (await page.locator(".tile", { hasText: "MT5" }).textContent()).replace(/\s/g, " ");
+  check("V10 : tuile jour et semaine " + tileV10, tileV10.includes("+958 $") && tileV10.includes("Semaine +4 251 $"));
+  const mt5Text = (await page.locator("#mt5").textContent()).replace(/\s/g, " ");
+  check("V10 : carte complète", ["Résultat net du jour", "2 positions ouvertes · latent +247 $ · jour + latent +1 205 $", "201 235 $", "200 988 $", "0,31 %", "Broker fictif", "Pause : spread trop large", "heartbeat il y a 25 min"].every((t) => mt5Text.includes(t)));
+  await page.locator("#mt5").screenshot({ path: OUT + "/mt5-v10.png" });
+  await page.evaluate(() => go("Comptes"));
+  check("Comptes : tableau relié", (await page.locator("section", { hasText: "MetaTrader 5" }).textContent()).includes("http://100.101.102.103:8765"));
+  await page.evaluate(() => go("Aujourd’hui"));
 
   // Santé : Health Connect puis scores Yellow
   await page.locator("section", { hasText: "Santé" }).locator("button", { hasText: "Connecter Samsung Health" }).click();
@@ -215,9 +314,63 @@ window.confirm = () => true;
   await page.fill("dialog input[type=time]", "07:15");
   await clickText("Enregistrer");
   c = await calls();
-  check("Briefing programmé à 7 h 15", c.some((x) => x[0] === "briefing" && x[1] === 7 && x[2] === 15));
+  check("Briefing programmé à 7 h 15, au réveil par défaut", c.some((x) => x[0] === "briefingSet" && x[1] === 7 && x[2] === 15 && x[3] === true));
+  check("Prochain réveil annoncé", (await page.locator("section", { hasText: "Briefing du matin" }).textContent()).includes("Au réveil du téléphone : demain à 6 h 30"));
+  await page.locator("section", { hasText: "Briefing du matin" }).locator("button", { hasText: "Modifier" }).click();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: OUT + "/briefing-form.png" });
+  await inDialog("À heure fixe");
+  await inDialog("Enregistrer");
+  check("Briefing à heure fixe", (await calls()).some((x) => x[0] === "briefingSet" && x[3] === false));
   const snap = JSON.parse(c.filter((x) => x[0] === "snapshot").pop()[1]);
   check("Résumé du briefing : " + JSON.stringify(snap).slice(0, 120), Array.isArray(snap.priorities) && snap.reminders.some((r) => r[2] === "week") && snap.mailSeq === 4);
+
+  // Courses : rayons devinés, créés et réordonnés dans l’appli
+  await page.evaluate(() => go("Organiser", "Courses"));
+  for (const t of ["Pommes", "Lessive", "Jus d’orange", "Truc rare"]) {
+    await page.fill("section input", t);
+    await page.locator("section button", { hasText: "Ajouter" }).first().click();
+  }
+  const aisles = await page.locator("section.aisle h3").allTextContents();
+  check("Courses rangées par rayon : " + aisles.join(" | "), aisles.join("|") === "Boissons1|Fruits et légumes1|Maison1|Sans rayon1");
+  await page.locator("section button", { hasText: "Rayons" }).first().click();
+  await page.fill("dialog label input", "Bio");
+  await inDialog("Ajouter le rayon");
+  await page.locator("dialog button[aria-label='Monter « Maison »']").click();
+  await inDialog("Terminé");
+  await page.locator("button[aria-label='Rayon de « Pommes »']").click();
+  await inDialog("Bio");
+  const aisles2 = await page.locator("section.aisle h3").allTextContents();
+  check("Rayon créé, article déplacé, ordre modifié : " + aisles2.join(" | "), aisles2.join("|") === "Boissons1|Maison1|Bio1|Sans rayon1");
+  await page.fill("section input", "pommes");
+  check("Rayon retenu pour un article connu", (await page.locator("section select").first().inputValue()) === (await page.evaluate(() => db.cats.find((c) => c.name === "Bio").id)));
+  await page.screenshot({ path: OUT + "/courses.png", fullPage: true });
+  await page.locator("section.aisle label", { hasText: "Lessive" }).locator("input").click();
+  check("Article coché proposé ensuite", (await page.locator("section", { hasText: "Déjà achetés" }).textContent()).includes("Lessive"));
+
+  // Réveil : prochain réveil et création dans l’Horloge
+  await page.evaluate(() => go("Organiser", "Réveil"));
+  check("Prochain réveil affiché", (await page.textContent("main")).includes("6 h 30"));
+  await clickText("Créer un réveil");
+  await page.fill("dialog input[type=time]", "06:45");
+  await inDialog("En semaine");
+  await page.screenshot({ path: OUT + "/reveil-form.png" });
+  await inDialog("Créer le réveil");
+  const al = (await calls()).filter((x) => x[0] === "setAlarm").pop();
+  check("Réveil créé en semaine " + JSON.stringify(al), al && al[1] === 6 && al[2] === 45 && JSON.stringify(JSON.parse(al[3]).sort()) === "[2,3,4,5,6]");
+  await page.screenshot({ path: OUT + "/reveil.png", fullPage: true });
+
+  // Post-it lisibles en entier
+  const longText = "Appeler le notaire pour la signature, apporter le RIB, la pièce d’identité et le justificatif de domicile de moins de trois mois.";
+  await page.evaluate((t) => { const n = newNote("Perso", "Notaire", t, true); n.blocks.push({ type: "case", value: "Imprimer le compromis", done: false }); save(); go("Organiser", "Notes"); }, longText);
+  const postit = (await page.locator(".postit").first().textContent());
+  check("Post-it en entier", postit.includes(longText) && postit.includes("Imprimer le compromis"));
+  await page.locator(".postit label", { hasText: "Imprimer le compromis" }).locator("input").check();
+  check("Case cochée depuis la liste", (await page.evaluate(() => db.notes[0].blocks[1].done)) === true && (await page.textContent("#heading")) === "Notes");
+  await page.screenshot({ path: OUT + "/notes.png", fullPage: true });
+  await page.locator(".postit").first().click();
+  await page.waitForTimeout(100);
+  check("Post-it ouvert en édition, texte entier visible", (await page.textContent("#heading")) === "Note rapide" && await page.evaluate(() => { const t = document.querySelector("main textarea"); return t.scrollHeight <= t.clientHeight + 4; }));
 
   // Sauvegarde avec une photo
   await page.evaluate(async () => { await storePhoto(4242, new Blob([new Uint8Array([1,2,3,250])], { type: "image/png" })); db.docs.push({ id: "123e4567-e89b-12d3-a456-426614174000", name: "Devis.pdf", space: "Pro" }); save(); });

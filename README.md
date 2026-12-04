@@ -1,18 +1,22 @@
 # Yellow Assistant
 
-Assistant personnel Android en français (Android 9 ou ultérieur). L’accueil réunit les mails, l’agenda, la santé et le bilan MT5, relevés automatiquement. Quatre onglets : Accueil, Mails, Organiser, Activité.
+Assistant personnel Android en français (Android 9 ou ultérieur). L’accueil réunit les mails, l’agenda, la santé et le bilan MT5, relevés automatiquement, et le briefing du matin arrive au réveil. Quatre onglets : Accueil, Mails, Organiser, Activité.
 
 ## Installation
 
-Télécharger depuis le téléphone le fichier `releases/Yellow-Assistant-v0.2.2.apk`, puis l’ouvrir. Android demande d’autoriser l’installation depuis le navigateur. Play Protect peut afficher « Appli inconnue » et proposer une analyse : choisir « Plus de détails » puis « Installer quand même ». La mise à jour depuis la v0.1.2 conserve les données.
+Télécharger depuis le téléphone le fichier `releases/Yellow-Assistant-v0.3.0.apk`, puis l’ouvrir. Android demande d’autoriser l’installation depuis le navigateur. Play Protect peut afficher « Appli inconnue » et proposer une analyse : choisir « Plus de détails » puis « Installer quand même ». La mise à jour depuis une version précédente conserve les données.
 
 L’application ne déclare volontairement aucune permission d’accès aux SMS, aux notifications des autres applications ou à l’accessibilité. Play Protect bloque l’installation hors Play Store des applications qui en déclarent, ce qui arrivait à la version 0.1.0.
+
+Le HTTP non chiffré n’est autorisé que pour lire le tableau ClaudeV10 sur le réseau privé Tailscale : Yellow le refuse vers toute adresse publique. La permission « créer un réveil » sert uniquement à ajouter un réveil dans l’application Horloge quand tu le demandes.
 
 ## Comptes connectés
 
 Le bouton 🔗 en haut de l’accueil ouvre « Comptes ». C’est là que se relient les sources relevées automatiquement : environ toutes les 30 minutes quand le réseau est disponible, et à chaque ouverture de l’application.
 
 ### Boîtes mail
+
+« Ajouter une boîte mail » ouvre un assistant pas à pas : l’adresse d’abord, d’où Yellow déduit le fournisseur, puis une étape par écran avec les liens vers les bonnes pages (validation en deux étapes et mot de passe d’application pour Gmail), un bouton « Coller » et, en cas de refus, l’explication et l’étape à reprendre.
 
 Yellow lit les boîtes en IMAP sécurisé (port 993, certificat vérifié), en lecture seule : rien n’est supprimé, déplacé ni marqué comme lu. Les nouveaux mails des 3 derniers jours sont importés à la première relève, puis seulement les nouveaux. Les mails importants (factures, devis, rendez-vous, mails marqués importants par Gmail) sont mis en avant, les lettres et promotions regroupées à part. Les onglets Promotions et Réseaux sociaux de Gmail sont ignorés.
 
@@ -26,11 +30,13 @@ Yellow lit les boîtes en IMAP sécurisé (port 993, certificat vérifié), en l
 
 Le mot de passe est vérifié auprès du serveur, puis chiffré avec Android Keystore. Il n’est jamais renvoyé à l’interface ni inclus dans les sauvegardes.
 
-**Outlook / Hotmail** : Microsoft n’accepte plus les mots de passe en IMAP. Yellow utilise la connexion Microsoft officielle (OAuth 2, PKCE), ce qui demande une fois de déclarer l’application dans [Microsoft Entra](https://entra.microsoft.com) : Inscriptions d’applications → Nouvelle inscription, nom « Yellow », comptes « organisationnels et Microsoft personnels », URI de redirection « Client public/natif » `fr.jour.assistant://oauth`. Coller ensuite l’« ID d’application (client) » dans Yellow et se connecter. Plus simple si un compte Gmail est relié : transférer les mails Outlook vers Gmail (Outlook.com → Paramètres → Courrier → Transfert).
+**Outlook / Hotmail** : Microsoft n’accepte plus les mots de passe en IMAP. Le plus simple est de transférer les mails Outlook vers une boîte Gmail reliée à Yellow (l’assistant ouvre la page de transfert d’Outlook.com). Sinon, Yellow utilise la connexion Microsoft officielle (OAuth 2, PKCE), ce qui demande une fois de déclarer l’application dans [Microsoft Entra](https://entra.microsoft.com) : Inscriptions d’applications → Nouvelle inscription, nom « Yellow », comptes « organisationnels et Microsoft personnels », URI de redirection « Client public/natif » `fr.jour.assistant://oauth`. Coller ensuite l’« ID d’application (client) » dans Yellow et se connecter.
 
 ### MetaTrader 5
 
-L’Expert Advisor `mt5/YellowBrief.mq5` envoie le bilan du compte (solde, équité, résultat du jour, latent, positions) toutes les 30 minutes et après chaque opération. Aucun identifiant MT5 n’est demandé et aucun ordre n’est passé.
+**Avec le tableau ClaudeV10 (recommandé)** : Comptes → MetaTrader 5 → Tableau ClaudeV10. Saisir la même adresse et le même mot de passe que dans l’application Tableau V10 (adresse Tailscale du VPS, par exemple `http://100.101.102.103:8765`), Tailscale activé sur le téléphone. Yellow se connecte comme l’application, lit la page « Trades » toutes les 30 minutes et affiche le résultat net du jour, la semaine, les positions en cours et leur latent, l’équité, le solde, le gain et le creux du jour, l’âge du heartbeat de l’EA et une éventuelle pause. Rien n’est installé sur le VPS et rien n’est modifié sur le tableau. Le mot de passe et le cookie de session sont chiffrés avec Android Keystore.
+
+**Sans tableau ClaudeV10** : l’Expert Advisor `mt5/YellowBrief.mq5` envoie le bilan du compte (solde, équité, résultat du jour, latent, positions) toutes les 30 minutes et après chaque opération. Aucun identifiant MT5 n’est demandé et aucun ordre n’est passé.
 
 1. Dans Yellow : Comptes → MetaTrader 5 → Relier MT5. Un code de jumelage s’affiche (bouton « Envoyer sur mon PC »).
 2. Sur le PC ou le VPS : enregistrer `YellowBrief.mq5` dans MQL5/Experts et le compiler dans MetaEditor.
@@ -65,18 +71,20 @@ Un mail ouvert peut être classé dans les priorités (urgent, important), trans
 
 Les tâches acceptent un rappel ponctuel ou répété (chaque jour, en semaine, chaque semaine, chaque mois). Terminer une tâche répétée programme l’occurrence suivante. Les rappels utilisent AlarmManager et peuvent être légèrement différés par Android.
 
-Le briefing du matin envoie chaque jour à l’heure choisie une notification avec les rendez-vous, les rappels, les priorités, les nouveaux mails, le bilan MT5 et la santé.
+Le briefing du matin envoie une notification avec les rendez-vous, les rappels, les priorités, les nouveaux mails, le bilan MT5 et la santé. Il part au réveil (à l’heure du prochain réveil du matin de l’application Horloge, l’heure choisie servant de secours) ou à heure fixe. Yellow relève mails, MT5 et santé 20 minutes avant, puis encore au moment de l’envoi. Organiser → Réveil affiche le prochain réveil, crée un réveil dans l’Horloge (heure, jours, nom) et ouvre la liste des réveils.
+
+La liste de courses est rangée par rayon. Yellow devine le rayon d’un nouvel article et retient celui choisi. Les rayons se créent, se renomment, se réordonnent (ordre du magasin) et se suppriment dans l’application (bouton Rayons).
 
 Le widget « Yellow · Ajout rapide » (écran d’accueil) et l’appui long sur l’icône donnent accès à quatre actions : nouvelle tâche, dictée, courses et note rapide.
 
-Les notes acceptent texte, cases, dessins, écriture manuscrite et images. Les documents importés sont copiés dans le stockage privé de l’application et ouverts avec un lecteur du téléphone. Le coffre utilise AES-GCM et une clé Android Keystore soumise à l’authentification de l’appareil. Il est lié au téléphone, sans mécanisme de récupération ni audit indépendant. Les statistiques d’utilisation nécessitent l’accès Android correspondant.
+Les notes acceptent texte, cases, dessins, écriture manuscrite et images. Les post-it s’affichent en entier dans Notes, cases cochables sans les ouvrir. Les documents importés sont copiés dans le stockage privé de l’application et ouverts avec un lecteur du téléphone. Le coffre utilise AES-GCM et une clé Android Keystore soumise à l’authentification de l’appareil. Il est lié au téléphone, sans mécanisme de récupération ni audit indépendant. Les statistiques d’utilisation nécessitent l’accès Android correspondant.
 
 ## Sauvegarde
 
-Organiser → Sauvegarde exporte tâches, mails importés, notes, photos, listes et documents dans un fichier `.yab` chiffré par mot de passe (PBKDF2-SHA256 puis AES-256-GCM par blocs authentifiés). Le restaurer sur un autre téléphone ou après réinstallation remplace les données de l’application. Le coffre, les mots de passe des boîtes mail, le code de jumelage MT5 et la clé API ne sont pas inclus : il faut relier à nouveau les comptes. Sans sauvegarde, la désinstallation efface les données, car la sauvegarde automatique d’Android est désactivée.
+Organiser → Sauvegarde exporte tâches, mails importés, notes, photos, listes et documents dans un fichier `.yab` chiffré par mot de passe (PBKDF2-SHA256 puis AES-256-GCM par blocs authentifiés). Le restaurer sur un autre téléphone ou après réinstallation remplace les données de l’application. Le coffre, les mots de passe des boîtes mail et du tableau ClaudeV10, le code de jumelage MT5 et la clé API ne sont pas inclus : il faut relier à nouveau les comptes. Sans sauvegarde, la désinstallation efface les données, car la sauvegarde automatique d’Android est désactivée.
 
 ## Construction
 
-Le workflow GitHub Actions compile sous SDK 35 avec les Build Tools 35.0.0, sans Gradle ni dépendance. Il exécute d’abord les tests : `tests/dates.test.js` (dates en français), `BackupTest.java` (chiffrement des sauvegardes) et `ConnectTest.java` (décodage MIME, dialogue IMAP, chiffrement du relais MT5 identique à l’Expert Advisor, scores de santé). `tests/ui.test.js` teste l’interface dans Chromium avec Playwright, pont Android simulé.
+Le workflow GitHub Actions compile sous SDK 35 avec les Build Tools 35.0.0, sans Gradle ni dépendance. Il exécute d’abord les tests : `tests/dates.test.js` (dates en français), `BackupTest.java` (chiffrement des sauvegardes) et `ConnectTest.java` (décodage MIME, dialogue IMAP, chiffrement du relais MT5 identique à l’Expert Advisor, lecture du tableau ClaudeV10, scores de santé). `tests/ui.test.js` teste l’interface dans Chromium avec Playwright, pont Android simulé.
 
 La version est lue dans `AndroidManifest.xml`. Si `releases/Yellow-Assistant-v<version>.apk` n’existe pas encore, la compilation est publiée pour signature hors ligne sur une branche `compilation-<commit>`. Une fois la distribution signée ajoutée, le workflow vérifie sa signature et compare son contenu à une nouvelle compilation, puis un essai sur émulateur l’installe et ouvre l’accueil et une action rapide. Une signature de mise à jour nécessite la clé de distribution d’origine. Aucun secret de signature n’est conservé dans ce dépôt public.

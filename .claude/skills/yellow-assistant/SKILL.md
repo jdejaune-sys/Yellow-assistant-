@@ -19,12 +19,17 @@ Android.
   `android.jar`. Pas de Gradle, pas de bibliothèque Java ou JavaScript. Les appels HTTP passent par
   `HttpURLConnection` (`Ai.java`, `Relay.java`, `OAuth.java`) ; IMAP est implémenté dans `Imap.java`
   (TLS implicite, nom d'hôte vérifié) et le décodage des mails dans `Mime.java`.
+- **HTTP en clair seulement vers le réseau privé** : `usesCleartextTraffic="true"` existe pour le
+  tableau ClaudeV10, servi en HTTP sur Tailscale. `V10.normalize` refuse le HTTP vers toute adresse
+  publique (seuls 100.64.0.0/10, `*.ts.net`, 10/8, 172.16/12, 192.168/16) ; tout autre appel
+  réseau doit rester en HTTPS.
 - **Page web fermée** : CSP stricte dans `index.html`, navigation bloquée, seules les ressources
   listées dans `Main.ASSETS` sont servies. Un nouveau fichier dans `assets/` doit y être ajouté.
   Jamais d'`innerHTML` : construire le DOM avec `put()`, `btn()`, `field()` (texte via
   `textContent`).
 - **Secrets hors de la page** : la clé API Claude (`claude`), les mots de passe IMAP
-  (`mail:<id>`), les jetons Outlook (`oauth:<id>`) et le code MT5 (`relay`) sont chiffrés par
+  (`mail:<id>`), les jetons Outlook (`oauth:<id>`), le code MT5 (`relay`), le mot de passe et le
+  cookie du tableau ClaudeV10 (`v10`, `v10c`) sont chiffrés par
   `Secrets.java` (Android Keystore) et ne remontent jamais en JavaScript. Ils n'entrent pas dans
   `localStorage`, donc pas dans les sauvegardes.
 - **Lecture seule** : IMAP uniquement `EXAMINE` et `BODY.PEEK` ; Health Connect uniquement des
@@ -42,7 +47,7 @@ Android.
 | `Main.java` | WebView, pont `Device`, partages reçus, dictée, sauvegarde/restauration |
 | `Ai.java` | Appels Ollama et API Claude (sortie JSON structurée) |
 | `Reminder.java` | Rappels de tâches ; répétitions `day`, `weekdays`, `week`, `month:<jour>` |
-| `Briefing.java` | Notification quotidienne à partir du résumé envoyé par `sendSnapshot()` |
+| `Briefing.java` | Notification quotidienne (heure fixe, ou prochain réveil du matin de l'Horloge via `getNextAlarmClock()` et `NEXT_ALARM_CLOCK_CHANGED`), relève 20 min avant |
 | `Backup.java` | Fichier `.yab` : PBKDF2 + AES-256-GCM par blocs, contenu ZIP |
 | `QuickAdd.java`, `res/layout/widget.xml` | Widget d'ajout rapide ; raccourcis dans `res/xml/shortcuts.xml` |
 | `Vault.java` | Coffre d'identifiants (Keystore avec authentification), non sauvegardé |
@@ -50,15 +55,21 @@ Android.
 | `OAuth.java` | Connexion Outlook : code d'autorisation + PKCE, redirection `fr.jour.assistant://oauth` |
 | `Relay.java`, `RelayCrypto.java`, `mt5/YellowBrief.mq5` | Bilan MT5 chiffré via ntfy.sh (format `YB2`, voir ci-dessous) |
 | `Health.java`, `Scores.java`, `Privacy.java` | Lecture Health Connect (API 34+), scores Yellow, page de confidentialité exigée |
-| `Sync.java` | JobService périodique (30 min) : `Mail.sync`, `Relay.poll`, `Health.refresh` |
+| `V10.java` | Bilan MT5 lu sur la page « Trades » du tableau ClaudeV10 (connexion `/connexion`, cookie de session, lecture seule) |
+| `Sync.java` | JobService périodique (30 min) : `Mail.sync`, `Relay.poll`, `V10.poll`, `Health.refresh` |
 
 La règle de répétition existe en double (`nextOccurrence` en JS, `Reminder.next` en Java) : toute
 modification doit être faite des deux côtés. Les actions rapides passent par l'extra `quick`
 (`task`, `voice`, `buy`, `note`, `accounts`, `home`) reçu par `quick()` dans `app.js`.
 
 Côté page, `pull()` importe les mails relevés (`Device.mails(db.mailSeq)`, dédoublonnés par
-`mailId`), le dernier bilan MT5 (`db.metrics.MT5.auto`) et les données de santé. Les rappels
-asynchrones du pont sont `mailAdded`, `synced` et `healthReady` (jeton + erreur). Interface :
+`mailId`), le dernier bilan MT5 (`db.metrics.MT5.auto`, `src: "v10"` s'il vient du tableau
+ClaudeV10) et les données de santé. Les rappels asynchrones du pont sont `mailAdded`, `v10Ready`,
+`synced` et `healthReady` (jeton + erreur). Les assistants de connexion (mail, ClaudeV10) passent
+par `wizard(titre, données, plan)` : une étape par écran, `plan(données)` recalculé à chaque
+écran, étape « result » pour la réussite ou l'erreur avec son remède. Courses : rayons dans
+`db.cats` (créés, renommés, réordonnés dans l'appli), rayon retenu par article (`good.cat`),
+deviné par `guessCat()`. Interface :
 thème clair type One UI (`style.css`), icônes SVG au trait dans `ICONS`, aides `icon()`,
 `ibtn()`, `round()`, `badge()`, `tile()`, `ring()`, `stat()`.
 

@@ -995,3 +995,268 @@ img {
 #status:empty {
   display: none;
 }
+
+/* Assistants pas à pas */
+.wiz {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: -4px 0 10px;
+}
+.wiz small {
+  color: var(--muted);
+  font-weight: 600;
+}
+.wiz-title {
+  font-size: 1.12rem;
+  margin: 6px 0 10px;
+}
+.tip {
+  background: var(--field);
+  border-radius: 14px;
+  padding: 10px 12px;
+  font-size: 0.88rem;
+  color: #4a4a52;
+}
+.good {
+  color: var(--green);
+  font-weight: 600;
+}
+.wait {
+  font-weight: 600;
+}
+.wait::before {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 8px;
+  vertical-align: -2px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  border-right-color: transparent;
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+button.wide {
+  width: 100%;
+  margin: 4px 0 12px;
+}
+label:has(> button.paste) {
+  position: relative;
+}
+label > button.paste {
+  position: absolute;
+  right: 8px;
+  bottom: 7px;
+  min-height: 34px;
+  background: var(--card);
+}
+label:has(> button.paste) > input {
+  padding-right: 92px;
+}
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 8px 0 14px;
+}
+button.option {
+  justify-content: flex-start;
+  gap: 12px;
+  margin: 0;
+  padding: 14px;
+  border-radius: 20px;
+  background: var(--field);
+  text-align: left;
+  font-weight: 400;
+}
+.option .grow {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.option strong {
+  font-weight: 600;
+}
+.option small {
+  color: var(--muted);
+}
+
+/* MT5 */
+p.live {
+  background: #e9f7ef;
+  color: #156b3a;
+  border-radius: 14px;
+  padding: 8px 12px;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+/* Courses */
+.row.two {
+  gap: 10px;
+  flex-wrap: nowrap;
+}
+.row.two > label {
+  flex: 1;
+  margin: 4px 0;
+}
+section.aisle {
+  padding: 14px 18px 8px;
+}
+section.aisle h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: 0.95rem;
+}
+.count {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-weight: 700;
+}
+.item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-top: 1px solid var(--line);
+}
+.item:first-of-type {
+  border-top: 0;
+}
+.item > label {
+  margin: 6px 0;
+}
+.item > label small {
+  margin-left: auto;
+  padding-left: 8px;
+  font-weight: 500;
+}
+.group {
+  display: block;
+  margin-top: 10px;
+}
+.cat {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0;
+}
+.cat input {
+  margin: 0;
+  flex: 1;
+  padding: 10px 12px;
+}
+
+/* Réveil */
+.days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+button.day {
+  margin: 0;
+  min-height: 42px;
+  padding: 0;
+  border-radius: 50%;
+  aspect-ratio: 1;
+  background: var(--field);
+}
+button.day.active {
+  background: var(--accent);
+  color: var(--ink);
+}
+
+/* Post-it */
+.stickies {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+  align-items: start;
+}
+.postit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 110px;
+  padding: 14px 14px 10px;
+  border-radius: 6px 6px 22px 6px;
+  background: #fff1a8;
+  box-shadow: 0 2px 8px rgba(120, 90, 0, 0.12);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.postit:nth-child(3n + 2) {
+  background: #ffe39a;
+}
+.postit:nth-child(3n) {
+  background: #fff6c8;
+}
+.postit strong {
+  font-weight: 700;
+}
+.postit p {
+  margin: 0;
+  white-space: pre-wrap;
+  line-height: 1.4;
+}
+.postit label {
+  margin: 0;
+  font-size: 0.92rem;
+}
+.postit label.checked {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.postit-space {
+  margin-top: auto;
+  color: #8a6d00;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+button.note-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: var(--field);
+  text-align: left;
+  font-weight: 400;
+}
+button.note-row strong {
+  font-weight: 600;
+}
+.note-preview {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-wrap;
+  color: #4a4a52;
+  font-size: 0.9rem;
+}
+.wiz-title {
+  color: var(--ink);
+}
+.item > label:has(> input[type="checkbox"]) {
+  flex: 1;
+  flex-direction: row;
+  justify-content: flex-start;
+}
+.item > label > input {
+  order: -1;
+}
