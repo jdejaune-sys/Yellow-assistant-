@@ -79,6 +79,8 @@ const ICONS = {
   done: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M8.5 12.5l2.5 2.5 4.5-5",
   warn: "M12 9v4 M12 17h.01 M10.3 4 2.6 18a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 4a2 2 0 0 0-3.4 0z",
   play: "M8 5.5v13l10-6.5z",
+  sun: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M12 2v2 M12 20v2 M4.9 4.9l1.4 1.4 M17.7 17.7l1.4 1.4 M2 12h2 M20 12h2 M4.9 19.1l1.4-1.4 M17.7 6.3l1.4-1.4",
+  pin: "M12 21s-7-6.1-7-11a7 7 0 0 1 14 0c0 4.9-7 11-7 11z M12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z",
   headphones: "M4 15v-3a8 8 0 0 1 16 0v3 M4 15h3v5H5a1 1 0 0 1-1-1z M20 15h-3v5h2a1 1 0 0 0 1-1z",
   walk: "M13 4.5h.01 M10 21l2-6 3 3v3 M9 12l3-4 3 3h3 M12 8l-2 4-3 1",
 };
@@ -206,6 +208,7 @@ const db = Object.assign(
     goods: [],
     lists: [],
     podcasts: [],
+    meteoDays: 7,
     rules: {},
     accounts: {},
     metrics: {},
@@ -1171,7 +1174,7 @@ function briefingCard(p) {
     put(
       c,
       "p",
-      "Reçois chaque matin une notification avec ta journée : rendez-vous, mails, priorités, MT5 et santé.",
+      "Reçois chaque matin une notification avec ta journée : météo, rendez-vous, mails, priorités, MT5 et santé.",
     );
   else {
     put(
@@ -1181,7 +1184,7 @@ function briefingCard(p) {
         ? info.alarm
           ? "Au réveil du téléphone : " + when(info.alarm) + "."
           : "Au réveil du téléphone. Aucun réveil programmé : envoi à " + hh(time) + "."
-        : "Chaque jour à " + hh(time) + " : rendez-vous, mails, priorités, MT5 et santé.",
+        : "Chaque jour à " + hh(time) + " : météo, rendez-vous, mails, priorités, MT5 et santé.",
     );
     put(
       c,
@@ -1281,6 +1284,7 @@ function alarmPage() {
     "Les réveils sont ceux de l’application Horloge du téléphone : ils sonnent même si Yellow est fermé.",
     "muted foot",
   );
+  weatherCard();
   routineCard();
   briefingCard(card("Briefing au réveil", "", "bell", "var(--accent-ink)"));
 }
@@ -1316,6 +1320,287 @@ function alarmForm() {
   );
   btn(a, "Annuler", closeBox, "text");
 }
+// Météo (Open-Meteo, relevée par Android) : la ville choisie, aujourd’hui et 1 ou 2 semaines.
+const WMO = {
+  0: ["Ciel dégagé", "☀️"],
+  1: ["Plutôt ensoleillé", "🌤️"],
+  2: ["Éclaircies", "⛅"],
+  3: ["Couvert", "☁️"],
+  45: ["Brouillard", "🌫️"],
+  48: ["Brouillard givrant", "🌫️"],
+  51: ["Bruine", "🌦️"],
+  53: ["Bruine", "🌦️"],
+  55: ["Bruine", "🌦️"],
+  56: ["Pluie verglaçante", "🌧️"],
+  57: ["Pluie verglaçante", "🌧️"],
+  61: ["Pluie faible", "🌦️"],
+  63: ["Pluie", "🌧️"],
+  65: ["Forte pluie", "🌧️"],
+  66: ["Pluie verglaçante", "🌧️"],
+  67: ["Pluie verglaçante", "🌧️"],
+  71: ["Neige faible", "🌨️"],
+  73: ["Neige", "🌨️"],
+  75: ["Forte neige", "🌨️"],
+  77: ["Grains de neige", "🌨️"],
+  80: ["Averses", "🌦️"],
+  81: ["Averses", "🌦️"],
+  82: ["Fortes averses", "🌧️"],
+  85: ["Averses de neige", "🌨️"],
+  86: ["Averses de neige", "🌨️"],
+  95: ["Orage", "⛈️"],
+  96: ["Orage et grêle", "⛈️"],
+  99: ["Orage et grêle", "⛈️"],
+};
+function wmo(code, night = false) {
+  const [label, emoji] = WMO[code] || ["Temps variable", "🌡️"];
+  return [label, night && code <= 1 ? "🌙" : emoji];
+}
+const deg = (t) => (t == null || isNaN(t) ? "–" : Math.round(t) + "°");
+const isoDay = (d) =>
+  d.getFullYear() +
+  "-" +
+  String(d.getMonth() + 1).padStart(2, "0") +
+  "-" +
+  String(d.getDate()).padStart(2, "0");
+let meteo = {},
+  meteoToken = "",
+  meteoManual = false,
+  meteoAsked = 0;
+function meteoLoad() {
+  try {
+    meteo = JSON.parse(Device.weather()) || {};
+  } catch (e) {
+    meteo = {};
+  }
+  return meteo;
+}
+function meteoRefresh(manual) {
+  meteoToken = "r" + Date.now();
+  meteoManual = manual;
+  meteoAsked = Date.now();
+  Device.weatherRefresh(meteoToken);
+  if (manual) toast("Relève de la météo…");
+}
+// Jours des prévisions, à partir d’aujourd’hui.
+function meteoDays(d) {
+  const x = d.daily,
+    today = isoDay(new Date());
+  return (x.time || [])
+    .map((t, i) => ({
+      t,
+      code: x.weather_code?.[i],
+      max: x.temperature_2m_max?.[i],
+      min: x.temperature_2m_min?.[i],
+      rain: x.precipitation_probability_max?.[i],
+      mm: x.precipitation_sum?.[i],
+      wind: x.wind_speed_10m_max?.[i],
+      rise: x.sunrise?.[i],
+      set: x.sunset?.[i],
+    }))
+    .filter((x) => x.t >= today);
+}
+function dayName(t, i) {
+  if (i === 0) return "Aujourd’hui";
+  if (i === 1) return "Demain";
+  const d = new Date(t + "T12:00");
+  return d.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric" });
+}
+function weatherCard() {
+  const w = meteoLoad();
+  const c = card(w.place ? "Météo · " + w.place.name : "Météo du jour", "", "sun", "var(--orange)");
+  c.id = "meteo";
+  if (!w.place) {
+    put(
+      c,
+      "p",
+      "Choisis ta ville pour voir la météo du jour et les prévisions sur une ou deux semaines. Elle apparaît aussi dans le briefing du réveil.",
+    );
+    const a = put(c, "div", "", "actions");
+    ibtn(a, "pin", "Choisir ma ville", weatherForm, "primary");
+    return;
+  }
+  // Prévisions de plus d’une heure : nouvelle relève (au plus une demande par minute).
+  if (Date.now() - (w.t || 0) > 3600000 && Date.now() - meteoAsked > 60000) meteoRefresh(false);
+  const days = w.data?.daily ? meteoDays(w.data) : [];
+  if (!days.length) {
+    put(c, "p", w.error || "Relève des prévisions en cours…", "muted");
+  } else {
+    const t0 = days[0],
+      cur = w.data.current;
+    const fresh = cur && Date.now() - (w.t || 0) < 3 * 3600000;
+    const [label, emoji] = wmo(fresh ? cur.weather_code : t0.code, fresh && cur.is_day === 0);
+    const now = put(c, "div", "", "wx-now");
+    put(now, "span", emoji, "wx-emoji");
+    const n = put(now, "div", "", "grow");
+    put(n, "strong", fresh ? deg(cur.temperature_2m) : deg(t0.max), "wx-temp");
+    put(n, "span", label);
+    if (fresh)
+      put(
+        n,
+        "small",
+        "Ressenti " +
+          deg(cur.apparent_temperature) +
+          " · vent " +
+          Math.round(cur.wind_speed_10m) +
+          " km/h",
+        "muted",
+      );
+    const g = put(c, "div", "", "stats wx-stats");
+    stat(g, "Aujourd’hui", deg(t0.min) + " / " + deg(t0.max), wmo(t0.code)[0]);
+    stat(
+      g,
+      "Pluie",
+      t0.rain == null ? "–" : t0.rain + " %",
+      t0.mm ? String(t0.mm).replace(".", ",") + " mm" : "Sec",
+    );
+    if (t0.rise && t0.set)
+      stat(g, "Soleil", t0.rise.slice(11, 16) + " – " + t0.set.slice(11, 16), "Lever – coucher");
+    if (t0.wind != null) stat(g, "Vent max", Math.round(t0.wind) + " km/h");
+    // Heure par heure (toutes les 3 heures, sur 24 heures)
+    const h = w.data.hourly;
+    if (h?.time) {
+      const from = Date.now() - 3600000;
+      const hours = h.time
+        .map((t, i) => [t, i])
+        .filter(([t]) => new Date(t).getTime() >= from)
+        .filter((x, k) => k % 3 === 0)
+        .slice(0, 8);
+      if (hours.length > 1) {
+        const strip = put(c, "div", "", "wx-hours");
+        for (const [t, i] of hours) {
+          const s = put(strip, "div", "", "wx-hour");
+          put(s, "small", t.slice(11, 13) + " h", "muted");
+          const hr = Number(t.slice(11, 13));
+          put(s, "span", wmo(h.weather_code?.[i], hr < 7 || hr >= 19)[1], "wx-icon");
+          put(s, "strong", deg(h.temperature_2m?.[i]));
+          const p = h.precipitation_probability?.[i];
+          put(s, "small", p >= 20 ? p + " %" : "", "wx-rain");
+        }
+      }
+    }
+    // 1 ou 2 semaines
+    const seg = put(c, "div", "", "segmented wx-seg");
+    for (const [n, l] of [
+      [7, "1 semaine"],
+      [14, "2 semaines"],
+    ])
+      btn(
+        seg,
+        l,
+        () => {
+          db.meteoDays = n;
+          save();
+          render();
+        },
+        db.meteoDays === n ? "active" : "",
+      );
+    const shown = days.slice(0, db.meteoDays === 14 ? 14 : 7);
+    const lo = Math.min(...shown.map((x) => x.min)),
+      hi = Math.max(...shown.map((x) => x.max)),
+      span = hi - lo || 1;
+    const list = put(c, "div", "", "wx-days");
+    shown.forEach((x, i) => {
+      const r = put(list, "div", "", "wx-day");
+      const name = put(r, "div", "", "wx-name");
+      put(name, "strong", dayName(x.t, i));
+      put(name, "small", wmo(x.code)[0], "muted");
+      put(r, "span", wmo(x.code)[1], "wx-icon");
+      put(r, "small", x.rain >= 20 ? x.rain + " %" : "", "wx-rain");
+      put(r, "span", deg(x.min), "wx-min");
+      const bar = put(r, "span", "", "wx-bar");
+      const fill = put(bar, "span");
+      fill.style.left = ((x.min - lo) / span) * 100 + "%";
+      fill.style.width = Math.max(4, ((x.max - x.min) / span) * 100) + "%";
+      put(r, "span", deg(x.max), "wx-max");
+    });
+  }
+  put(
+    c,
+    "small",
+    (w.t ? "Prévisions Open-Meteo, relevées " + ago(w.t) + "." : "Prévisions Open-Meteo.") +
+      (w.error && days.length ? " " + w.error + "." : ""),
+    "muted foot",
+  );
+  const a = put(c, "div", "", "actions");
+  ibtn(a, "refresh", "Actualiser", () => meteoRefresh(true));
+  ibtn(a, "pin", "Changer de ville", weatherForm);
+}
+function weatherForm() {
+  const f = openBox("Ville de la météo");
+  put(f, "p", "Tape le nom de ta ville ou son code postal.", "muted");
+  const q = field(f, "Ville", "");
+  q.placeholder = "Lyon, 69003, Annecy…";
+  q.enterKeyHint = "search";
+  q.autocomplete = "off";
+  const list = put(f, "div", "", "options wx-found");
+  const search = () => {
+    const v = q.value.trim();
+    if (v.length < 2) return q.focus();
+    meteoToken = "s" + Date.now();
+    list.replaceChildren();
+    put(list, "p", "Recherche…", "muted");
+    Device.weatherSearch(v, meteoToken);
+  };
+  q.onkeydown = (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      search();
+    }
+  };
+  const a = put(f, "div", "", "actions");
+  btn(a, "Rechercher", search, "primary");
+  if (meteo.place)
+    btn(a, "Retirer la météo", () => {
+      if (!confirm("Retirer la météo de " + meteo.place.name + " ?")) return;
+      Device.weatherRemove();
+      finish();
+    });
+  btn(a, "Annuler", closeBox, "text");
+  put(
+    f,
+    "small",
+    "Seule la ville choisie est envoyée au service Open-Meteo, jamais la position du téléphone.",
+    "muted",
+  );
+  setTimeout(() => q.focus(), 50);
+}
+function weatherFound(t, json, error) {
+  const list = $("form").querySelector(".wx-found");
+  if (t !== meteoToken || !$("dialog").open || !list) return;
+  list.replaceChildren();
+  if (error) return put(list, "p", error, "muted");
+  const found = JSON.parse(json);
+  if (!found.length)
+    return put(list, "p", "Aucune ville trouvée. Essaie avec le code postal.", "muted");
+  for (const p of found) {
+    const o = btn(
+      list,
+      "",
+      () => {
+        meteoToken = "c" + Date.now();
+        meteoManual = true;
+        const f = openBox("Ville de la météo", true);
+        put(f, "p", "Relève des prévisions pour " + p.name + "…", "muted");
+        Device.weatherSet(p.name, p.lat, p.lon, meteoToken);
+      },
+      "option",
+    );
+    badge(o, "pin", "var(--orange)");
+    const tx = put(o, "span", "", "grow");
+    put(tx, "strong", p.name);
+    put(tx, "small", p.detail);
+  }
+}
+function weatherReady(t, error) {
+  if (t !== meteoToken) return;
+  const manual = meteoManual;
+  meteoManual = false;
+  if ($("dialog").open && $("form").querySelector("h2")?.textContent === "Ville de la météo")
+    closeBox();
+  if (manual) toast(error || "Météo à jour");
+  if (page === "Organiser" && sub === "Réveil") render();
+}
+
 // Jours à cocher (format Android) avec des raccourcis ; change() suit chaque modification.
 function dayPicker(f, initial, presets, change = () => {}) {
   const g = put(f, "div", "", "days");

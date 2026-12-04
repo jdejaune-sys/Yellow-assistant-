@@ -1156,6 +1156,103 @@ section.aisle h3 {
   padding: 10px 12px;
 }
 
+/* Météo */
+.wx-now {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 2px 0 12px;
+}
+.wx-emoji {
+  font-size: 3.2rem;
+  line-height: 1;
+}
+.wx-now .grow {
+  display: flex;
+  flex-direction: column;
+}
+.wx-temp {
+  font-size: 2.2rem;
+  line-height: 1.1;
+}
+.wx-stats {
+  margin-bottom: 12px;
+}
+.wx-hours {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  margin: 0 -4px 14px;
+  padding: 0 4px;
+  scrollbar-width: none;
+}
+.wx-hours::-webkit-scrollbar {
+  display: none;
+}
+.wx-hour {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 48px;
+  padding: 8px 4px;
+  border-radius: 16px;
+  background: var(--field);
+}
+.wx-icon {
+  font-size: 1.35rem;
+  line-height: 1.2;
+}
+.wx-rain {
+  color: var(--blue);
+  font-size: 0.75rem;
+  min-height: 1em;
+}
+.wx-day {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 30px 34px 30px 64px 30px;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.wx-day:last-child {
+  border-bottom: 0;
+}
+.wx-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.wx-name small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wx-day .wx-rain {
+  text-align: right;
+}
+.wx-min {
+  color: var(--muted);
+  text-align: right;
+}
+.wx-max {
+  font-weight: 600;
+}
+.wx-bar {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: #e4e4ea;
+}
+.wx-bar span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--blue), var(--accent), var(--orange));
+}
+
 /* Routine du matin */
 .pod {
   display: flex;

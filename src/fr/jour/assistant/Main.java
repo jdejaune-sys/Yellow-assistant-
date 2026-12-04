@@ -833,6 +833,69 @@ public class Main extends Activity {
                     .start();
         }
 
+        /** Météo enregistrée : {place, data (réponse Open-Meteo), t, error}. */
+        @JavascriptInterface
+        public String weather() {
+            return Weather.json(Main.this);
+        }
+
+        /** Recherche de ville ; la page reçoit weatherFound(token, liste, erreur). */
+        @JavascriptInterface
+        public void weatherSearch(String name, String token) {
+            new Thread(
+                            () -> {
+                                String list = "[]", error = "";
+                                try {
+                                    list = Weather.search(name);
+                                } catch (IllegalArgumentException e) {
+                                    error = e.getMessage();
+                                } catch (Exception e) {
+                                    error = "Recherche impossible : vérifie la connexion";
+                                }
+                                js(
+                                        "weatherFound("
+                                                + quote(token)
+                                                + ","
+                                                + quote(list)
+                                                + ","
+                                                + quote(error)
+                                                + ")");
+                            })
+                    .start();
+        }
+
+        /** Choisit la ville et relève ses prévisions ; la page reçoit weatherReady(token, erreur). */
+        @JavascriptInterface
+        public void weatherSet(String name, double lat, double lon, String token) {
+            new Thread(
+                            () -> {
+                                String error =
+                                        Weather.place(Main.this, name, lat, lon)
+                                                ? Weather.refresh(Main.this, true)
+                                                : "Ville invalide";
+                                js("weatherReady(" + quote(token) + "," + quote(error) + ")");
+                            })
+                    .start();
+        }
+
+        @JavascriptInterface
+        public void weatherRefresh(String token) {
+            new Thread(
+                            () ->
+                                    js(
+                                            "weatherReady("
+                                                    + quote(token)
+                                                    + ","
+                                                    + quote(Weather.refresh(Main.this, true))
+                                                    + ")"))
+                    .start();
+        }
+
+        @JavascriptInterface
+        public void weatherRemove() {
+            Weather.remove(Main.this);
+        }
+
         @JavascriptInterface
         public void v10Remove() {
             V10.remove(Main.this);

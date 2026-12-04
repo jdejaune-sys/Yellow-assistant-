@@ -7,6 +7,20 @@ const mock = `
 window.calls = [];
 const rec = (name) => (...args) => { window.calls.push([name, ...args]); };
 let briefing = "", claudeKey = false, restored = null;
+const pad = (n) => String(n).padStart(2, "0");
+const isoLocal = (d) => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+function forecast(name, lat, lon) {
+  const days = [], hours = [], now = new Date();
+  for (let i = 0; i < 14; i++) days.push(isoLocal(new Date(now.getFullYear(), now.getMonth(), now.getDate() + i)));
+  const h0 = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours());
+  for (let i = 0; i < 24; i++) { const d = new Date(h0.getTime() + i * 3600000); hours.push(isoLocal(d) + "T" + pad(d.getHours()) + ":00"); }
+  const codes = [61, 3, 2, 0, 80, 95, 71, 1, 45, 63, 2, 0, 3, 81];
+  return { place: { name, lat, lon }, t: Date.now(), error: "", data: {
+    current: { temperature_2m: 6.4, apparent_temperature: 3.1, weather_code: 61, wind_speed_10m: 14.2, is_day: 1 },
+    hourly: { time: hours, temperature_2m: hours.map((x, i) => 4 + (i % 12) / 2), weather_code: hours.map((x, i) => codes[i % 14]), precipitation_probability: hours.map((x, i) => (i * 7) % 90) },
+    daily: { time: days, weather_code: codes, temperature_2m_max: days.map((x, i) => 8 + (i % 5)), temperature_2m_min: days.map((x, i) => -1 + (i % 4)), precipitation_probability_max: days.map((x, i) => (i * 13) % 100), precipitation_sum: days.map((x, i) => (i % 3) * 1.5), wind_speed_10m_max: days.map(() => 22), sunrise: days.map((d) => d + "T08:05"), sunset: days.map((d) => d + "T16:55") },
+  } };
+}
 window.Device = {
   agenda: () => JSON.stringify([["Dentiste", Date.now() + 3600000, "Perso"]]),
   usage: () => "null", access: rec("access"), alarm: rec("alarm"), pickDoc: rec("pickDoc"),
@@ -21,6 +35,11 @@ window.Device = {
   briefingInfo: () => JSON.stringify({ time: briefing, wake: !!mock.wake, next: briefing ? Date.now() + 8 * 3600000 : 0, alarm: mock.alarm }),
   setAlarm: (h, m, days, label) => { window.calls.push(["setAlarm", h, m, days, label]); return ""; },
   showAlarms: rec("showAlarms"), paste: () => mock.clip || "",
+  weather: () => JSON.stringify(mock.weather || {}),
+  weatherSearch: (name, token) => { window.calls.push(["weatherSearch", name]); setTimeout(() => weatherFound(token, JSON.stringify(/^ly/i.test(name) ? [{ name: "Lyon", detail: "Rhône, Auvergne-Rhône-Alpes, France", lat: 45.7578, lon: 4.8351 }, { name: "Lyons-la-Forêt", detail: "Eure, Normandie, France", lat: 49.4, lon: 1.47 }] : []), ""), 20); },
+  weatherSet: (name, lat, lon, token) => { window.calls.push(["weatherSet", name, lat, lon]); mock.weather = forecast(name, lat, lon); setTimeout(() => weatherReady(token, ""), 20); },
+  weatherRefresh: (token) => { window.calls.push(["weatherRefresh"]); if (mock.weather) mock.weather.t = Date.now(); setTimeout(() => weatherReady(token, ""), 20); },
+  weatherRemove: () => { window.calls.push(["weatherRemove"]); mock.weather = null; },
   openMedia: (url) => { window.calls.push(["openMedia", url]); return /^https:/.test(url) ? "" : "Lien invalide"; },
   appInstalled: (id) => id === "lidl" && !!mock.lidl,
   openApp: (id) => { window.calls.push(["openApp", id]); return mock.lidl ? "" : "store"; },
@@ -368,6 +387,38 @@ window.confirm = () => true;
   const al = (await calls()).filter((x) => x[0] === "setAlarm").pop();
   check("Réveil créé en semaine " + JSON.stringify(al), al && al[1] === 6 && al[2] === 45 && JSON.stringify(JSON.parse(al[3]).sort()) === "[2,3,4,5,6]");
   check("Carte Routine du matin", (await page.locator("#routine").textContent()).includes("Programme tes podcasts"));
+
+  // Météo : choix de la ville, aujourd’hui, 1 ou 2 semaines
+  check("Météo à configurer", (await page.locator("#meteo").textContent()).includes("Choisis ta ville"));
+  await page.locator("#meteo button", { hasText: "Choisir ma ville" }).click();
+  await page.fill("dialog input[type=text]", "lyo");
+  await page.press("dialog input[type=text]", "Enter");
+  await page.waitForSelector("dialog .wx-found button.option");
+  check("Villes proposées", (await page.locator("dialog .wx-found button.option").count()) === 2 && (await page.textContent("dialog .wx-found")).includes("Auvergne-Rhône-Alpes"));
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: OUT + "/meteo-ville.png" });
+  await page.locator("dialog .wx-found button.option").first().click();
+  await page.waitForFunction(() => !document.getElementById("dialog").open);
+  const ws = (await calls()).filter((x) => x[0] === "weatherSet").pop();
+  check("Ville enregistrée " + JSON.stringify(ws), ws && ws[1] === "Lyon" && ws[2] === 45.7578);
+  const meteoText = await page.locator("#meteo").textContent();
+  check("Météo du jour : " + meteoText.slice(0, 80), meteoText.includes("Météo · Lyon") && meteoText.includes("6°") && meteoText.includes("Pluie faible") && meteoText.includes("Ressenti 3°") && meteoText.includes("08:05 – 16:55"));
+  check("Prévisions heure par heure", (await page.locator("#meteo .wx-hour").count()) === 8);
+  check("Prévisions sur 1 semaine", (await page.locator("#meteo .wx-day").count()) === 7 && (await page.locator("#meteo .wx-day").first().textContent()).startsWith("Aujourd’hui") && (await page.locator("#meteo .wx-day").nth(1).textContent()).startsWith("Demain"));
+  await page.locator("#meteo").screenshot({ path: OUT + "/meteo.png" });
+  await page.locator("#meteo .segmented button", { hasText: "2 semaines" }).click();
+  check("Prévisions sur 2 semaines", (await page.locator("#meteo .wx-day").count()) === 14 && (await page.evaluate(() => db.meteoDays)) === 14);
+  await page.locator("#meteo").screenshot({ path: OUT + "/meteo-14.png" });
+  await page.locator("#meteo button", { hasText: "Actualiser" }).click();
+  await page.waitForTimeout(100);
+  check("Météo actualisée", (await calls()).some((x) => x[0] === "weatherRefresh") && (await page.textContent("#status")).includes("Météo à jour"));
+  // Ville sans résultat
+  await page.locator("#meteo button", { hasText: "Changer de ville" }).click();
+  await page.fill("dialog input[type=text]", "Zzz");
+  await inDialog("Rechercher");
+  await page.waitForTimeout(100);
+  check("Aucune ville trouvée", (await page.textContent("dialog .wx-found")).includes("Aucune ville"));
+  await inDialog("Annuler");
 
   // Routine du matin : podcast ajouté par « Coller » depuis un texte de partage
   await clickText("Ajouter un podcast");

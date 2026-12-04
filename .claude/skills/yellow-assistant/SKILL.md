@@ -54,6 +54,7 @@ Android.
 | `Reminder.java` | Rappels de tâches ; répétitions `day`, `weekdays`, `week`, `month:<jour>` |
 | `Briefing.java` | Notification quotidienne (heure fixe, ou prochain réveil du matin de l'Horloge via `getNextAlarmClock()` et `NEXT_ALARM_CLOCK_CHANGED`), relève 20 min avant ; jusqu'à 3 boutons « Écouter » pour les podcasts du jour (`podcasts` de l'instantané) |
 | `Routine.java` | Règles pures des podcasts (lien https, jours prévus), testées par `ConnectTest` |
+| `Weather.java`, `Forecast.java` | Météo Open-Meteo de la ville choisie (prefs `weather`, relève ≤ 1/h dans `Sync`, ligne du briefing) ; `Forecast` = adresses et libellés purs, testés par `ConnectTest` |
 | `Backup.java` | Fichier `.yab` : PBKDF2 + AES-256-GCM par blocs, contenu ZIP |
 | `QuickAdd.java`, `res/layout/widget.xml` | Widget d'ajout rapide ; raccourcis dans `res/xml/shortcuts.xml` |
 | `Vault.java` | Coffre d'identifiants (Keystore avec authentification), non sauvegardé |
@@ -103,7 +104,9 @@ Sans SDK Android (environnement sans accès à dl.google.com), le jar
 (par exemple via un clone partiel de `github.com/Sable/android-platforms`).
 La CI exécute les tests Node et Java avant `build.sh`, **avec seulement les classes compilées
 sur le classpath** (`android.jar` ne sert qu'à compiler) : le code testé ne doit utiliser ni
-`org.json` ni aucune classe Android à l'exécution (d'où `V10.parse` qui renvoie une `Map`).
+`org.json` ni aucune classe Android à l'exécution (d'où `V10.parse` qui renvoie une `Map`)). Une classe
+qui *attrape* `JSONException` ne se charge même pas (le vérificateur charge les types des blocs
+`catch`) : les règles testées vont dans une classe pure à part (`Routine`, `Forecast`).
 Lancer les tests Java localement de la même façon, sans `android-all` au classpath, sinon ils
 passent en local et échouent en CI (arrivé à la v0.3.0). Formater le JavaScript et le CSS avec
 `npx prettier@3 --print-width 100 --write assets/*.js assets/*.css`.

@@ -188,6 +188,8 @@ public class Briefing extends BroadcastReceiver {
     /** Construit et affiche la notification du briefing. */
     static void post(Context c) {
         List<String> lines = new ArrayList<>();
+        String weather = Weather.briefingLine(c);
+        if (!weather.isEmpty()) lines.add(weather);
         Calendar end = Calendar.getInstance();
         end.set(Calendar.HOUR_OF_DAY, 23);
         end.set(Calendar.MINUTE, 59);

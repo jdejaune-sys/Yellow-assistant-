@@ -8,6 +8,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -271,6 +272,25 @@ public class ConnectTest {
         headers.put(null, Collections.singletonList("HTTP/1.1 302 FOUND"));
         headers.put("Set-Cookie", Arrays.asList("autre=1; Path=/", "session=eyJhYmMi.xyz; Expires=Sat, 04 Dec 2027 12:00:00 GMT; HttpOnly; Path=/; SameSite=Strict"));
         check("V10 : cookie de session", "session=eyJhYmMi.xyz".equals(V10.sessionCookie(headers)));
+
+        // Météo : adresses du service (point décimal même en français) et libellés
+        Locale previous = Locale.getDefault();
+        Locale.setDefault(Locale.FRANCE);
+        String forecast = Forecast.forecastUrl(45.758, 4.8351);
+        Locale.setDefault(previous);
+        check("Météo : adresse des prévisions",
+                forecast.startsWith("https://api.open-meteo.com/v1/forecast?latitude=45.7580&longitude=4.8351&")
+                        && forecast.contains("forecast_days=14") && forecast.contains("timezone=auto"));
+        check("Météo : recherche encodée",
+                Forecast.searchUrl(" Saint-Étienne ").endsWith("&name=Saint-%C3%89tienne")
+                        && Forecast.searchUrl("Aix en Provence").endsWith("&name=Aix+en+Provence"));
+        check("Météo : coordonnées", Forecast.validPlace(45.7, 4.8) && !Forecast.validPlace(91, 0)
+                && !Forecast.validPlace(0, -181) && !Forecast.validPlace(Double.NaN, 0));
+        check("Météo : libellés", "Pluie faible".equals(Forecast.label(61)) && "⛈️".equals(Forecast.emoji(95))
+                && "Temps variable".equals(Forecast.label(42)));
+        check("Météo : ligne du briefing " + Forecast.line("Lyon", 80, 3.6, 9.4, 70),
+                "🌦️ Lyon : averses, 4° / 9°, risque de pluie 70 %".equals(Forecast.line("Lyon", 80, 3.6, 9.4, 70))
+                        && "☀️ Météo : ciel dégagé, -2° / 6°".equals(Forecast.line("", 0, -2.4, 6, -1)));
 
         // Routine du matin : liens des podcasts et jours prévus
         check("Podcast : lien https accepté", Routine.httpsLink("https://open.spotify.com/show/2abc?si=x1"));

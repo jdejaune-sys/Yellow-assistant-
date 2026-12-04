@@ -9,7 +9,7 @@ import android.content.Context;
 
 /**
  * Relève périodique en arrière-plan (environ toutes les 30 minutes, réseau disponible) : boîtes
- * mail, bilan MT5 et données de santé, pour que tout soit à jour à l'ouverture et au briefing.
+ * mail, bilan MT5, santé et météo (au plus une fois par heure), pour que tout soit à jour à l'ouverture et au briefing.
  */
 public class Sync extends JobService {
     static final int JOB = 4207;
@@ -43,6 +43,10 @@ public class Sync extends JobService {
         }
         try {
             V10.poll(c);
+        } catch (RuntimeException ignored) {
+        }
+        try {
+            Weather.refresh(c, false);
         } catch (RuntimeException ignored) {
         }
         try {
