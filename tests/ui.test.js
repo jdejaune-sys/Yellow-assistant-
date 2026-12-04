@@ -38,7 +38,7 @@ window.Device = {
   mailRemove: (id) => { window.calls.push(["mailRemove", id]); mock.accounts = mock.accounts.filter((a) => a.id !== id); },
   mailSpace: rec("mailSpace"),
   outlook: (email, client, space) => { window.calls.push(["outlook", email, client, space]); return /^[0-9a-f-]{36}$/.test(client) ? "" : "ID d’application (client) invalide"; },
-  mails: (since) => JSON.stringify(mock.box.filter((m) => m.seq > since)),
+  mails: (since) => JSON.stringify(mock.box.filter((m) => m.seq > (since > mock.box.length ? 0 : since))),
   sync: (t) => { window.calls.push(["sync", t]); setTimeout(() => synced(t), 20); },
   relayCode: () => { mock.paired = true; return "MFRG-GZDF-MZTW-Q2LK-NNWG-23TP-OBYX-E4ZT"; },
   relayReset: () => { window.calls.push(["relayReset"]); mock.paired = false; mock.report = null; },
@@ -176,6 +176,8 @@ window.confirm = () => true;
   check("Mail classé en priorité", await page.evaluate(() => db.items.find((x) => x.mailId === "a0:1:10").task === true));
   await page.evaluate(() => { pull(); render(); });
   check("Pas de doublon à la relève suivante", (await page.evaluate(() => db.items.filter((x) => x.mailId).length)) === 3);
+  await page.evaluate(() => { db.mailSeq = 150; mock.box.push({ seq: 4, id: "b0:1:1", provider: "Gmail", email: "moi@gmail.com", space: "Perso", from: "Banque", address: "info@banque.fr", subject: "Relevé disponible", date: Date.now(), snippet: "Votre relevé", seen: false, important: false }); pull(); });
+  check("Numéros repris après restauration", (await page.evaluate(() => [db.mailSeq, db.items.filter((x) => x.mailId).length].join())) === "4,4");
 
   // Outlook : identifiant d’application requis
   await page.evaluate(() => mailWizard("outlook"));
@@ -215,7 +217,7 @@ window.confirm = () => true;
   c = await calls();
   check("Briefing programmé à 7 h 15", c.some((x) => x[0] === "briefing" && x[1] === 7 && x[2] === 15));
   const snap = JSON.parse(c.filter((x) => x[0] === "snapshot").pop()[1]);
-  check("Résumé du briefing : " + JSON.stringify(snap).slice(0, 120), Array.isArray(snap.priorities) && snap.reminders.some((r) => r[2] === "week") && snap.mailSeq === 3);
+  check("Résumé du briefing : " + JSON.stringify(snap).slice(0, 120), Array.isArray(snap.priorities) && snap.reminders.some((r) => r[2] === "week") && snap.mailSeq === 4);
 
   // Sauvegarde avec une photo
   await page.evaluate(async () => { await storePhoto(4242, new Blob([new Uint8Array([1,2,3,250])], { type: "image/png" })); db.docs.push({ id: "123e4567-e89b-12d3-a456-426614174000", name: "Devis.pdf", space: "Pro" }); save(); });

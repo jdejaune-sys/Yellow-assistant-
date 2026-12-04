@@ -368,8 +368,11 @@ final class Mail {
 
     /** Messages relevés après le numéro since (la page retient le dernier reçu). */
     static String since(Context c, long since) {
-        JSONArray all = store(c).optJSONArray("messages");
+        JSONObject store = store(c);
+        JSONArray all = store.optJSONArray("messages");
         JSONArray out = new JSONArray();
+        // Numéro venu d'un autre téléphone (sauvegarde restaurée) : tout renvoyer.
+        if (since > store.optLong("seq")) since = 0;
         for (int i = 0; all != null && i < all.length(); i++) {
             JSONObject m = all.optJSONObject(i);
             if (m != null && m.optLong("seq") > since) out.put(m);

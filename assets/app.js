@@ -820,7 +820,9 @@ function configureMetrics(key) {
 function home() {
   const grid = put($("root"), "div", "", "tiles");
   // Mails
-  const fresh = activeItems().filter((x) => x.kind === "mail" && x.fresh);
+  const fresh = activeItems().filter(
+    (x) => x.kind === "mail" && x.fresh && (x.important || !x.promo),
+  );
   const imp = fresh.filter((x) => x.important).length;
   tile(grid, {
     icon: "mail",
@@ -1836,6 +1838,7 @@ let accts = { mail: [], relay: {}, health: {}, calendar: false, claude: false };
 let healthData = null,
   healthAsked = 0,
   syncing = false,
+  syncQuiet = false,
   lastSync = 0,
   syncToken = "";
 function accounts() {
@@ -1857,9 +1860,15 @@ function pull() {
   let changed = false;
   try {
     const list = JSON.parse(Device.mails(db.mailSeq || 0) || "[]");
-    for (const m of list) {
-      db.mailSeq = Math.max(db.mailSeq || 0, m.seq);
+    if (list.length) {
+      const top = Math.max(...list.map((m) => m.seq));
+      // Numéros remis à zéro (sauvegarde restaurée sur un autre téléphone) : on repart du haut.
+      db.mailSeq = list.some((m) => m.seq <= (db.mailSeq || 0))
+        ? top
+        : Math.max(db.mailSeq || 0, top);
       changed = true;
+    }
+    for (const m of list) {
       if (db.items.some((x) => x.mailId === m.id)) continue;
       const x = {
         id: db.next++,
@@ -1921,6 +1930,7 @@ function pull() {
 function syncNow(quiet) {
   if (syncing) return;
   syncing = true;
+  syncQuiet = !!quiet;
   lastSync = Date.now();
   syncToken = String(Date.now());
   Device.sync(syncToken);
@@ -1935,7 +1945,8 @@ function synced(t) {
   pull();
   if (!$("dialog").open) render();
   const errors = accounts().mail.filter((a) => a.error);
-  if (errors.length) toast(errors[0].email + " : " + errors[0].error);
+  if (errors.length && !syncQuiet) toast(errors[0].email + " : " + errors[0].error);
+  else if (!syncQuiet) toast("Relève terminée");
 }
 function healthReady(t, error) {
   if (error) toast(error);
