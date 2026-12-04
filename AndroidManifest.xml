@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="fr.jour.assistant"
-    android:versionCode="7"
-    android:versionName="0.3.0">
+    android:versionCode="8"
+    android:versionName="0.3.1">
 
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
 
@@ -25,6 +25,11 @@
     <uses-permission android:name="android.permission.health.READ_WEIGHT" />
     <uses-permission android:name="android.permission.health.READ_OXYGEN_SATURATION" />
     <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
+
+    <!-- Applications que Yellow peut ouvrir (visibilité des paquets depuis Android 11). -->
+    <queries>
+        <package android:name="com.lidl.eci.lidlplus" />
+    </queries>
 
     <!-- usesCleartextTraffic : le tableau ClaudeV10 n'est servi qu'en HTTP, sur le réseau privé
          Tailscale. V10.normalize refuse le HTTP vers toute adresse publique ; tout le reste

@@ -1260,3 +1260,7 @@ button.note-row strong {
 .item > label > input {
   order: -1;
 }
+button.lidl {
+  background: #0050aa;
+  color: white;
+}

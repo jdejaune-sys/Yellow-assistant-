@@ -4,7 +4,7 @@ Assistant personnel Android en français (Android 9 ou ultérieur). L’accueil 
 
 ## Installation
 
-Télécharger depuis le téléphone le fichier `releases/Yellow-Assistant-v0.3.0.apk`, puis l’ouvrir. Android demande d’autoriser l’installation depuis le navigateur. Play Protect peut afficher « Appli inconnue » et proposer une analyse : choisir « Plus de détails » puis « Installer quand même ». La mise à jour depuis une version précédente conserve les données.
+Télécharger depuis le téléphone le fichier `releases/Yellow-Assistant-v0.3.1.apk`, puis l’ouvrir. Android demande d’autoriser l’installation depuis le navigateur. Play Protect peut afficher « Appli inconnue » et proposer une analyse : choisir « Plus de détails » puis « Installer quand même ». La mise à jour depuis une version précédente conserve les données.
 
 L’application ne déclare volontairement aucune permission d’accès aux SMS, aux notifications des autres applications ou à l’accessibilité. Play Protect bloque l’installation hors Play Store des applications qui en déclarent, ce qui arrivait à la version 0.1.0.
 
@@ -73,7 +73,7 @@ Les tâches acceptent un rappel ponctuel ou répété (chaque jour, en semaine, 
 
 Le briefing du matin envoie une notification avec les rendez-vous, les rappels, les priorités, les nouveaux mails, le bilan MT5 et la santé. Il part au réveil (à l’heure du prochain réveil du matin de l’application Horloge, l’heure choisie servant de secours) ou à heure fixe. Yellow relève mails, MT5 et santé 20 minutes avant, puis encore au moment de l’envoi. Organiser → Réveil affiche le prochain réveil, crée un réveil dans l’Horloge (heure, jours, nom) et ouvre la liste des réveils.
 
-La liste de courses est rangée par rayon. Yellow devine le rayon d’un nouvel article et retient celui choisi. Les rayons se créent, se renomment, se réordonnent (ordre du magasin) et se suppriment dans l’application (bouton Rayons).
+La liste de courses est rangée par rayon. Yellow devine le rayon d’un nouvel article et retient celui choisi. Les rayons se créent, se renomment, se réordonnent (ordre du magasin) et se suppriment dans l’application (bouton Rayons). Le bouton Lidl Plus ouvre l’application Lidl Plus (catalogues, coupons), ou sa page du Play Store si elle n’est pas installée.
 
 Le widget « Yellow · Ajout rapide » (écran d’accueil) et l’appui long sur l’icône donnent accès à quatre actions : nouvelle tâche, dictée, courses et note rapide.
 

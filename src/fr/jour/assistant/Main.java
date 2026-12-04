@@ -584,6 +584,44 @@ public class Main extends Activity {
             }
         }
 
+        /** Applications que la page peut ouvrir : identifiant → paquet (déclaré dans queries). */
+        private final java.util.Map<String, String> apps =
+                java.util.Collections.singletonMap("lidl", "com.lidl.eci.lidlplus");
+
+        @JavascriptInterface
+        public boolean appInstalled(String id) {
+            String pkg = apps.get(id);
+            return pkg != null && getPackageManager().getLaunchIntentForPackage(pkg) != null;
+        }
+
+        /**
+         * Ouvre une application connue, ou sa page du Play Store si elle n'est pas installée.
+         * Renvoie "" (ouverte), "store" (Play Store) ou une erreur.
+         */
+        @JavascriptInterface
+        public String openApp(String id) {
+            String pkg = apps.get(id);
+            if (pkg == null) return "Application inconnue";
+            Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
+            try {
+                if (launch != null) {
+                    startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    return "";
+                }
+            } catch (ActivityNotFoundException | SecurityException ignored) {
+                // désinstallée entre-temps : Play Store
+            }
+            for (String store : new String[] {"market://details?id=", "https://play.google.com/store/apps/details?id="}) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(store + pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    return "store";
+                } catch (ActivityNotFoundException ignored) {
+                    // essayer l'adresse suivante
+                }
+            }
+            return "Ni l'application ni le Play Store ne sont disponibles";
+        }
+
         /** Ouvre la liste des réveils de l'application Horloge. */
         @JavascriptInterface
         public void showAlarms() {

@@ -19,6 +19,9 @@ Android.
   `android.jar`. Pas de Gradle, pas de bibliothèque Java ou JavaScript. Les appels HTTP passent par
   `HttpURLConnection` (`Ai.java`, `Relay.java`, `OAuth.java`) ; IMAP est implémenté dans `Imap.java`
   (TLS implicite, nom d'hôte vérifié) et le décodage des mails dans `Mime.java`.
+- **Ouvrir une autre application** : seulement par `Device.openApp(id)`, avec une liste fermée
+  (`apps` dans `Main.java`) et le paquet déclaré dans `<queries>` du manifeste (sans quoi
+  Android 11+ le dit absent). Pas de `QUERY_ALL_PACKAGES`.
 - **HTTP en clair seulement vers le réseau privé** : `usesCleartextTraffic="true"` existe pour le
   tableau ClaudeV10, servi en HTTP sur Tailscale. `V10.normalize` refuse le HTTP vers toute adresse
   publique (seuls 100.64.0.0/10, `*.ts.net`, 10/8, 172.16/12, 192.168/16) ; tout autre appel

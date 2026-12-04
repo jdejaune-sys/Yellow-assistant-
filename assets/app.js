@@ -57,6 +57,7 @@ const ICONS = {
   mic: "M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z M5 11a7 7 0 0 0 14 0 M12 18v3",
   plus: "M12 5v14 M5 12h14",
   up: "M12 19V5 M6 11l6-6 6 6",
+  open: "M14 4h6v6 M20 4l-9 9 M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",
   down: "M12 5v14 M6 13l6 6 6-6",
   tag: "M3 12V4h8l10 10-8 8z M7.5 7.5h.01",
   alarm: "M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16z M12 9v4l2.5 2 M5 3 2 6 M19 3l3 3",
@@ -1803,6 +1804,18 @@ function shopping() {
   const a = put(c, "div", "", "actions");
   ibtn(a, "plus", "Ajouter", add, "primary");
   ibtn(a, "tag", "Rayons", catsBox);
+  // Raccourci vers l’application Lidl Plus (catalogues, coupons), ou sa page du Play Store.
+  ibtn(
+    a,
+    "open",
+    Device.appInstalled("lidl") ? "Lidl Plus" : "Installer Lidl Plus",
+    () => {
+      const r = Device.openApp("lidl");
+      if (r === "store") toast("Lidl Plus n’est pas installée : page du Play Store ouverte");
+      else if (r) toast(r);
+    },
+    "lidl",
+  );
   const todo = db.goods.filter((x) => visible(x) && !x.bought);
   if (!todo.length) put(c, "p", "Liste vide.", "muted");
   for (const [id, xs] of byCat(todo)) {

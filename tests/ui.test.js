@@ -21,6 +21,8 @@ window.Device = {
   briefingInfo: () => JSON.stringify({ time: briefing, wake: !!mock.wake, next: briefing ? Date.now() + 8 * 3600000 : 0, alarm: mock.alarm }),
   setAlarm: (h, m, days, label) => { window.calls.push(["setAlarm", h, m, days, label]); return ""; },
   showAlarms: rec("showAlarms"), paste: () => mock.clip || "",
+  appInstalled: (id) => id === "lidl" && !!mock.lidl,
+  openApp: (id) => { window.calls.push(["openApp", id]); return mock.lidl ? "" : "store"; },
   v10Connect: (address, password, token) => {
     window.calls.push(["v10Connect", address, password]);
     setTimeout(() => {
@@ -344,6 +346,12 @@ window.confirm = () => true;
   check("Rayon créé, article déplacé, ordre modifié : " + aisles2.join(" | "), aisles2.join("|") === "Boissons1|Maison1|Bio1|Sans rayon1");
   await page.fill("section input", "pommes");
   check("Rayon retenu pour un article connu", (await page.locator("section select").first().inputValue()) === (await page.evaluate(() => db.cats.find((c) => c.name === "Bio").id)));
+  check("Raccourci Lidl Plus (non installée)", (await page.locator("section button.lidl").textContent()) === "Installer Lidl Plus");
+  await page.locator("section button.lidl").click();
+  check("Play Store ouvert pour Lidl Plus", (await calls()).some((x) => x[0] === "openApp" && x[1] === "lidl") && (await page.textContent("#status")).includes("Play Store"));
+  await page.evaluate(() => { mock.lidl = true; render(); });
+  check("Raccourci Lidl Plus (installée)", (await page.locator("section button.lidl").textContent()) === "Lidl Plus");
+  await page.fill("section input", "pommes");
   await page.screenshot({ path: OUT + "/courses.png", fullPage: true });
   await page.locator("section.aisle label", { hasText: "Lessive" }).locator("input").click();
   check("Article coché proposé ensuite", (await page.locator("section", { hasText: "Déjà achetés" }).textContent()).includes("Lessive"));
