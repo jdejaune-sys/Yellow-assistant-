@@ -2578,6 +2578,11 @@ function byCat(goods) {
   }
   return [...groups].filter(([, xs]) => xs.length);
 }
+function removeGood(x) {
+  if (!confirm("Supprimer « " + x.title + " » des courses et des suggestions " + x.space + " ?")) return;
+  db.goods = db.goods.filter((item) => item !== x);
+  finish();
+}
 function shopping() {
   const c = card("Ma liste de courses", "", "cart", "var(--green)");
   const input = field(c, "Article");
@@ -2631,6 +2636,7 @@ function shopping() {
         finish();
       };
       round(line, "tag", "Rayon de « " + x.title + " »", () => goodBox(x));
+      round(line, "trash", "Supprimer « " + x.title + " »", () => removeGood(x));
     }
   }
   const s = card("Déjà achetés", "", "refresh", "#475569");
@@ -2641,9 +2647,10 @@ function shopping() {
   for (const [id, xs] of byCat(suggestions)) {
     put(s, "small", catName(id), "muted group");
     const chips = put(s, "div", "", "chips wrap");
-    for (const x of xs)
+    for (const x of xs) {
+      const pair = put(chips, "div", "", "chip-pair");
       btn(
-        chips,
+        pair,
         "+ " + x.title,
         () => {
           x.bought = false;
@@ -2651,6 +2658,8 @@ function shopping() {
         },
         "chip",
       );
+      round(pair, "trash", "Supprimer « " + x.title + " »", () => removeGood(x));
+    }
   }
   save();
 }
@@ -2674,10 +2683,7 @@ function goodBox(x) {
   btn(
     a,
     "Oublier l’article",
-    () => {
-      db.goods = db.goods.filter((y) => y !== x);
-      finish();
-    },
+    () => removeGood(x),
     "text",
   );
   btn(a, "Fermer", closeBox, "text");
@@ -2985,7 +2991,7 @@ function backupPage() {
       : "Aucune sauvegarde pour l’instant.",
   );
   btn(c, "Exporter une sauvegarde", exportBackup, "primary");
-  btn(c, "Restaurer", importBackup);
+  btn(c, "Importer une sauvegarde (.yab)", () => importBackup());
   const n = card("Non inclus");
   put(
     n,
@@ -3031,16 +3037,18 @@ function backupDone(ok, message) {
     toast("Sauvegarde enregistrée");
   } else if (message) toast(message);
 }
-function importBackup() {
+function importBackup(sharedName = "") {
   const f = openBox("Restaurer une sauvegarde");
   put(f, "p", "Les données actuelles de l’application seront remplacées par celles du fichier.");
+  if (sharedName) put(f, "p", sharedName);
   const pw = field(f, "Mot de passe de la sauvegarde", "", "password");
   btn(
     f,
-    "Choisir le fichier",
+    sharedName ? "Importer et remplacer" : "Choisir le fichier .yab",
     () => {
       if (!pw.value) return pw.focus();
-      Device.restore(pw.value);
+      if (sharedName) Device.restoreShared(pw.value);
+      else Device.restore(pw.value);
       closeBox();
       toast("Déchiffrement en cours…");
     },

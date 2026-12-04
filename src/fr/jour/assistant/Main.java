@@ -79,6 +79,7 @@ public class Main extends Activity {
     WebView web;
     ValueCallback<Uri[]> chooser;
     boolean ready;
+    Uri sharedBackup;
     String docSpace = "Perso";
     String dictationToken = "";
     char[] pendingPassword;
@@ -191,7 +192,13 @@ public class Main extends Activity {
     void deliver() {
         Intent i = getIntent();
         if (i == null) return;
-        if (Intent.ACTION_SEND.equals(i.getAction())) {
+        if (Intent.ACTION_SEND.equals(i.getAction()) || Intent.ACTION_SEND_MULTIPLE.equals(i.getAction())) {
+            List<Uri> files = sharedFiles(i);
+            if (!files.isEmpty()) {
+                chooseSharedFiles(files);
+                setIntent(new Intent());
+                return;
+            }
             String text = i.getStringExtra(Intent.EXTRA_TEXT);
             String subject = i.getStringExtra(Intent.EXTRA_SUBJECT);
             if (text != null) js("receive(" + quote(text) + "," + quote(subject) + ")");
@@ -204,6 +211,54 @@ public class Main extends Activity {
         setIntent(new Intent());
     }
 
+    List<Uri> sharedFiles(Intent intent) {
+        java.util.LinkedHashSet<Uri> result = new java.util.LinkedHashSet<>();
+        if (intent.getClipData() != null) {
+            for (int n = 0; n < intent.getClipData().getItemCount(); n++)
+                result.add(intent.getClipData().getItemAt(n).getUri());
+        }
+        Object streams = intent.getExtras() == null ? null : intent.getExtras().get(Intent.EXTRA_STREAM);
+        if (streams instanceof Uri) result.add((Uri) streams);
+        if (streams instanceof List)
+            for (Object stream : (List<?>) streams) if (stream instanceof Uri) result.add((Uri) stream);
+        List<Uri> valid = new ArrayList<>();
+        for (Uri uri : result) {
+            if (uri != null && "content".equals(uri.getScheme())
+                    && !(getPackageName() + ".files").equals(uri.getAuthority())
+                    && checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(),
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED)
+                valid.add(uri);
+        }
+        return valid;
+    }
+
+    String fileName(Uri uri) {
+        try (Cursor c = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst() && c.getString(0) != null) return c.getString(0);
+        } catch (RuntimeException ignored) {}
+        return "Document";
+    }
+
+    void chooseSharedFiles(List<Uri> files) {
+        String name = files.size() == 1 ? fileName(files.get(0)) : files.size() + " documents";
+        if (files.size() == 1 && name.toLowerCase(Locale.ROOT).endsWith(".yab")) {
+            sharedBackup = files.get(0);
+            js("importBackup(" + quote(name) + ")");
+            return;
+        }
+        new android.app.AlertDialog.Builder(this).setTitle("Enregistrer dans Documents")
+                .setMessage(name + "\nChoisis l’espace de destination.")
+                .setPositiveButton("Pro", (d, w) -> storeShared(files, "Pro"))
+                .setNegativeButton("Perso", (d, w) -> storeShared(files, "Perso"))
+                .setNeutralButton("Annuler", null).show();
+    }
+
+    void storeShared(List<Uri> files, String space) {
+        new Thread(() -> {
+            for (Uri file : files) copyDoc(file, space);
+        }).start();
+    }
+
     @Override
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
@@ -211,57 +266,46 @@ public class Main extends Activity {
     }
 
     /** Copie un document choisi dans le stockage privé de l'application. */
-    void importDoc(Uri uri) {
-        String space = docSpace;
-        new Thread(
-                        () -> {
-                            String id = UUID.randomUUID().toString();
-                            File file = new File(getFilesDir(), id);
-                            try {
-                                String name = "Document";
-                                try (Cursor c =
-                                        getContentResolver()
-                                                .query(
-                                                        uri,
-                                                        new String[] {OpenableColumns.DISPLAY_NAME},
-                                                        null,
-                                                        null,
-                                                        null)) {
-                                    if (c != null && c.moveToFirst()) name = c.getString(0);
-                                }
-                                try (InputStream in = getContentResolver().openInputStream(uri);
-                                        OutputStream out = new FileOutputStream(file)) {
-                                    Backup.copy(in, out);
-                                }
-                                getSharedPreferences("docTypes", 0)
-                                        .edit()
-                                        .putString(id, getContentResolver().getType(uri))
-                                        .apply();
-                                getSharedPreferences("docNames", 0)
-                                        .edit()
-                                        .putString(id, name)
-                                        .apply();
-                                js(
-                                        "documentAdded("
-                                                + quote(id)
-                                                + ","
-                                                + quote(name)
-                                                + ","
-                                                + quote(space)
-                                                + ")");
-                            } catch (Exception e) {
-                                file.delete();
-                                js("toast('Import impossible')");
-                            }
-                        })
-                .start();
+    void importDoc(Uri uri, String space) {
+        new Thread(() -> copyDoc(uri, space)).start();
+    }
+
+    private void copyDoc(Uri uri, String space) {
+        String id = UUID.randomUUID().toString();
+        File file = new File(getFilesDir(), id);
+        try {
+            String name = fileName(uri);
+            try (InputStream in = getContentResolver().openInputStream(uri);
+                    OutputStream out = new FileOutputStream(file)) {
+                Backup.copy(in, out);
+            }
+            getSharedPreferences("docTypes", 0)
+                    .edit()
+                    .putString(id, getContentResolver().getType(uri))
+                    .apply();
+            getSharedPreferences("docNames", 0)
+                    .edit()
+                    .putString(id, name)
+                    .apply();
+            js(
+                    "documentAdded("
+                            + quote(id)
+                            + ","
+                            + quote(name)
+                            + ","
+                            + quote(space)
+                            + ")");
+        } catch (Exception e) {
+            file.delete();
+            js("toast('Import impossible')");
+        }
     }
 
     @Override
     protected void onActivityResult(int request, int code, Intent data) {
         super.onActivityResult(request, code, data);
         Uri uri = code == RESULT_OK && data != null ? data.getData() : null;
-        if (request == REQ_IMPORT_DOC && uri != null) importDoc(uri);
+        if (request == REQ_IMPORT_DOC && uri != null) importDoc(uri, docSpace);
         if (request == REQ_FILE_CHOOSER && chooser != null) {
             chooser.onReceiveValue(uri != null ? new Uri[] {uri} : null);
             chooser = null;
@@ -717,6 +761,20 @@ public class Main extends Activity {
                                                 "yellow-assistant-" + day + ".yab");
                         startActivityForResult(i, REQ_BACKUP);
                     });
+        }
+
+        @JavascriptInterface
+        public void restoreShared(String password) {
+            runOnUiThread(() -> {
+                Uri uri = sharedBackup;
+                sharedBackup = null;
+                if (uri == null || password == null || password.isEmpty()) {
+                    js("restoreFailed('Partage de nouveau la sauvegarde.')");
+                    return;
+                }
+                pendingPassword = password.toCharArray();
+                readBackup(uri);
+            });
         }
 
         @JavascriptInterface

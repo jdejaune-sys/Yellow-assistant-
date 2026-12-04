@@ -495,6 +495,11 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   await page.locator("section.aisle label", { hasText: "Lessive" }).locator("input").click();
   check("Article coché proposé ensuite", (await page.locator("section", { hasText: "Déjà achetés" }).textContent()).includes("Lessive"));
 
+  for (const article of ["Lessive", "Truc rare"]) {
+    await page.getByRole("button", { name: "Supprimer « " + article + " »", exact: true }).click();
+    check("Article oublié : " + article, await page.evaluate((t) => !db.goods.some(x => x.title === t), article));
+  }
+
   // Réveil : prochain réveil et création dans l’Horloge
   await page.evaluate(() => go("Organiser", "Réveil"));
   check("Prochain réveil affiché", (await page.textContent("main")).includes("6 h 30"));

@@ -30,3 +30,9 @@ wait_for 'Boîtes mail'
 # Courses rangées par rayon.
 adb shell am start -W -n fr.jour.assistant/.Main --es quick buy
 wait_for 'Rayons'
+
+# Vérifie la présence de Yellow dans le partage Android pour PDF et sélections multiples.
+for action in SEND SEND_MULTIPLE; do
+  matches=$(adb shell cmd package query-activities --brief -a "android.intent.action.$action" -t application/pdf)
+  grep -q 'fr.jour.assistant/.Main' <<<"$matches"
+done

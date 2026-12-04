@@ -1489,3 +1489,5 @@ button.lidl {
   background: #0050aa;
   color: white;
 }
+
+.chip-pair { display: inline-flex; align-items: center; gap: 2px; }
