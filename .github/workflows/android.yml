@@ -1,0 +1,35 @@
+name: Construire Yellow Assistant
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - run: bash build.sh
+      - name: Vérifier la distribution signée si disponible
+        run: |
+          if test -f releases/Yellow-Assistant-v0.1.0.apk; then
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose releases/*.apk
+            python3 verify_payload.py out/*apk releases/*apk
+            cp releases/*.apk out/
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Yellow-Assistant
+          path: out/*.apk
+      - name: Publier la compilation pour signature
+        if: hashFiles('releases/*.apk') == ''
+        run: |
+          cd out
+          git init -b compilation
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add Yellow-Assistant-unsigned.apk
+          git commit -m "Compilation du commit ${GITHUB_SHA}"
+          git push "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/compilation-${GITHUB_SHA}
