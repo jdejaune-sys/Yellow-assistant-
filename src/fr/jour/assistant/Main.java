@@ -690,12 +690,15 @@ public class Main extends Activity {
         }
 
         /** Applications que la page peut ouvrir : identifiant → paquet (déclaré dans queries). */
-        private final java.util.Map<String, String> apps =
-                java.util.Collections.singletonMap("lidl", "com.lidl.eci.lidlplus");
+        private String appPackage(String id) {
+            if ("lidl".equals(id)) return "com.lidl.eci.lidlplus";
+            if ("wallet".equals(id)) return "com.google.android.apps.walletnfcrel";
+            return null;
+        }
 
         @JavascriptInterface
         public boolean appInstalled(String id) {
-            String pkg = apps.get(id);
+            String pkg = appPackage(id);
             return pkg != null && getPackageManager().getLaunchIntentForPackage(pkg) != null;
         }
 
@@ -705,7 +708,7 @@ public class Main extends Activity {
          */
         @JavascriptInterface
         public String openApp(String id) {
-            String pkg = apps.get(id);
+            String pkg = appPackage(id);
             if (pkg == null) return "Application inconnue";
             Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
             try {

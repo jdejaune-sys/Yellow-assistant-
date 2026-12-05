@@ -208,6 +208,7 @@ const db = Object.assign(
     docs: [],
     notes: [],
     goods: [],
+    lidlQr: "",
     podcasts: [],
     meteoDays: 7,
     rules: {},
@@ -223,6 +224,10 @@ const db = Object.assign(
   },
   JSON.parse(localStorage.getItem("jour-v1") || "{}"),
 );
+const bundledLidlQr = "";
+if (!db.lidlQr && bundledLidlQr) {
+  db.lidlQr = bundledLidlQr;
+}
 if (!db.ai && db.endpoint && db.model) db.ai = "ollama";
 let snapshotTimer;
 let page = "Aujourd’hui",
@@ -2789,6 +2794,18 @@ function shopping() {
       if (manageGoods) round(pair, "trash", "Supprimer « " + x.title + " »", () => removeGood(x));
     }
   }
+  const checkout = card("En caisse", "", "cart", "var(--green)");
+  if (db.lidlQr && /^data:image\/png;base64,/.test(db.lidlQr)) {
+    put(checkout, "h3", "Carte Lidl Plus");
+    const qr = put(checkout, "img", "", "loyalty-qr");
+    qr.alt = "QR code de la carte Lidl Plus à présenter en caisse";
+    qr.src = db.lidlQr;
+  }
+  ibtn(checkout, "open", "Google Pay · Wallet", () => {
+    const result = Device.openApp("wallet");
+    if (result === "store") toast("Google Wallet est disponible sur le Play Store.");
+    else if (result) toast(result);
+  }, "primary");
   save();
 }
 function goodBox(x) {
