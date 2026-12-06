@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="fr.jour.assistant"
-    android:versionCode="18"
-    android:versionName="0.3.11">
+    android:versionCode="19"
+    android:versionName="0.3.12">
 
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
 
@@ -32,6 +32,7 @@
 
     <!-- Applications que Yellow peut ouvrir (visibilité des paquets depuis Android 11). -->
     <queries>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
         <package android:name="com.google.android.apps.walletnfcrel" />
         <package android:name="com.lidl.eci.lidlplus" />
     </queries>

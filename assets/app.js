@@ -942,7 +942,7 @@ function home() {
   ibtn(actions, "mic", "Dicter", () => quick("voice"));
   ibtn(actions, "note", "Note", () => editNote(newNote()));
   agenda();
-  btn(card("Podcasts courts","","headphones","var(--green)"),"France · Monde · Sport · Éco",()=>shortShows());
+  btn(card("Podcasts et actualités","","headphones","var(--green)"),"À la une · Français et anglais",()=>shortShows());
   healthCard();
   mt5Card();
   briefingCard();
@@ -1883,24 +1883,51 @@ function podRow(c, p, i = -1) {
     });
   round(r, "play", "Écouter « " + p.name + " »", () => playPodcast(p), "play");
 }
-const SHORT_SHOWS = [["France","Le vrai ou faux"],["Monde","franceinfo monde"],["Sport","Journal des sports · RFI"],["Éco","Le décryptage éco"]];
-let shortTicket=0;
-function shortShows(category=0) {
-  const view=openBox("Podcasts · moins de 3 min");
-  const bar=row(view);
-  SHORT_SHOWS.forEach(([label],i)=>btn(bar,label,()=>shortShows(i),category===i?"primary":""));
+const SHORT_SHOWS = [
+  ["France","Le vrai ou faux"],["Monde","franceinfo monde"],["Sport","Journal des sports · RFI"],["Éco","Le décryptage éco"],
+  ["Actualité","AP NewsWatch"],["Sport","Sports News Minute"],["Technologie","BBC Technology"],
+  ["À la une","franceinfo"],["Top headlines","BBC News"]
+];
+let shortTicket=0, newsCategory=7;
+function shortShows(category=7) {
+  const view=openBox("Podcasts et actualités");
+  const english=[4,5,6,8].includes(category);
+  newsCategory=category;
+  const langs=row(view);
+  btn(langs,"Français",()=>shortShows(7),english?"":"primary");
+  btn(langs,"English",()=>shortShows(8),english?"primary":"");
+  const bar=put(view,"div","","chips wrap");
+  for (const i of english?[8,4,5,6]:[7,0,1,2,3])
+    btn(bar,SHORT_SHOWS[i][0],()=>shortShows(i),category===i?"primary":"");
   put(view,"h3",SHORT_SHOWS[category][1]);
-  const list=put(view,"div","Chargement des épisodes…");
+  const list=put(view,"div","Chargement…");
   list.id="short-episodes";
+  $("dialog").addEventListener("close",()=>Device.stopNews(),{once:true});
   Device.shortEpisodes(category,++shortTicket);
   btn(view,"Fermer",closeBox);
 }
 function shortEpisodesReady(ticket,episodes) {
   const list=$("short-episodes");
-  if (ticket!==shortTicket || !list) return;
+  if (ticket!==shortTicket || !list || !$("dialog").open) return;
   list.replaceChildren();
+  const headlines=newsCategory>=6;
   if (!episodes || !episodes.length) {
-    list.textContent=episodes?"Aucun épisode de moins de trois minutes dans ce flux.":"Flux indisponible. Réessaie avec une connexion Internet.";
+    list.textContent=!episodes?"Flux indisponible. Vérifie ta connexion puis réessaie.":headlines?"Aucun titre publié aujourd’hui dans ce flux.":"Aucun épisode de moins de trois minutes dans ce flux.";
+    return;
+  }
+  if(headlines) {
+    const english=newsCategory!==7;
+    const actions=row(list);
+    btn(actions,"Écouter les titres",()=>Device.readNews(episodes.map(e=>e[0]).join(". "),english),"primary");
+    btn(actions,"Arrêter",()=>Device.stopNews());
+    for (const [title,date,url,summary] of episodes) {
+      const entry=put(list,"article","","entry");
+      put(entry,"small",new Date(date).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}),"muted");
+      put(entry,"h4",title);
+      if(summary && summary!==title) put(entry,"p",summary);
+      btn(entry,"Écouter la brève",()=>Device.readNews([title,summary].filter(Boolean).join(". ").slice(0,1200),english));
+      btn(entry,"Lire l’article",()=>{const error=Device.openMedia(url); if(error) toast(error);});
+    }
     return;
   }
   for (const [title,seconds,url] of episodes) {
@@ -1911,7 +1938,7 @@ function shortEpisodesReady(ticket,episodes) {
 function routineCard() {
   const c = card("Routine du matin", "", "headphones", "var(--green)");
   c.id = "routine";
-  btn(c,"Écouter les podcasts de moins de 3 min",()=>shortShows(),"primary");
+  btn(c,"Podcasts et titres du jour",()=>shortShows(),"primary");
   if (!db.podcasts.length)
     put(
       c,

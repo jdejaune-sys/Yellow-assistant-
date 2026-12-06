@@ -533,11 +533,43 @@ public class Main extends Activity {
     }
 
     @Override protected void onStop() {
+        stopReading();
         finishVoice(true);
         if (playbackDialog != null) playbackDialog.dismiss();
         super.onStop();
     }
 
+    private android.speech.tts.TextToSpeech reader;
+    private String pendingSpeech;
+    private Locale readingLanguage;
+    private boolean readerReady;
+    private void stopReading() {
+        pendingSpeech=null;
+        if (readerReady) reader.stop();
+    }
+    private void speakPending() {
+        if (pendingSpeech==null || !readerReady) return;
+        String text=pendingSpeech;
+        pendingSpeech=null;
+        if (reader.setLanguage(readingLanguage)<0 ||
+                reader.speak(text,android.speech.tts.TextToSpeech.QUEUE_FLUSH,null,"headlines")==android.speech.tts.TextToSpeech.ERROR)
+            js("toast('Lecture vocale indisponible pour cette langue')");
+    }
+    private void readAloud(String text, boolean english) {
+        pendingSpeech=text.substring(0,Math.min(text.length(),android.speech.tts.TextToSpeech.getMaxSpeechInputLength()));
+        readingLanguage=english ? Locale.UK : Locale.FRANCE;
+        if (reader!=null) { speakPending(); return; }
+        reader=new android.speech.tts.TextToSpeech(this,status -> runOnUiThread(() -> {
+            if (isDestroyed() || reader==null) return;
+            readerReady=status==android.speech.tts.TextToSpeech.SUCCESS;
+            if (readerReady) speakPending();
+            else { reader.shutdown(); reader=null; pendingSpeech=null; js("toast('Synthèse vocale indisponible')"); }
+        }));
+    }
+    @Override protected void onDestroy() {
+        if(reader!=null) { reader.shutdown(); reader=null; readerReady=false; }
+        super.onDestroy();
+    }
     private final java.util.Set<String> podcastUrls = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
     private void streamPodcast(String url, String title) {
         if (!podcastUrls.contains(url)) return;
@@ -568,12 +600,17 @@ public class Main extends Activity {
     }
 
     public class Bridge {
+        @JavascriptInterface public void readNews(String text, boolean english) {
+            if(text!=null && !text.isEmpty()) runOnUiThread(() -> readAloud(text,english));
+        }
+        @JavascriptInterface public void stopNews() { runOnUiThread(() -> stopReading()); }
+
         @JavascriptInterface public void shortEpisodes(int category, int ticket) {
             if (category<0 || category>=ShortPodcasts.FEEDS.length) return;
             new Thread(() -> {
                 try {
                     JSONArray result=ShortPodcasts.read(category);
-                    for (int i=0;i<result.length();i++) podcastUrls.add(result.getJSONArray(i).getString(2));
+                    if (category<ShortPodcasts.FIRST_NEWS) for (int i=0;i<result.length();i++) podcastUrls.add(result.getJSONArray(i).getString(2));
                     js("shortEpisodesReady("+ticket+","+result.toString()+")");
                 } catch (Exception e) { js("shortEpisodesReady("+ticket+",null)"); }
             }).start();
