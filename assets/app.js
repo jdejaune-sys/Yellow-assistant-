@@ -224,6 +224,8 @@ const db = Object.assign(
   },
   JSON.parse(localStorage.getItem("jour-v1") || "{}"),
 );
+const bundledFranprix = "";
+if (!db.franprixBarcode && bundledFranprix) db.franprixBarcode = bundledFranprix;
 const bundledLidlQr = "";
 if (!db.lidlQr && bundledLidlQr) {
   db.lidlQr = bundledLidlQr;
@@ -2307,7 +2309,7 @@ function ruleForm(x) {
   );
   btn(f, "Fermer", closeBox);
 }
-const NOTE_TYPES = {text: "Note", list: "Liste", sticky: "Post-it"};
+const NOTE_TYPES = {text: "Note", list: "Liste", sticky: "Post-it", voice: "Note vocale"};
 
 function migrateNotes() {
   let changed = false;
@@ -2341,7 +2343,7 @@ function chooseNoteType() {
 }
 
 function newNote(space = scope(), title = "", body = "", kind = "text") {
-  const n = { id: db.next++, space, title, kind, blocks: kind === "list" ? [] : [{ type: "texte", value: body }] };
+  const n = { id: db.next++, space, title, kind, blocks: ["list","voice"].includes(kind) ? [] : [{ type: "texte", value: body }] };
   db.notes.unshift(n);
   save();
   return n;
@@ -2513,6 +2515,7 @@ async function exportNote(note, editor) {
     for (const block of note.blocks) {
       if (block.type === "texte") put(sheet, "p", block.value);
       else if (block.type === "case") put(sheet, "p", (block.done ? "☑ " : "☐ ") + block.value);
+      else if (block.type === "audio") put(sheet, "p", "Message vocal");
       else if (block.type === "image") {
         const dbi = await photos();
         const blob = await new Promise((ok, no) => {
@@ -2531,6 +2534,14 @@ async function exportNote(note, editor) {
     Device.printNote(note.title || "Note Yellow");
   } catch { sheet.remove(); toast("Export impossible : vérifie les images de la note."); }
 }
+function voiceSaved(noteId, id) {
+  const note = db.notes.find(n => n.id === noteId && n.kind === "voice");
+  if (!note) { Device.deleteDoc(id); return; }
+  note.blocks.push({type:"audio", id});
+  if (!save()) { note.blocks.pop(); Device.deleteDoc(id); return; }
+  render();
+  toast("Message vocal enregistré");
+}
 function deleteNote(n) {
   const f = openBox("Supprimer la note ?");
   put(f, "p", n.title || NOTE_TYPES[n.kind]);
@@ -2539,6 +2550,7 @@ function deleteNote(n) {
     const before = db.notes;
     db.notes = before.filter(note => note.id !== n.id);
     if (!save()) { db.notes = before; return; }
+    for (const b of n.blocks) if (b.type === "audio") Device.deleteDoc(b.id);
     const ids = n.blocks.filter(b => b.type === "image" &&
       !db.notes.some(other => other.blocks.some(block => block.type === "image" && block.id === b.id))).map(b => b.id);
     if (ids.length) photos().then(dbi => {
@@ -2578,6 +2590,14 @@ function noteEditor() {
     save();
   };
   if (n.kind === "list") return listItems(c, n);
+  if (n.kind === "voice") {
+    btn(c, "Enregistrer un message vocal", () => Device.recordVoice(n.id), "primary");
+    n.blocks.filter(b => b.type === "audio").forEach((b, i) => {
+      btn(c, "Écouter le message " + (i + 1), () => Device.playVoice(b.id));
+    });
+    return;
+  }
+  if (n.kind === "sticky") put(c, "small", "Enregistrement automatique", "muted");
   for (const b of n.blocks) {
     const p = put(c, "div", "", "entry");
     if (b.type === "texte") {
@@ -2801,6 +2821,12 @@ function shopping() {
     qr.alt = "QR code de la carte Lidl Plus à présenter en caisse";
     qr.src = db.lidlQr;
   }
+  if (/^data:image\/png;base64,/.test(db.franprixBarcode || "")) {
+    put(checkout, "h3", "Carte Franprix");
+    const barcode = put(checkout, "img", "", "loyalty-qr franprix-barcode");
+    barcode.alt = "Code-barres de la carte Franprix à présenter en caisse";
+    barcode.src = db.franprixBarcode;
+  }
   ibtn(checkout, "open", "Google Pay · Wallet", () => {
     const result = Device.openApp("wallet");
     if (result === "store") toast("Google Wallet est disponible sur le Play Store.");
@@ -2888,6 +2914,22 @@ function catsBox() {
   btn(a, "Terminé", finish, "text");
 }
 function listItems(p, x) {
+    put(p, "small", "Enregistrement automatique", "muted");
+    const copy = btn(p, "Copier des éléments", () => {
+      const dialog = openBox("Copier des éléments");
+      const items = x.blocks.filter(it => it.value.trim());
+      const rows = items.map(it => field(dialog, it.value, false, "checkbox"));
+      const confirmCopy = btn(dialog, "Copier", () => {
+        Device.copy(items.filter((_, i) => rows[i].checked).map(it => it.value).join("\n"));
+        closeBox();
+      }, "primary");
+      confirmCopy.disabled = true;
+      for (const checkbox of rows) checkbox.onchange = () => {
+        confirmCopy.disabled = !rows.some(row => row.checked);
+      };
+      btn(dialog, "Annuler", closeBox);
+    });
+    copy.disabled = !x.blocks.length;
     for (const it of x.blocks) {
       const box = field(p, " " + it.value, it.done, "checkbox");
       box.onchange = () => { it.done = box.checked; save(); };
@@ -2916,11 +2958,12 @@ function listItems(p, x) {
         if (!draft) { draft = {type:"case", value:title, done:false}; x.blocks.push(draft); }
         draft.value = title;
       }
+      copy.disabled = !x.blocks.length;
       save();
     };
     const next = () => { if (draft) { render(); $("new-list-item")?.focus(); } };
     i.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); next(); } };
-    btn(p, "Ajouter", next);
+    btn(p, "Ligne suivante", next);
 }
 function documentAdded(id, name, space) {
   if (!db.docs.some((x) => x.id === id)) db.docs.unshift({ id, name, space });
@@ -3165,7 +3208,7 @@ function exportBackup() {
           db,
           photos: await exportPhotos(),
         };
-        Device.backup(pw.value, JSON.stringify(payload), JSON.stringify(db.docs.map((d) => d.id)));
+        Device.backup(pw.value, JSON.stringify(payload), JSON.stringify([...new Set([...db.docs.map(d => d.id), ...db.notes.flatMap(n => n.blocks.filter(b => b.type === "audio").map(b => b.id))])]));
         closeBox();
         toast("Chiffrement en cours…");
       } catch {

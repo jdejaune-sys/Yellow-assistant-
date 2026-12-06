@@ -7,17 +7,20 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/classes" out
 assets=assets
-if [[ -n "${YELLOW_LIDL_QR_PNG:-}" ]]; then
+if [[ -n "${YELLOW_LIDL_QR_PNG:-}${YELLOW_FRANPRIX_PNG:-}" ]]; then
   assets="$work/assets"
   cp -R assets "$assets"
-  python3 - "$assets/app.js" "$YELLOW_LIDL_QR_PNG" <<'PYTHON'
+  python3 - "$assets/app.js" "${YELLOW_LIDL_QR_PNG:-}" "${YELLOW_FRANPRIX_PNG:-}" <<'PYTHON'
 import base64, pathlib, sys
-script, image = map(pathlib.Path, sys.argv[1:])
+script = pathlib.Path(sys.argv[1])
 code = script.read_text()
-marker = 'const bundledLidlQr = "";'
-assert code.count(marker) == 1
-data = base64.b64encode(image.read_bytes()).decode("ascii")
-script.write_text(code.replace(marker, f'const bundledLidlQr = "data:image/png;base64,{data}";'))
+for symbol, filename in zip(("bundledLidlQr", "bundledFranprix"), sys.argv[2:]):
+    if filename:
+        marker = f'const {symbol} = "";'
+        assert code.count(marker) == 1
+        data = base64.b64encode(pathlib.Path(filename).read_bytes()).decode("ascii")
+        code = code.replace(marker, f'const {symbol} = "data:image/png;base64,{data}";')
+script.write_text(code)
 PYTHON
 fi
 "$bt/aapt" package -f -M AndroidManifest.xml -S res -A "$assets" -I "$api" -F "$work/base.apk"

@@ -1507,3 +1507,5 @@ button.lidl {
 .notes-feed { display:grid; gap:10px; margin-top:12px }
 
 .loyalty-qr { display: block; width: min(100%, 290px); height: auto; margin: 0 auto 1rem; image-rendering: pixelated; }
+
+.franprix-barcode { width: min(100%, 520px); }

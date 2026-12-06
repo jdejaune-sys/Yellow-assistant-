@@ -388,6 +388,10 @@ public class Main extends Activity {
     public void onRequestPermissionsResult(int request, String[] permissions, int[] grants) {
         super.onRequestPermissionsResult(request, permissions, grants);
         js("render()");
+        if (request == REQ_MIC) {
+            if (grants.length > 0 && grants[0] == PackageManager.PERMISSION_GRANTED) startVoice(voiceNote);
+            else js("toast('Autorise le microphone pour enregistrer une note vocale')");
+        }
         if (request == REQ_HEALTH) refreshHealth("");
         if (request == REQ_LOCATION && locateToken != null) {
             String token = locateToken;
@@ -460,7 +464,87 @@ public class Main extends Activity {
     }
 
     /** Fonctions appelées par la page sous le nom « Device ». */
+    private static final int REQ_MIC = 18;
+    private int voiceNote;
+    private String voiceId;
+    private android.media.MediaRecorder recorder;
+    private android.app.AlertDialog recordingDialog;
+    private android.app.AlertDialog playbackDialog;
+
+    private void startVoice(int note) {
+        if (recorder != null) return;
+        voiceNote = note;
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+            return;
+        }
+        voiceId = UUID.randomUUID().toString();
+        try {
+            recorder = new android.media.MediaRecorder();
+            recorder.setAudioSource(android.media.MediaRecorder.AudioSource.MIC);
+            recorder.setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4);
+            recorder.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC);
+            recorder.setOutputFile(new File(getFilesDir(), voiceId).getPath());
+            recorder.prepare();
+            recorder.start();
+            recordingDialog = new android.app.AlertDialog.Builder(this)
+                    .setTitle("Enregistrement en cours")
+                    .setPositiveButton("Terminer", (d,w) -> finishVoice(true))
+                    .setNegativeButton("Annuler", (d,w) -> finishVoice(false))
+                    .setOnCancelListener(d -> finishVoice(false)).show();
+            recordingDialog.setCanceledOnTouchOutside(false);
+        } catch (Exception e) {
+            finishVoice(false);
+            js("toast('Microphone indisponible')");
+        }
+    }
+
+    private void finishVoice(boolean keep) {
+        if (recorder == null) return;
+        try { recorder.stop(); }
+        catch (RuntimeException e) {
+            if (keep) js("toast('Enregistrement trop court ou interrompu')");
+            keep = false;
+        } finally { recorder.release(); recorder = null; }
+        if (recordingDialog != null) { recordingDialog.dismiss(); recordingDialog = null; }
+        if (keep) js("voiceSaved(" + voiceNote + "," + quote(voiceId) + ")");
+        else new File(getFilesDir(), voiceId).delete();
+    }
+
+    private void listenVoice(String id) {
+        if (id == null || !id.matches(DOC_ID)) return;
+        final android.media.MediaPlayer player = new android.media.MediaPlayer();
+        try {
+            player.setDataSource(new File(getFilesDir(), id).getPath());
+            player.prepare();
+            playbackDialog = new android.app.AlertDialog.Builder(this)
+                    .setTitle("Lecture du message vocal")
+                    .setPositiveButton("Fermer", null).create();
+            final android.app.AlertDialog dialog = playbackDialog;
+            dialog.setOnDismissListener(d -> { player.release(); playbackDialog = null; });
+            player.setOnCompletionListener(mp -> dialog.dismiss());
+            dialog.show();
+            player.start();
+        } catch (Exception e) {
+            if (playbackDialog != null) playbackDialog.dismiss(); else player.release();
+            js("toast('Lecture du message impossible')");
+        }
+    }
+
+    @Override protected void onStop() {
+        finishVoice(true);
+        if (playbackDialog != null) playbackDialog.dismiss();
+        super.onStop();
+    }
+
     public class Bridge {
+        @JavascriptInterface public void recordVoice(int note) {
+            runOnUiThread(() -> startVoice(note));
+        }
+        @JavascriptInterface public void playVoice(String id) {
+            runOnUiThread(() -> listenVoice(id));
+        }
+
 
         @JavascriptInterface
         public void pickDoc(String space) {
