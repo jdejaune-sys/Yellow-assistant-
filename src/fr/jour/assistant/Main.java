@@ -49,7 +49,7 @@ import org.json.JSONObject;
 public class Main extends Activity {
     static final String ORIGIN = "https://jour.invalid";
     static final List<String> ASSETS =
-            Arrays.asList("/index.html", "/dates.js", "/app.js", "/style.css");
+            Arrays.asList("/index.html", "/dates.js", "/app.js", "/style.css","/franprix.png","/lidl.png");
     static final int REQ_FILE_CHOOSER = 11;
     static final int REQ_IMPORT_DOC = 12;
     static final int REQ_DICTATION = 13;
@@ -176,6 +176,7 @@ public class Main extends Activity {
     }
 
     static String mime(String path) {
+        if (path.endsWith(".png")) return "image/png";
         if (path.endsWith(".html")) return "text/html";
         if (path.endsWith(".js")) return "application/javascript";
         return "text/css";
@@ -537,7 +538,50 @@ public class Main extends Activity {
         super.onStop();
     }
 
+    private final java.util.Set<String> podcastUrls = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+    private void streamPodcast(String url, String title) {
+        if (!podcastUrls.contains(url)) return;
+        android.media.MediaPlayer player = new android.media.MediaPlayer();
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+                .setTitle(title).setMessage("Chargement…")
+                .setPositiveButton("Fermer",null).setNeutralButton("Pause",null).create();
+        playbackDialog = dialog;
+        dialog.setOnDismissListener(d -> { player.release(); if (playbackDialog == dialog) playbackDialog=null; });
+        dialog.show();
+        android.widget.Button toggle=dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL);
+        toggle.setEnabled(false);
+        try {
+            player.setOnPreparedListener(mp -> {
+                if (!dialog.isShowing()) return;
+                int duration=mp.getDuration();
+                if (duration>=180000) { dialog.dismiss(); js("toast('Cet audio dépasse la limite de durée')"); return; }
+                mp.start(); dialog.setMessage("Lecture en cours"); toggle.setEnabled(true);
+                toggle.setOnClickListener(v -> {
+                    if (mp.isPlaying()) { mp.pause(); toggle.setText("Reprendre"); dialog.setMessage("En pause"); }
+                    else { mp.start(); toggle.setText("Pause"); dialog.setMessage("Lecture en cours"); }
+                });
+            });
+            player.setOnCompletionListener(mp -> dialog.dismiss());
+            player.setOnErrorListener((mp,a,b) -> { dialog.dismiss(); js("toast('Épisode momentanément indisponible')"); return true; });
+            player.setDataSource(url); player.prepareAsync();
+        } catch (Exception e) { dialog.dismiss(); js("toast('Lecture impossible')"); }
+    }
+
     public class Bridge {
+        @JavascriptInterface public void shortEpisodes(int category, int ticket) {
+            if (category<0 || category>=ShortPodcasts.FEEDS.length) return;
+            new Thread(() -> {
+                try {
+                    JSONArray result=ShortPodcasts.read(category);
+                    for (int i=0;i<result.length();i++) podcastUrls.add(result.getJSONArray(i).getString(2));
+                    js("shortEpisodesReady("+ticket+","+result.toString()+")");
+                } catch (Exception e) { js("shortEpisodesReady("+ticket+",null)"); }
+            }).start();
+        }
+        @JavascriptInterface public void playEpisode(String url,String title) {
+            runOnUiThread(() -> streamPodcast(url,title));
+        }
+
         @JavascriptInterface public void recordVoice(int note) {
             runOnUiThread(() -> startVoice(note));
         }
@@ -669,6 +713,38 @@ public class Main extends Activity {
         public String agenda() {
             long now = System.currentTimeMillis();
             JSONArray events = Briefing.events(Main.this, now, now + 86400000L, 20);
+            return events == null ? "null" : events.toString();
+        }
+
+        @JavascriptInterface public void addEventOn(long when) {
+            runOnUiThread(() -> {
+                try { startActivity(new Intent(Intent.ACTION_INSERT,CalendarContract.Events.CONTENT_URI)
+                        .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME,when)
+                        .putExtra(CalendarContract.EXTRA_EVENT_END_TIME,when+3600000)); }
+                catch (ActivityNotFoundException e) { js("toast('Application calendrier indisponible')"); }
+            });
+        }
+        @JavascriptInterface public String calendars() {
+            if (checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) return "null";
+            java.util.Set<String> hidden = getSharedPreferences("calendarView",0)
+                    .getStringSet("hidden", java.util.Collections.emptySet());
+            JSONArray out = new JSONArray();
+            try (Cursor rows = getContentResolver().query(CalendarContract.Calendars.CONTENT_URI,
+                    new String[]{"_id","calendar_displayName","account_name"}, "visible=1", null, "calendar_displayName")) {
+                while (rows != null && rows.moveToNext()) out.put(new JSONArray().put(rows.getString(0))
+                        .put(rows.getString(1)).put(rows.getString(2)).put(!hidden.contains(rows.getString(0))));
+            } catch (Exception e) { return "null"; }
+            return out.toString();
+        }
+        @JavascriptInterface public void showCalendar(String id, boolean show) {
+            android.content.SharedPreferences prefs = getSharedPreferences("calendarView",0);
+            java.util.Set<String> ids = new java.util.HashSet<>(prefs.getStringSet("hidden", java.util.Collections.emptySet()));
+            if (show) ids.remove(id); else ids.add(id);
+            prefs.edit().putStringSet("hidden",ids).apply();
+        }
+        @JavascriptInterface public String monthEvents(long start, long end) {
+            if (end <= start || end-start > 35L*86400000L) return "[]";
+            JSONArray events = Briefing.events(Main.this,start,end,Integer.MAX_VALUE);
             return events == null ? "null" : events.toString();
         }
 

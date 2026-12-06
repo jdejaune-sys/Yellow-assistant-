@@ -942,6 +942,7 @@ function home() {
   ibtn(actions, "mic", "Dicter", () => quick("voice"));
   ibtn(actions, "note", "Note", () => editNote(newNote()));
   agenda();
+  btn(card("Podcasts courts","","headphones","var(--green)"),"France · Monde · Sport · Éco",()=>shortShows());
   healthCard();
   mt5Card();
   briefingCard();
@@ -1882,9 +1883,35 @@ function podRow(c, p, i = -1) {
     });
   round(r, "play", "Écouter « " + p.name + " »", () => playPodcast(p), "play");
 }
+const SHORT_SHOWS = [["France","Le vrai ou faux"],["Monde","franceinfo monde"],["Sport","Journal des sports · RFI"],["Éco","Le décryptage éco"]];
+let shortTicket=0;
+function shortShows(category=0) {
+  const view=openBox("Podcasts · moins de 3 min");
+  const bar=row(view);
+  SHORT_SHOWS.forEach(([label],i)=>btn(bar,label,()=>shortShows(i),category===i?"primary":""));
+  put(view,"h3",SHORT_SHOWS[category][1]);
+  const list=put(view,"div","Chargement des épisodes…");
+  list.id="short-episodes";
+  Device.shortEpisodes(category,++shortTicket);
+  btn(view,"Fermer",closeBox);
+}
+function shortEpisodesReady(ticket,episodes) {
+  const list=$("short-episodes");
+  if (ticket!==shortTicket || !list) return;
+  list.replaceChildren();
+  if (!episodes || !episodes.length) {
+    list.textContent=episodes?"Aucun épisode de moins de trois minutes dans ce flux.":"Flux indisponible. Réessaie avec une connexion Internet.";
+    return;
+  }
+  for (const [title,seconds,url] of episodes) {
+    const label=Math.floor(seconds/60)+" min "+String(seconds%60).padStart(2,"0")+" s";
+    ibtn(list,"play",title+" · "+label,()=>Device.playEpisode(url,title));
+  }
+}
 function routineCard() {
   const c = card("Routine du matin", "", "headphones", "var(--green)");
   c.id = "routine";
+  btn(c,"Écouter les podcasts de moins de 3 min",()=>shortShows(),"primary");
   if (!db.podcasts.length)
     put(
       c,
@@ -2021,9 +2048,59 @@ function sendSnapshot() {
     }),
   );
 }
+let calendarDay = new Date();
+function monthlyCalendar() {
+  const d = calendarDay, year = d.getFullYear(), month = d.getMonth();
+  const dayAt = n => new Date(year, month, n);
+  const c = card(d.toLocaleDateString("fr-FR", {month:"long",year:"numeric"}), "", "calendar");
+  const calendars = JSON.parse(Device.calendars());
+  if (!calendars) { btn(c,"Autoriser l’agenda",()=>Device.access("calendar")); return; }
+  const nav = row(c);
+  function select(date) { calendarDay = date; render(); }
+  btn(nav,"‹ Mois",()=>select(new Date(year,month-1,1)));
+  btn(nav,"Aujourd’hui",()=>select(new Date()));
+  btn(nav,"Mois ›",()=>select(new Date(year,month+1,1)));
+  btn(c,"Agendas affichés",()=>{
+    const f=openBox("Agendas affichés");
+    if (!calendars.length) put(f,"p","Aucun agenda synchronisé sur ce téléphone.");
+    for (const [id,name,account,shown] of calendars) {
+      const box=field(f,[name,account].filter(Boolean).join(" · "),shown,"checkbox");
+      box.onchange=()=>{ Device.showCalendar(id,box.checked); render(); };
+    }
+    btn(f,"Terminé",closeBox);
+  });
+  const start = dayAt(1), end = dayAt(1); end.setMonth(month+1);
+  const data = JSON.parse(Device.monthEvents(+start-86400000,+end+86400000));
+  if (!data) { put(c,"p","Agenda indisponible."); return; }
+  function dayEvents(n) {
+    return data.filter(([,a,account,,b,all])=>{
+      if (!visible({space:db.accounts["cal "+account] || "Perso"})) return false;
+      const lo = all ? Date.UTC(year,month,n) : +dayAt(n);
+      const hi = all ? Date.UTC(year,month,n+1) : +dayAt(n+1);
+      return a < hi && Math.max(a+1,b) > lo;
+    });
+  }
+  const grid=put(c,"div","","month-grid");
+  for (const name of ["Lu","Ma","Me","Je","Ve","Sa","Di"]) put(grid,"small",name);
+  for (let i=0;i<(start.getDay()+6)%7;i++) put(grid,"span");
+  for (let n=1;n<=new Date(year,month+1,0).getDate();n++) {
+    const b=btn(grid,String(n),()=>select(dayAt(n)),n===d.getDate()?"current":"");
+    if(dayEvents(n).length) b.classList.add("has-events");
+  }
+  const detail=card(d.toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"}));
+  const events=dayEvents(d.getDate());
+  for(const [title,a,name,,b,all] of events) {
+    const line=put(detail,"div","","entry");
+    put(line,"strong",title || "Rendez-vous");
+    put(line,"small",(all?"Toute la journée":hour(a)+" – "+hour(b))+" · "+name);
+  }
+  if(!events.length) put(detail,"p","Aucun rendez-vous.","muted");
+  btn(detail,"Ajouter un rendez-vous",()=>Device.addEventOn(+new Date(year,month,d.getDate(),9)));
+}
 function agenda() {
   const c = card("Agenda · 24 h", "", "calendar", "var(--orange)");
   c.id = "agenda";
+  btn(c, "Calendrier mensuel", () => go("Calendrier"));
   const a = JSON.parse(Device.agenda());
   if (a === null) {
     put(c, "p", "Affiche ici les rendez-vous des agendas du téléphone (Google, Samsung…).");
@@ -2535,7 +2612,7 @@ async function exportNote(note, editor) {
   } catch { sheet.remove(); toast("Export impossible : vérifie les images de la note."); }
 }
 function voiceSaved(noteId, id) {
-  const note = db.notes.find(n => n.id === noteId && n.kind === "voice");
+  const note = db.notes.find(n => n.id === noteId && ["voice","text","sticky"].includes(n.kind));
   if (!note) { Device.deleteDoc(id); return; }
   note.blocks.push({type:"audio", id});
   if (!save()) { note.blocks.pop(); Device.deleteDoc(id); return; }
@@ -2625,10 +2702,12 @@ function noteEditor() {
         b.value = i.value;
         save();
       };
-    } else if (b.type === "image") displayPhoto(p, b.id).catch(() => toast("Image indisponible"));
+    } else if (b.type === "audio") btn(p,"Écouter le message vocal",()=>Device.playVoice(b.id));
+    else if (b.type === "image") displayPhoto(p, b.id).catch(() => toast("Image indisponible"));
     else drawPad(p, b);
   }
   const r = row(c);
+  btn(r,"+ Message vocal",()=>Device.recordVoice(n.id));
   for (const type of ["texte", "case", "dessin", "manuscrit", "image"])
     btn(r, "+ " + type, () => {
       if (type === "image") {
@@ -2815,17 +2894,21 @@ function shopping() {
     }
   }
   const checkout = card("En caisse", "", "cart", "var(--green)");
-  if (db.lidlQr && /^data:image\/png;base64,/.test(db.lidlQr)) {
-    put(checkout, "h3", "Carte Lidl Plus");
-    const qr = put(checkout, "img", "", "loyalty-qr");
-    qr.alt = "QR code de la carte Lidl Plus à présenter en caisse";
-    qr.src = db.lidlQr;
-  }
-  if (/^data:image\/png;base64,/.test(db.franprixBarcode || "")) {
-    put(checkout, "h3", "Carte Franprix");
-    const barcode = put(checkout, "img", "", "loyalty-qr franprix-barcode");
-    barcode.alt = "Code-barres de la carte Franprix à présenter en caisse";
-    barcode.src = db.franprixBarcode;
+  for (const [name,code,brand] of [["Lidl Plus",db.lidlQr,"lidl"],["Franprix",db.franprixBarcode,"franprix"]]) {
+    if (!/^data:image\/png;base64,/.test(code || "")) continue;
+    const toggle=btn(checkout,"",()=>show(!expanded),"store-card "+brand);
+    const logo=put(toggle,"img","","store-logo");
+    logo.src=brand+".png"; logo.alt=name;
+    const scan=put(toggle,"img","","loyalty-qr "+(brand==="franprix"?"franprix-barcode":""));
+    scan.src=code; scan.alt="Carte "+name;
+    let expanded=false;
+    function show(open) {
+      expanded=open; logo.hidden=open; scan.hidden=!open;
+      toggle.classList.toggle("expanded",open);
+      toggle.setAttribute("aria-expanded",String(open));
+      toggle.setAttribute("aria-label",(open?"Replier":"Afficher")+" la carte "+name);
+    }
+    show(false);
   }
   ibtn(checkout, "open", "Google Pay · Wallet", () => {
     const result = Device.openApp("wallet");
@@ -2915,7 +2998,7 @@ function catsBox() {
 }
 function listItems(p, x) {
     put(p, "small", "Enregistrement automatique", "muted");
-    const copy = btn(p, "Copier des éléments", () => {
+    const copy = btn(p, "Copier des lignes…", () => {
       const dialog = openBox("Copier des éléments");
       const items = x.blocks.filter(it => it.value.trim());
       const rows = items.map(it => field(dialog, it.value, false, "checkbox"));
@@ -2942,6 +3025,7 @@ function listItems(p, x) {
         const f = openBox("Modifier l’élément");
         const edit = field(f, "Texte", it.value);
         edit.oninput = () => { if (edit.value.trim()) { it.value = edit.value.trim(); save(); label.firstChild.textContent = " " + it.value; } };
+        btn(f, "Copier cette ligne", () => { Device.copy(it.value); closeBox(); });
         btn(f, "Supprimer", () => { if (confirm("Supprimer cet élément ?")) { x.blocks = x.blocks.filter(v => v !== it); finish(); } });
         btn(f, "Fermer", finish);
       });
@@ -3154,6 +3238,7 @@ function render() {
   }
   if (page === "Aujourd’hui") home();
   else if (page === "Mails") mails();
+  else if (page === "Calendrier") monthlyCalendar();
   else if (page === "Organiser") organize();
   else if (page === "Comptes") accountsPage();
   else activity();
@@ -3162,6 +3247,7 @@ const PAGES = [
   ["Aujourd’hui", "home"],
   ["Mails", "mail"],
   ["Organiser", "check"],
+  ["Calendrier", "calendar"],
   ["Activité", "chart"],
 ];
 function backupPage() {

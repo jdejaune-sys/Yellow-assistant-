@@ -1509,3 +1509,16 @@ button.lidl {
 .loyalty-qr { display: block; width: min(100%, 290px); height: auto; margin: 0 auto 1rem; image-rendering: pixelated; }
 
 .franprix-barcode { width: min(100%, 520px); }
+
+.month-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:3px; margin:1rem 0; text-align:center; }
+.month-grid button { position:relative; min-width:0; margin:0; padding:6px 0; }
+.month-grid .current { background:#ffdf39; color:#161616; }
+.month-grid .has-events::after { content:""; position:absolute; bottom:3px; height:4px; width:4px; border-radius:50%; background:currentColor; }
+.store-card { display:flex; justify-content:center; width:100%; min-height:70px; border-radius:14px; margin:8px 0; }
+.store-card.lidl { background:#0050aa; }
+.store-card.franprix { background:#fff6ee; border:1px solid #e8c1ad; }
+.store-card.expanded { background:white; }
+.store-logo { max-width:55%; height:50px; object-fit:contain; }
+.franprix .store-logo { height:32px; }
+.store-card .loyalty-qr { margin:0 auto; }
+.store-card [hidden] { display:none; }

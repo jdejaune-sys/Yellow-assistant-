@@ -347,6 +347,8 @@ public class Briefing extends BroadcastReceiver {
         if (c.checkSelfPermission(Manifest.permission.READ_CALENDAR)
                 != PackageManager.PERMISSION_GRANTED) return null;
         JSONArray out = new JSONArray();
+        java.util.Set<String> hidden = c.getSharedPreferences("calendarView", 0)
+                .getStringSet("hidden", java.util.Collections.emptySet());
         Uri.Builder uri = CalendarContract.Instances.CONTENT_URI.buildUpon();
         ContentUris.appendId(uri, from);
         ContentUris.appendId(uri, to);
@@ -357,17 +359,20 @@ public class Briefing extends BroadcastReceiver {
                                 new String[] {
                                     CalendarContract.Instances.TITLE,
                                     CalendarContract.Instances.BEGIN,
-                                    CalendarContract.Instances.CALENDAR_DISPLAY_NAME
+                                    CalendarContract.Instances.CALENDAR_DISPLAY_NAME, CalendarContract.Instances.CALENDAR_ID,
+                                    CalendarContract.Instances.END, CalendarContract.Instances.ALL_DAY
                                 },
                                 null,
                                 null,
                                 CalendarContract.Instances.BEGIN + " ASC")) {
-            while (cursor != null && cursor.moveToNext() && out.length() < max)
+            while (cursor != null && cursor.moveToNext() && out.length() < max) {
+                if (hidden.contains(cursor.getString(3))) continue;
                 out.put(
                         new JSONArray()
                                 .put(cursor.getString(0))
                                 .put(cursor.getLong(1))
-                                .put(cursor.getString(2)));
+                                .put(cursor.getString(2)).put(cursor.getString(3)).put(cursor.getLong(4)).put(cursor.getInt(5)));
+            }
         } catch (Exception e) {
             return null;
         }
