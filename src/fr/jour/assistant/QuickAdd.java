@@ -7,19 +7,29 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Typeface;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
+import android.text.style.StyleSpan;
 import android.view.View;
 import android.widget.RemoteViews;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Widget d'écran d'accueil : l'heure, la prochaine alarme, le solde MT5 et le PNL total clôturé
- * du jour, puis l'ajout rapide (tâche, dictée, courses, note). Mis à jour par la relève de fond,
- * le changement d'alarme et la page (PNL du panier).
+ * Widget d'écran d'accueil, sur fond transparent : l'heure, la date et la prochaine alarme, le
+ * solde MT5, le PNL total clôturé du jour et les scores de sommeil et d'énergie, puis l'ajout
+ * rapide (tâche, dictée, courses, note). Mis à jour par la relève de fond, la lecture de la
+ * santé, le changement d'alarme et la page (PNL du panier, scores saisis à la main).
  */
 public class QuickAdd extends AppWidgetProvider {
     static final String[] ACTIONS = {"task", "voice", "buy", "note"};
     static final String PREFS = "widget";
-    static final int GREEN = 0xFF0B7A3B, RED = 0xFFB3261E, INK = 0xFF1B1400;
+    /** Couleurs lisibles sur le fond d'écran (texte blanc ombré). */
+    static final int GREEN = 0xFF8CF5A5, RED = 0xFFFF9C94, LABEL = 0xD9FFFFFF;
+    static final long RECENT_MS = 36 * 3600 * 1000L;
 
     private static int id(Context c, String name) {
         return c.getResources().getIdentifier(name, "id", c.getPackageName());
@@ -60,8 +70,11 @@ public class QuickAdd extends AppWidgetProvider {
                 e.remove("basketDate").remove("basket");
             else e.putString("basketDate", date).putString("basket", Double.toString(amount));
             e.putBoolean("separate", o.optBoolean("separate"));
+            JSONArray m = o.optJSONArray("manual");
+            if (m == null) e.remove("manual");
+            else e.putString("manual", m.toString());
         } catch (Exception ignored) {
-            e.remove("basketDate").remove("basket").remove("separate");
+            e.remove("basketDate").remove("basket").remove("separate").remove("manual");
         }
         e.apply();
         refresh(c);
@@ -75,6 +88,37 @@ public class QuickAdd extends AppWidgetProvider {
         }
     }
 
+    /** Libellé discret suivi d'une valeur en gras (couleur 0 : celle du texte). */
+    private static void part(SpannableStringBuilder b, String label, String value, int color) {
+        int start = b.length();
+        b.append(label);
+        b.setSpan(new RelativeSizeSpan(0.82f), start, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        b.setSpan(new ForegroundColorSpan(LABEL), start, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        start = b.length();
+        b.append(value);
+        b.setSpan(new StyleSpan(Typeface.BOLD), start, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (color != 0)
+            b.setSpan(new ForegroundColorSpan(color), start, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
+
+    /** Scores Yellow lus dans Health Connect (sommeil, forme = énergie), sinon saisis à la main. */
+    static int[] scores(Context c, SharedPreferences p) {
+        long now = System.currentTimeMillis();
+        JSONObject h = report(Health.cached(c));
+        if (h != null && now - h.optLong("read") < RECENT_MS) {
+            JSONObject s = h.optJSONObject("scores");
+            if (s != null && (s.optInt("sleep", -1) >= 0 || s.optInt("form", -1) >= 0))
+                return new int[] {s.optInt("sleep", -1), s.optInt("form", -1)};
+        }
+        try {
+            JSONArray m = new JSONArray(p.getString("manual", "[]"));
+            if (now - m.optLong(2) < RECENT_MS)
+                return new int[] {Glance.score(m.optString(0)), Glance.score(m.optString(1))};
+        } catch (Exception ignored) {
+        }
+        return new int[] {-1, -1};
+    }
+
     static RemoteViews views(Context c) {
         String pkg = c.getPackageName();
         RemoteViews v =
@@ -85,25 +129,41 @@ public class QuickAdd extends AppWidgetProvider {
         v.setOnClickPendingIntent(id(c, "glance_mt5"), open(c, "home", 800_011));
 
         String alarm = Glance.alarm(Briefing.nextAlarm(c));
-        v.setTextViewText(id(c, "glance_alarm"), alarm.isEmpty() ? "Aucune alarme" : "Réveil " + alarm);
+        int shown = alarm.isEmpty() ? View.GONE : View.VISIBLE;
+        v.setViewVisibility(id(c, "glance_alarm_icon"), shown);
+        v.setViewVisibility(id(c, "glance_alarm"), shown);
+        v.setTextViewText(id(c, "glance_alarm"), alarm);
+
+        SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        int[] sc = scores(c, p);
+        int health = id(c, "glance_health");
+        if (sc[0] < 0 && sc[1] < 0) v.setViewVisibility(health, View.GONE);
+        else {
+            SpannableStringBuilder b = new SpannableStringBuilder();
+            if (sc[0] >= 0) part(b, "Sommeil ", String.valueOf(sc[0]), 0);
+            if (sc[0] >= 0 && sc[1] >= 0) b.append("  ");
+            if (sc[1] >= 0) part(b, "Énergie ", String.valueOf(sc[1]), 0);
+            v.setTextViewText(health, b);
+            v.setViewVisibility(health, View.VISIBLE);
+        }
 
         boolean useV10 = V10.configured(c);
         JSONObject v10 = useV10 ? report(V10.last(c)) : null;
         JSONObject relay = report(Relay.last(c));
         JSONObject main = useV10 ? v10 : relay;
-        int mt5 = id(c, "glance_mt5");
-        if (main == null) {
-            v.setViewVisibility(mt5, View.GONE);
-            return v;
-        }
-        v.setViewVisibility(mt5, View.VISIBLE);
+        int balance = id(c, "glance_balance"), line = id(c, "glance_pnl");
+        v.setViewVisibility(id(c, "glance_mt5"), main == null && sc[0] < 0 && sc[1] < 0 ? View.GONE : View.VISIBLE);
+        v.setViewVisibility(balance, main == null ? View.GONE : View.VISIBLE);
+        v.setViewVisibility(line, main == null ? View.GONE : View.VISIBLE);
+        if (main == null) return v;
         String cur = main.optString("cur");
         String bal = main.optString("balText");
         if (bal.isEmpty() && main.has("bal")) bal = Glance.money(main.optDouble("bal"), cur);
         if (bal.isEmpty()) bal = main.optString("eqText", "–");
-        v.setTextViewText(id(c, "glance_balance"), "MT5 · " + bal);
+        SpannableStringBuilder b = new SpannableStringBuilder();
+        part(b, "MT5  ", bal, 0);
+        v.setTextViewText(balance, b);
 
-        SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         double basket;
         try {
             basket = Double.parseDouble(p.getString("basket", "NaN"));
@@ -122,15 +182,12 @@ public class QuickAdd extends AppWidgetProvider {
                         basket,
                         p.getBoolean("separate", false));
         String stale = Glance.staleDay(main.optLong("t"), System.currentTimeMillis());
-        String label = "PNL total" + (stale.isEmpty() ? "" : " " + stale) + " ";
-        int line = id(c, "glance_pnl");
-        if (Double.isNaN(pnl.total)) {
-            v.setTextViewText(line, label + (v10 != null ? "· en attente du panier" : "–"));
-            v.setTextColor(line, INK);
-        } else {
-            v.setTextViewText(line, label + Glance.signed(pnl.total, pnl.cur));
-            v.setTextColor(line, pnl.total < 0 ? RED : pnl.total > 0 ? GREEN : INK);
-        }
+        b = new SpannableStringBuilder();
+        String label = "PNL total" + (stale.isEmpty() ? "" : " " + stale) + "  ";
+        if (Double.isNaN(pnl.total)) part(b, label, v10 != null ? "panier ?" : "–", 0);
+        else
+            part(b, label, Glance.signed(pnl.total, pnl.cur), pnl.total < 0 ? RED : pnl.total > 0 ? GREEN : 0);
+        v.setTextViewText(line, b);
         return v;
     }
 

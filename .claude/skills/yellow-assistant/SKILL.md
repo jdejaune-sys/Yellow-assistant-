@@ -75,7 +75,7 @@ Android.
 | `Routine.java` | Règles pures des podcasts (lien https, jours prévus), testées par `ConnectTest` |
 | `Weather.java`, `Forecast.java` | Météo Open-Meteo de la ville choisie (prefs `weather`, relève ≤ 1/h dans `Sync`, ligne du briefing) ; `Forecast` = adresses et libellés purs, testés par `ConnectTest` |
 | `Backup.java` | Fichier `.yab` : PBKDF2 + AES-256-GCM par blocs, contenu ZIP |
-| `QuickAdd.java`, `res/layout/widget.xml` | Widget : heure, prochaine alarme, solde MT5 + PNL total, ajout rapide ; raccourcis dans `res/xml/shortcuts.xml` |
+| `QuickAdd.java`, `res/layout/widget.xml` | Widget transparent : heure, prochaine alarme, solde MT5 + PNL total, scores sommeil / énergie, ajout rapide ; raccourcis dans `res/xml/shortcuts.xml` |
 | `Glance.java` | Pur (testé) : textes du widget, PNL total (règle de `tradingPnl()` dans `app.js`) |
 | `Vault.java` | Coffre d'identifiants (Keystore avec authentification), non sauvegardé |
 | `Mail.java`, `Imap.java`, `Mime.java` | Comptes mail (prefs `mail`), relève IMAP, boîte `files/mailbox.json` (300 derniers) |

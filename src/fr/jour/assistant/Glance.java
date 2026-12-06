@@ -85,6 +85,15 @@ final class Glance {
         return mt5("EEE").format(new Date(reportSeconds * 1000L + 3 * 3600000L));
     }
 
+    /** Score saisi à la main (« 84 », « 84/100 ») entre 0 et 100, sinon -1. */
+    static int score(String s) {
+        if (s == null) return -1;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^\\s*(\\d{1,3})").matcher(s);
+        if (!m.find()) return -1;
+        int v = Integer.parseInt(m.group(1));
+        return v <= 100 ? v : -1;
+    }
+
     /** Prochaine alarme (« lun. 06:30 ») dans le fuseau du téléphone, "" s'il n'y en a pas. */
     static String alarm(long t) {
         if (t <= 0) return "";

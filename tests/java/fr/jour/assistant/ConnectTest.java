@@ -375,6 +375,9 @@ public class ConnectTest {
         check("Widget : bilan d'un autre jour daté",
                 Glance.staleDay(fri, 1796630400000L).equals("ven.")
                         && Glance.staleDay(fri, fri * 1000L + 1800000L).isEmpty());
+        check("Widget : score saisi à la main",
+                Glance.score("84") == 84 && Glance.score(" 72/100") == 72 && Glance.score("") == -1
+                        && Glance.score("140") == -1 && Glance.score(null) == -1);
         TimeZone saved = TimeZone.getDefault();
         try {
             TimeZone.setDefault(TimeZone.getTimeZone("Europe/Paris"));

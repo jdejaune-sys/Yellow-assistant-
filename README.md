@@ -8,7 +8,7 @@ Les notes regroupent les notes de texte, les listes à cocher et les post-it. Un
 
 ## Installation
 
-Télécharger depuis le téléphone le fichier `releases/Yellow-Assistant-v0.3.17.apk`, puis l’ouvrir. Android demande d’autoriser l’installation depuis le navigateur. Play Protect peut afficher « Appli inconnue » et proposer une analyse : choisir « Plus de détails » puis « Installer quand même ». La mise à jour depuis une version précédente conserve les données.
+Télécharger depuis le téléphone le fichier `releases/Yellow-Assistant-v0.3.18.apk`, puis l’ouvrir. Android demande d’autoriser l’installation depuis le navigateur. Play Protect peut afficher « Appli inconnue » et proposer une analyse : choisir « Plus de détails » puis « Installer quand même ». La mise à jour depuis une version précédente conserve les données.
 
 L’application ne déclare volontairement aucune permission d’accès aux SMS, aux notifications des autres applications ou à l’accessibilité. Play Protect bloque l’installation hors Play Store des applications qui en déclarent, ce qui arrivait à la version 0.1.0.
 
@@ -94,7 +94,7 @@ La liste de courses est rangée par rayon. Yellow devine le rayon d’un nouvel 
 
 Les volets (feuilles qui montent du bas de l’écran) se ferment en les glissant vers le bas depuis leur haut, en plus du bouton Fermer et du retour Android.
 
-Le widget « Yellow · Heure, MT5 et ajout rapide » (écran d’accueil, 4 × 2 cases) affiche l’heure, la date, la prochaine alarme du téléphone (Horloge ou réveil Yellow), le solde MT5 et le PNL total clôturé du jour (même calcul que la carte MetaTrader 5, panier compris), mis à jour par la relève de fond toutes les 30 minutes environ et à chaque changement d’alarme. Un widget déjà posé sur une seule ligne s’agrandit par appui long → Redimensionner. Le widget et l’appui long sur l’icône donnent aussi accès à quatre actions : nouvelle tâche, dictée, courses et note rapide.
+Le widget « Yellow · Heure, MT5 et ajout rapide » (écran d’accueil, 4 × 2 cases, fond transparent) affiche l’heure (à la taille que permet le widget), la date, la prochaine alarme du téléphone (Horloge ou réveil Yellow), le solde MT5, le PNL total clôturé du jour (même calcul que la carte MetaTrader 5, panier compris) et les scores de sommeil et d’énergie (Health Connect, sinon la saisie manuelle de moins de 36 h), mis à jour par la relève de fond toutes les 30 minutes environ et à chaque changement d’alarme. Un widget déjà posé sur une seule ligne s’agrandit par appui long → Redimensionner. Le widget et l’appui long sur l’icône donnent aussi accès à quatre actions : nouvelle tâche, dictée, courses et note rapide.
 
 Les notes acceptent texte, cases, dessins, écriture manuscrite et images. Les post-it s’affichent en entier dans Notes, cases cochables sans les ouvrir. Les documents importés sont copiés dans le stockage privé de l’application et ouverts avec un lecteur du téléphone. Le coffre utilise AES-GCM et une clé Android Keystore soumise à l’authentification de l’appareil. Il est lié au téléphone, sans mécanisme de récupération ni audit indépendant. Les statistiques d’utilisation nécessitent l’accès Android correspondant.
 

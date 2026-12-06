@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_label">Yellow · Heure, MT5 et ajout rapide</string>
-    <string name="widget_description">L’heure, la prochaine alarme, le solde MT5 et le PNL total du jour ; ajoute une tâche, dicte, complète les courses ou crée une note.</string>
-    <string name="quick_task">+ Tâche</string>
-    <string name="quick_voice">🎤 Dicter</string>
-    <string name="quick_buy">🛒 Courses</string>
-    <string name="quick_note">✎ Note</string>
+    <string name="widget_description">L’heure, la prochaine alarme, le solde MT5, le PNL total du jour et les scores de sommeil et d’énergie ; ajoute une tâche, dicte, complète les courses ou crée une note.</string>
+    <string name="quick_task">Tâche</string>
+    <string name="quick_voice">Dicter</string>
+    <string name="quick_buy">Courses</string>
+    <string name="quick_note">Note</string>
     <string name="shortcut_task">Nouvelle tâche</string>
     <string name="shortcut_voice">Dicter une demande</string>
     <string name="shortcut_buy">Courses</string>

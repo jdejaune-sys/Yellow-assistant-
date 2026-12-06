@@ -238,13 +238,16 @@ let page = "Aujourd’hui",
   token = "",
   filterAccount = "Tous",
   noteId = 0;
-// Widget : PNL du panier (saisi ici) et compte lu par YellowBrief, envoyés quand ils changent.
+// Widget : PNL du panier (saisi ici), compte lu par YellowBrief et scores de santé saisis à la
+// main [sommeil, énergie, date], envoyés quand ils changent.
 let widgetSent = "";
 function syncWidget() {
+  const health = db.metrics?.["Samsung Health"];
   const s = JSON.stringify({
     basket: db.basketPnl || null,
     separate: !!db.relayBasket,
     t: db.metrics?.MT5?.time || 0,
+    manual: health ? [health.values?.[0] || "", health.values?.[1] || "", health.time || 0] : null,
   });
   if (s === widgetSent) return;
   widgetSent = s;

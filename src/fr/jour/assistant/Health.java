@@ -416,6 +416,7 @@ final class Health {
         out.put("missing", missing);
         String json = out.toString();
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("data", json).commit();
+        QuickAdd.refresh(c);
         return json;
     }
 

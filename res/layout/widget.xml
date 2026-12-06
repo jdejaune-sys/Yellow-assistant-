@@ -1,59 +1,90 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Widget : heure et prochaine alarme, solde MT5 et PNL total du jour, puis l'ajout rapide. -->
+<!-- Widget transparent : heure (adaptée à la hauteur), date et prochaine alarme, solde MT5, PNL
+     total et scores de santé, puis l'ajout rapide. Texte blanc ombré pour rester lisible sur le
+     fond d'écran. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_bg"
     android:orientation="vertical"
-    android:padding="6dp">
+    android:padding="4dp">
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="10dp"
-        android:paddingEnd="10dp">
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp">
         <LinearLayout
             android:id="@+id/glance_time"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1.15"
+            android:gravity="center_vertical"
             android:orientation="vertical">
             <TextClock
                 android:id="@+id/glance_clock"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:autoSizeMaxTextSize="72sp"
+                android:autoSizeMinTextSize="30sp"
+                android:autoSizeStepGranularity="2sp"
+                android:autoSizeTextType="uniform"
+                android:fontFamily="sans-serif-light"
                 android:format12Hour="HH:mm"
                 android:format24Hour="HH:mm"
+                android:gravity="start|bottom"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:textColor="#1B1400"
-                android:textSize="34sp"
-                android:textStyle="bold" />
-            <TextClock
-                android:id="@+id/glance_date"
+            android:shadowColor="#B3000000"
+            android:shadowDy="1"
+            android:shadowRadius="5"
+                android:textColor="#FFFFFFFF" />
+            <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:format12Hour="EEE d MMM"
-                android:format24Hour="EEE d MMM"
-                android:maxLines="1"
-                android:textColor="#6B5E3A"
-                android:textSize="12sp" />
-            <TextView
-                android:id="@+id/glance_alarm"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:maxLines="1"
-                android:text="Prochaine alarme"
-                android:textColor="#1B1400"
-                android:textSize="13sp"
-                android:textStyle="bold" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+                <TextClock
+                    android:id="@+id/glance_date"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:format12Hour="EEE d MMM"
+                    android:format24Hour="EEE d MMM"
+                    android:maxLines="1"
+                    android:shadowColor="#B3000000"
+                    android:shadowDy="1"
+                    android:shadowRadius="5"
+                    android:textColor="#F2FFFFFF"
+                    android:textSize="13sp" />
+                <ImageView
+                    android:id="@+id/glance_alarm_icon"
+                    android:layout_width="13dp"
+                    android:layout_height="13dp"
+                    android:layout_marginStart="9dp"
+                    android:layout_marginEnd="3dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/widget_alarm" />
+                <TextView
+                    android:id="@+id/glance_alarm"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:shadowColor="#B3000000"
+                    android:shadowDy="1"
+                    android:shadowRadius="5"
+                    android:text="lun. 06:30"
+                    android:textColor="#F2FFFFFF"
+                    android:textSize="13sp" />
+            </LinearLayout>
         </LinearLayout>
         <LinearLayout
             android:id="@+id/glance_mt5"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
+            android:layout_marginStart="10dp"
             android:layout_weight="1"
             android:gravity="end"
             android:orientation="vertical">
@@ -63,28 +94,47 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="MT5 · Solde"
-                android:textColor="#1B1400"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+                android:shadowColor="#B3000000"
+                android:shadowDy="1"
+                android:shadowRadius="5"
+                android:text="MT5  –"
+                android:textColor="#FFFFFFFF"
+                android:textSize="16sp" />
             <TextView
                 android:id="@+id/glance_pnl"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
                 android:ellipsize="end"
-                android:maxLines="2"
                 android:gravity="end"
+                android:maxLines="1"
+                android:shadowColor="#B3000000"
+                android:shadowDy="1"
+                android:shadowRadius="5"
                 android:text="PNL total"
-                android:textColor="#0B7A3B"
-                android:textSize="13sp"
-                android:textStyle="bold" />
+                android:textColor="#FFFFFFFF"
+                android:textSize="14sp" />
+            <TextView
+                android:id="@+id/glance_health"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:shadowColor="#B3000000"
+                android:shadowDy="1"
+                android:shadowRadius="5"
+                android:text="Sommeil · Énergie"
+                android:textColor="#F2FFFFFF"
+                android:textSize="12.5sp" />
         </LinearLayout>
     </LinearLayout>
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="44dp"
+        android:layout_height="36dp"
+        android:layout_marginTop="2dp"
         android:orientation="horizontal">
-        <TextView
+        <LinearLayout
             android:id="@+id/quick_task"
             android:layout_width="0dp"
             android:layout_height="match_parent"
@@ -92,12 +142,22 @@
             android:layout_weight="1"
             android:background="@drawable/widget_pill"
             android:gravity="center"
-            android:maxLines="1"
-            android:text="@string/quick_task"
-            android:textColor="#1B1400"
-            android:textSize="14sp"
-            android:textStyle="bold" />
-        <TextView
+            android:orientation="horizontal">
+            <ImageView
+                android:layout_width="15dp"
+                android:layout_height="15dp"
+                android:layout_marginEnd="5dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/widget_add" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:text="@string/quick_task"
+                android:textColor="#FFFFFFFF"
+                android:textSize="12.5sp" />
+        </LinearLayout>
+        <LinearLayout
             android:id="@+id/quick_voice"
             android:layout_width="0dp"
             android:layout_height="match_parent"
@@ -105,12 +165,22 @@
             android:layout_weight="1"
             android:background="@drawable/widget_pill"
             android:gravity="center"
-            android:maxLines="1"
-            android:text="@string/quick_voice"
-            android:textColor="#1B1400"
-            android:textSize="14sp"
-            android:textStyle="bold" />
-        <TextView
+            android:orientation="horizontal">
+            <ImageView
+                android:layout_width="15dp"
+                android:layout_height="15dp"
+                android:layout_marginEnd="5dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/widget_mic" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:text="@string/quick_voice"
+                android:textColor="#FFFFFFFF"
+                android:textSize="12.5sp" />
+        </LinearLayout>
+        <LinearLayout
             android:id="@+id/quick_buy"
             android:layout_width="0dp"
             android:layout_height="match_parent"
@@ -118,12 +188,22 @@
             android:layout_weight="1"
             android:background="@drawable/widget_pill"
             android:gravity="center"
-            android:maxLines="1"
-            android:text="@string/quick_buy"
-            android:textColor="#1B1400"
-            android:textSize="14sp"
-            android:textStyle="bold" />
-        <TextView
+            android:orientation="horizontal">
+            <ImageView
+                android:layout_width="15dp"
+                android:layout_height="15dp"
+                android:layout_marginEnd="5dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/widget_cart" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:text="@string/quick_buy"
+                android:textColor="#FFFFFFFF"
+                android:textSize="12.5sp" />
+        </LinearLayout>
+        <LinearLayout
             android:id="@+id/quick_note"
             android:layout_width="0dp"
             android:layout_height="match_parent"
@@ -131,10 +211,20 @@
             android:layout_weight="1"
             android:background="@drawable/widget_pill"
             android:gravity="center"
-            android:maxLines="1"
-            android:text="@string/quick_note"
-            android:textColor="#1B1400"
-            android:textSize="14sp"
-            android:textStyle="bold" />
+            android:orientation="horizontal">
+            <ImageView
+                android:layout_width="15dp"
+                android:layout_height="15dp"
+                android:layout_marginEnd="5dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/widget_edit" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:text="@string/quick_note"
+                android:textColor="#FFFFFFFF"
+                android:textSize="12.5sp" />
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>
