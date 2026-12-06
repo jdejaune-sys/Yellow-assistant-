@@ -49,7 +49,7 @@ import org.json.JSONObject;
 public class Main extends Activity {
     static final String ORIGIN = "https://jour.invalid";
     static final List<String> ASSETS =
-            Arrays.asList("/index.html", "/dates.js", "/app.js", "/style.css","/franprix.png","/lidl.png");
+            Arrays.asList("/index.html", "/dates.js", "/app.js", "/style.css","/franprix.png","/lidl.png","/deezer.png","/redtv.png","/gymglish.png","/duocards.png");
     static final int REQ_FILE_CHOOSER = 11;
     static final int REQ_IMPORT_DOC = 12;
     static final int REQ_DICTATION = 13;
@@ -520,11 +520,20 @@ public class Main extends Activity {
             player.prepare();
             playbackDialog = new android.app.AlertDialog.Builder(this)
                     .setTitle("Lecture du message vocal")
-                    .setPositiveButton("Fermer", null).create();
+                    .setPositiveButton("Fermer", null)
+                    .setNeutralButton("Pause", null)
+                    .setNegativeButton("+ 10 s", null).create();
             final android.app.AlertDialog dialog = playbackDialog;
             dialog.setOnDismissListener(d -> { player.release(); playbackDialog = null; });
-            player.setOnCompletionListener(mp -> dialog.dismiss());
             dialog.show();
+            android.widget.Button toggle=dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL);
+            toggle.setOnClickListener(v -> {
+                if (player.isPlaying()) { player.pause(); toggle.setText("Lecture"); }
+                else { player.start(); toggle.setText("Pause"); }
+            });
+            dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v ->
+                    player.seekTo(Math.min(player.getDuration(),player.getCurrentPosition()+10000), android.media.MediaPlayer.SEEK_CLOSEST));
+            player.setOnCompletionListener(mp -> { mp.seekTo(0); toggle.setText("Lecture"); });
             player.start();
         } catch (Exception e) {
             if (playbackDialog != null) playbackDialog.dismiss(); else player.release();
@@ -767,17 +776,25 @@ public class Main extends Activity {
                     .getStringSet("hidden", java.util.Collections.emptySet());
             JSONArray out = new JSONArray();
             try (Cursor rows = getContentResolver().query(CalendarContract.Calendars.CONTENT_URI,
-                    new String[]{"_id","calendar_displayName","account_name"}, "visible=1", null, "calendar_displayName")) {
+                    new String[]{"_id","calendar_displayName","account_name"}, null, null, "account_name, calendar_displayName")) {
                 while (rows != null && rows.moveToNext()) out.put(new JSONArray().put(rows.getString(0))
                         .put(rows.getString(1)).put(rows.getString(2)).put(!hidden.contains(rows.getString(0))));
             } catch (Exception e) { return "null"; }
             return out.toString();
         }
-        @JavascriptInterface public void showCalendar(String id, boolean show) {
-            android.content.SharedPreferences prefs = getSharedPreferences("calendarView",0);
-            java.util.Set<String> ids = new java.util.HashSet<>(prefs.getStringSet("hidden", java.util.Collections.emptySet()));
-            if (show) ids.remove(id); else ids.add(id);
-            prefs.edit().putStringSet("hidden",ids).apply();
+        @JavascriptInterface public boolean saveCalendarVisibility(String choices) {
+            android.content.SharedPreferences prefs=getSharedPreferences("calendarView",0);
+            java.util.Set<String> hidden=new java.util.HashSet<>(prefs.getStringSet("hidden",java.util.Collections.emptySet()));
+            try {
+                JSONObject selection=new JSONObject(choices);
+                java.util.Iterator<String> ids=selection.keys();
+                while(ids.hasNext()) {
+                    String id=ids.next();
+                    if(!id.matches("[0-9]+")) return false;
+                    if(selection.getBoolean(id)) hidden.remove(id); else hidden.add(id);
+                }
+                return prefs.edit().putStringSet("hidden",hidden).commit();
+            } catch (org.json.JSONException e) { return false; }
         }
         @JavascriptInterface public String monthEvents(long start, long end) {
             if (end <= start || end-start > 35L*86400000L) return "[]";
@@ -888,6 +905,10 @@ public class Main extends Activity {
 
         /** Applications que la page peut ouvrir : identifiant → paquet (déclaré dans queries). */
         private String appPackage(String id) {
+            if ("deezer".equals(id)) return "deezer.android.app";
+            if ("redtv".equals(id)) return "com.sfr.android.redtv";
+            if ("gymglish".equals(id)) return "com.gymglish.ggmobile";
+            if ("duocards".equals(id)) return "com.duocards.app";
             if ("lidl".equals(id)) return "com.lidl.eci.lidlplus";
             if ("wallet".equals(id)) return "com.google.android.apps.walletnfcrel";
             return null;

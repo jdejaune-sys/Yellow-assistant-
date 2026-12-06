@@ -942,7 +942,9 @@ function home() {
   ibtn(actions, "mic", "Dicter", () => quick("voice"));
   ibtn(actions, "note", "Note", () => editNote(newNote()));
   agenda();
-  btn(card("Podcasts et actualités","","headphones","var(--green)"),"À la une · Français et anglais",()=>shortShows());
+  const podcastCard=card("Podcasts et actualités","","headphones","var(--green)");
+  btn(podcastCard,"À la une · Français et anglais",()=>shortShows());
+  podcastShortcuts(podcastCard);
   healthCard();
   mt5Card();
   briefingCard();
@@ -1889,6 +1891,22 @@ const SHORT_SHOWS = [
   ["À la une","franceinfo"],["Top headlines","BBC News"]
 ];
 let shortTicket=0, newsCategory=7;
+function appShortcut(parent,id,label,asset=id) {
+  const b=btn(parent,"",()=>{
+    const result=Device.openApp(id);
+    if(result==="store") toast(label+" est disponible sur le Play Store.");
+    else if(result) toast(result);
+  },"app-shortcut");
+  const img=put(b,"img");
+  img.alt=""; img.src=asset+".png";
+  put(b,"span",label);
+}
+function podcastShortcuts(parent) {
+  const media=put(parent,"div","","shortcut-pair");
+  appShortcut(media,"deezer","Deezer"); appShortcut(media,"redtv","RED TV");
+  const languages=put(parent,"div","","shortcut-pair");
+  appShortcut(languages,"gymglish","Gymglish"); appShortcut(languages,"duocards","DuoCards");
+}
 function shortShows(category=7) {
   const view=openBox("Podcasts et actualités");
   const english=[4,5,6,8].includes(category);
@@ -1939,6 +1957,7 @@ function routineCard() {
   const c = card("Routine du matin", "", "headphones", "var(--green)");
   c.id = "routine";
   btn(c,"Podcasts et titres du jour",()=>shortShows(),"primary");
+  podcastShortcuts(c);
   if (!db.podcasts.length)
     put(
       c,
@@ -2090,11 +2109,17 @@ function monthlyCalendar() {
   btn(c,"Agendas affichés",()=>{
     const f=openBox("Agendas affichés");
     if (!calendars.length) put(f,"p","Aucun agenda synchronisé sur ce téléphone.");
+    const choices=[];
     for (const [id,name,account,shown] of calendars) {
       const box=field(f,[name,account].filter(Boolean).join(" · "),shown,"checkbox");
-      box.onchange=()=>{ Device.showCalendar(id,box.checked); render(); };
+      choices.push([id,box]);
     }
-    btn(f,"Terminé",closeBox);
+    btn(f,"Appliquer",()=>{
+      const selection=Object.fromEntries(choices.map(([id,box])=>[id,box.checked]));
+      if(!Device.saveCalendarVisibility(JSON.stringify(selection))) { toast("Impossible d’enregistrer la sélection."); return; }
+      closeBox(); render();
+    },"primary");
+    btn(f,"Annuler",closeBox);
   });
   const start = dayAt(1), end = dayAt(1); end.setMonth(month+1);
   const data = JSON.parse(Device.monthEvents(+start-86400000,+end+86400000));
@@ -2646,6 +2671,27 @@ function voiceSaved(noteId, id) {
   render();
   toast("Message vocal enregistré");
 }
+function cleanNoteFiles(blocks) {
+  for (const b of blocks) {
+    if (!["audio","image"].includes(b.type) || db.notes.some(n=>n.blocks.some(other=>other.type===b.type && other.id===b.id))) continue;
+    if (b.type==="audio") Device.deleteDoc(b.id);
+    else photos().then(dbi=>dbi.transaction("images","readwrite").objectStore("images").delete(b.id))
+      .catch(()=>toast("Nettoyage de l’image indisponible"));
+  }
+}
+function blockTrash(parent,n,b) {
+  const label={audio:"le message vocal",texte:"le texte",dessin:"le dessin",manuscrit:"l’écriture manuscrite",case:"la case",image:"l’image"}[b.type] || "cet élément";
+  round(parent,"trash","Supprimer "+label,()=>{
+    const f=openBox("Supprimer "+label+" ?");
+    btn(f,"Annuler",closeBox);
+    btn(f,"Supprimer",()=>{
+      const original=n.blocks;
+      n.blocks=original.filter(block=>block!==b);
+      if(!save()) { n.blocks=original; return; }
+      cleanNoteFiles([b]); closeBox(); render();
+    },"primary");
+  });
+}
 function deleteNote(n) {
   const f = openBox("Supprimer la note ?");
   put(f, "p", n.title || NOTE_TYPES[n.kind]);
@@ -2654,13 +2700,7 @@ function deleteNote(n) {
     const before = db.notes;
     db.notes = before.filter(note => note.id !== n.id);
     if (!save()) { db.notes = before; return; }
-    for (const b of n.blocks) if (b.type === "audio") Device.deleteDoc(b.id);
-    const ids = n.blocks.filter(b => b.type === "image" &&
-      !db.notes.some(other => other.blocks.some(block => block.type === "image" && block.id === b.id))).map(b => b.id);
-    if (ids.length) photos().then(dbi => {
-      const store = dbi.transaction("images", "readwrite").objectStore("images");
-      for (const id of ids) store.delete(id);
-    }).catch(() => toast("Nettoyage des images indisponible"));
+    cleanNoteFiles(n.blocks);
     closeBox();
     go("Organiser", "Notes");
   }, "primary");
@@ -2697,7 +2737,9 @@ function noteEditor() {
   if (n.kind === "voice") {
     btn(c, "Enregistrer un message vocal", () => Device.recordVoice(n.id), "primary");
     n.blocks.filter(b => b.type === "audio").forEach((b, i) => {
-      btn(c, "Écouter le message " + (i + 1), () => Device.playVoice(b.id));
+      const controls=row(c);
+      btn(controls, "Écouter le message " + (i + 1), () => Device.playVoice(b.id));
+      blockTrash(controls,n,b);
     });
     return;
   }
@@ -2732,6 +2774,7 @@ function noteEditor() {
     } else if (b.type === "audio") btn(p,"Écouter le message vocal",()=>Device.playVoice(b.id));
     else if (b.type === "image") displayPhoto(p, b.id).catch(() => toast("Image indisponible"));
     else drawPad(p, b);
+    blockTrash(p,n,b);
   }
   const r = row(c);
   btn(r,"+ Message vocal",()=>Device.recordVoice(n.id));
@@ -2865,18 +2908,6 @@ function shopping() {
   ibtn(a, "plus", "Ajouter", add, "primary");
   ibtn(a, "tag", "Rayons", catsBox);
   btn(a, manageGoods ? "Terminé" : "Gérer", () => { manageGoods = !manageGoods; render(); });
-  // Raccourci vers l’application Lidl Plus (catalogues, coupons), ou sa page du Play Store.
-  ibtn(
-    a,
-    "open",
-    Device.appInstalled("lidl") ? "Lidl Plus" : "Installer Lidl Plus",
-    () => {
-      const r = Device.openApp("lidl");
-      if (r === "store") toast("Lidl Plus n’est pas installée : page du Play Store ouverte");
-      else if (r) toast(r);
-    },
-    "lidl",
-  );
   const todo = db.goods.filter((x) => visible(x) && !x.bought);
   if (!todo.length) put(c, "p", "Liste vide.", "muted");
   for (const [id, xs] of byCat(todo)) {
@@ -2922,7 +2953,10 @@ function shopping() {
   }
   const checkout = card("En caisse", "", "cart", "var(--green)");
   for (const [name,code,brand] of [["Lidl Plus",db.lidlQr,"lidl"],["Franprix",db.franprixBarcode,"franprix"]]) {
-    if (!/^data:image\/png;base64,/.test(code || "")) continue;
+    if (!/^data:image\/png;base64,/.test(code || "")) {
+      if (brand==="lidl") appShortcut(checkout,"lidl","Ouvrir Lidl Plus");
+      continue;
+    }
     const toggle=btn(checkout,"",()=>show(!expanded),"store-card "+brand);
     const logo=put(toggle,"img","","store-logo");
     logo.src=brand+".png"; logo.alt=name;
@@ -2936,6 +2970,7 @@ function shopping() {
       toggle.setAttribute("aria-label",(open?"Replier":"Afficher")+" la carte "+name);
     }
     show(false);
+    if (brand==="lidl") appShortcut(checkout,"lidl","Ouvrir Lidl Plus");
   }
   ibtn(checkout, "open", "Google Pay · Wallet", () => {
     const result = Device.openApp("wallet");

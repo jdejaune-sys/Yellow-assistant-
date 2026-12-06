@@ -1522,3 +1522,7 @@ button.lidl {
 .franprix .store-logo { height:32px; }
 .store-card .loyalty-qr { margin:0 auto; }
 .store-card [hidden] { display:none; }
+
+.shortcut-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:8px; }
+.app-shortcut { display:flex; align-items:center; justify-content:flex-start; gap:9px; min-height:46px; }
+.app-shortcut img { width:32px; height:32px; border-radius:8px; object-fit:contain; }
