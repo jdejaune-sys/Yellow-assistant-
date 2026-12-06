@@ -472,6 +472,111 @@ public class Main extends Activity {
     private android.app.AlertDialog recordingDialog;
     private android.app.AlertDialog playbackDialog;
 
+    private static String audioTime(long ms) {
+        long seconds = ms / 1000;
+        return String.format(Locale.FRANCE, "%d:%02d", seconds / 60, seconds % 60);
+    }
+
+    private final class AudioControls extends android.widget.LinearLayout {
+        final android.widget.ImageButton toggle = new android.widget.ImageButton(Main.this);
+        final android.widget.SeekBar bar = new android.widget.SeekBar(Main.this);
+        final android.widget.TextView time = new android.widget.TextView(Main.this);
+        AudioControls(boolean recording) {
+            super(Main.this);
+            setOrientation(VERTICAL);
+            int pad = (int)(12 * getResources().getDisplayMetrics().density);
+            setPadding(pad, pad, pad, pad);
+            android.widget.LinearLayout row = new android.widget.LinearLayout(Main.this);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            addView(row);
+            row.addView(toggle);
+            row.addView(bar, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
+            bar.setContentDescription(recording ? "Niveau du microphone" : "Position de lecture");
+            if (recording) {
+                bar.setThumb(null);
+                bar.setMax(100);
+                bar.setEnabled(false);
+            }
+            addView(time);
+            state(true, recording);
+        }
+        void state(boolean active, boolean recording) {
+            toggle.setImageResource(active ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play);
+            toggle.setContentDescription(active ? "Pause" : recording ? "Reprendre l’enregistrement" : "Lecture");
+        }
+    }
+
+    /** Historique compact du signal, figé pendant les pauses. */
+    private final class VoiceWave extends View {
+        final android.graphics.Paint ink = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        final float[] peaks = new float[72];
+        int next, size;
+        VoiceWave() {
+            super(Main.this);
+            ink.setColor(0xff168165);
+            ink.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            setContentDescription("Forme d’onde de l’enregistrement");
+        }
+        void sample(int amplitude) {
+            peaks[next] = (float)Math.sqrt(amplitude / 32768.0);
+            next = (next + 1) % peaks.length;
+            size = Math.min(size + 1, peaks.length);
+            invalidate();
+        }
+        @Override protected void onDraw(android.graphics.Canvas canvas) {
+            float step = getWidth() / (float) peaks.length;
+            float mid = getHeight() / 2f;
+            ink.setStrokeWidth(Math.max(1f, step * 0.6f));
+            for (int i = 0; i < size; i++) {
+                float peak = peaks[(next - size + i + peaks.length) % peaks.length];
+                float height = Math.max(1f, peak * mid * 0.9f);
+                canvas.drawLine((i + 0.5f)*step, mid-height, (i + 0.5f)*step, mid+height, ink);
+            }
+        }
+    }
+
+    private void showRecordingControls() {
+        AudioControls ui = new AudioControls(true);
+        android.widget.LinearLayout row = (android.widget.LinearLayout) ui.bar.getParent();
+        row.removeView(ui.bar);
+        VoiceWave wave = new VoiceWave();
+        row.addView(wave, new android.widget.LinearLayout.LayoutParams(0,
+                (int)(40 * getResources().getDisplayMetrics().density), 1));
+        android.widget.Chronometer timer = new android.widget.Chronometer(this);
+        ui.removeView(ui.time);
+        ui.addView(timer);
+        timer.setBase(android.os.SystemClock.elapsedRealtime());
+        timer.start();
+        final long[] pausedAt = {0};
+        ui.toggle.setOnClickListener(v -> {
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (pausedAt[0] == 0) {
+                recorder.pause();
+                pausedAt[0] = now;
+                timer.stop();
+            } else {
+                recorder.resume();
+                timer.setBase(timer.getBase() + now - pausedAt[0]);
+                pausedAt[0] = 0;
+                timer.start();
+            }
+            ui.state(pausedAt[0] == 0, true);
+        });
+        recordingDialog = new android.app.AlertDialog.Builder(this)
+                .setTitle("Message vocal").setView(ui)
+                .setPositiveButton("Terminer", (d,w) -> finishVoice(true))
+                .setNegativeButton("Annuler", (d,w) -> finishVoice(false))
+                .setOnCancelListener(d -> finishVoice(false)).show();
+        recordingDialog.setCanceledOnTouchOutside(false);
+        ui.post(new Runnable() {
+            public void run() {
+                if (!ui.isAttachedToWindow() || recorder == null) return;
+                if (pausedAt[0] == 0) wave.sample(recorder.getMaxAmplitude());
+                ui.postDelayed(this, 120);
+            }
+        });
+    }
+
     private void startVoice(int note) {
         if (recorder != null) return;
         voiceNote = note;
@@ -488,12 +593,7 @@ public class Main extends Activity {
             recorder.setOutputFile(new File(getFilesDir(), voiceId).getPath());
             recorder.prepare();
             recorder.start();
-            recordingDialog = new android.app.AlertDialog.Builder(this)
-                    .setTitle("Enregistrement en cours")
-                    .setPositiveButton("Terminer", (d,w) -> finishVoice(true))
-                    .setNegativeButton("Annuler", (d,w) -> finishVoice(false))
-                    .setOnCancelListener(d -> finishVoice(false)).show();
-            recordingDialog.setCanceledOnTouchOutside(false);
+            showRecordingControls();
         } catch (Exception e) {
             finishVoice(false);
             js("toast('Microphone indisponible')");
@@ -518,23 +618,45 @@ public class Main extends Activity {
         try {
             player.setDataSource(new File(getFilesDir(), id).getPath());
             player.prepare();
+            AudioControls ui = new AudioControls(false);
+            int duration = player.getDuration();
+            ui.bar.setMax(duration);
+            ui.bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+                public void onProgressChanged(android.widget.SeekBar bar, int pos, boolean user) {
+                    if (user) player.seekTo(pos, android.media.MediaPlayer.SEEK_CLOSEST);
+                }
+                public void onStartTrackingTouch(android.widget.SeekBar bar) {}
+                public void onStopTrackingTouch(android.widget.SeekBar bar) {}
+            });
             playbackDialog = new android.app.AlertDialog.Builder(this)
-                    .setTitle("Lecture du message vocal")
+                    .setTitle("Message vocal").setView(ui)
                     .setPositiveButton("Fermer", null)
-                    .setNeutralButton("Pause", null)
                     .setNegativeButton("+ 10 s", null).create();
             final android.app.AlertDialog dialog = playbackDialog;
-            dialog.setOnDismissListener(d -> { player.release(); playbackDialog = null; });
+            final Runnable refresh = new Runnable() {
+                public void run() {
+                    if (!dialog.isShowing()) return;
+                    int position = player.getCurrentPosition();
+                    if (!ui.bar.isPressed()) ui.bar.setProgress(position);
+                    ui.time.setText(audioTime(position) + " / " + audioTime(duration));
+                    ui.postDelayed(this, 200);
+                }
+            };
+            dialog.setOnDismissListener(d -> {
+                ui.removeCallbacks(refresh);
+                player.release();
+                playbackDialog = null;
+            });
             dialog.show();
-            android.widget.Button toggle=dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL);
-            toggle.setOnClickListener(v -> {
-                if (player.isPlaying()) { player.pause(); toggle.setText("Lecture"); }
-                else { player.start(); toggle.setText("Pause"); }
+            ui.toggle.setOnClickListener(v -> {
+                if (player.isPlaying()) player.pause(); else player.start();
+                ui.state(player.isPlaying(), false);
             });
             dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v ->
-                    player.seekTo(Math.min(player.getDuration(),player.getCurrentPosition()+10000), android.media.MediaPlayer.SEEK_CLOSEST));
-            player.setOnCompletionListener(mp -> { mp.seekTo(0); toggle.setText("Lecture"); });
+                    player.seekTo(Math.min(duration,player.getCurrentPosition()+10000), android.media.MediaPlayer.SEEK_CLOSEST));
+            player.setOnCompletionListener(mp -> { mp.seekTo(0); ui.state(false, false); });
             player.start();
+            ui.post(refresh);
         } catch (Exception e) {
             if (playbackDialog != null) playbackDialog.dismiss(); else player.release();
             js("toast('Lecture du message impossible')");

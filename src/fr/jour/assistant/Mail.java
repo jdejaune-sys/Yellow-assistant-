@@ -296,6 +296,7 @@ final class Mail {
                     continue;
                 }
                 try (Imap imap = connect(c, a, null)) {
+                    imap.capability();
                     String trash = imap.trashFolder();
                     imap.select("INBOX");
                     List<Long> uids = new ArrayList<>();
@@ -309,8 +310,8 @@ final class Mail {
                         done.add(p[0] + ":" + p[1] + ":" + p[2]);
                     }
                     if (!uids.isEmpty()) imap.moveToTrash(uids, trash);
-                    imap.logout();
                     for (String id : done) deleted.put(id);
+                    imap.logout();
                 } catch (Exception ex) {
                     String m = explain(ex, a.optString("provider"));
                     error = m.equals("Relève impossible") ? "Suppression impossible" : m;

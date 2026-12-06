@@ -159,17 +159,19 @@ final class Imap implements Closeable {
      * corbeille, ils sont effacés.
      */
     void moveToTrash(List<Long> uids, String trash) throws IOException {
+        if (uids.isEmpty()) return;
+        if (trash == null) throw new Refused("Corbeille introuvable dans la boîte d’origine");
+        if (!can("MOVE") && !can("UIDPLUS"))
+            throw new Refused("Le serveur ne permet pas de déplacer uniquement les mails sélectionnés");
         StringBuilder set = new StringBuilder();
         for (Long u : uids) set.append(set.length() > 0 ? "," : "").append(u);
-        if (trash != null) {
-            if (can("MOVE")) {
-                run("UID MOVE " + set + " ", astring(trash));
-                return;
-            }
-            run("UID COPY " + set + " ", astring(trash));
+        if (can("MOVE")) {
+            run("UID MOVE " + set + " ", astring(trash));
+            return;
         }
+        run("UID COPY " + set + " ", astring(trash));
         run("UID STORE " + set + " +FLAGS.SILENT (\\Deleted)");
-        run(can("UIDPLUS") ? "UID EXPUNGE " + set : "EXPUNGE");
+        run("UID EXPUNGE " + set);
     }
 
     /** UID SEARCH : liste des UID correspondant aux critères. */

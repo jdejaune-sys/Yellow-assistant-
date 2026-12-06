@@ -430,7 +430,7 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   check("V10 : tuile solde et positions en cours " + tileV10, tileV10.includes("200 988 $") && tileV10.includes("En cours +247 $ · 2 pos.") && !tileV10.includes("+958 $"));
   await page.locator(".tiles").first().screenshot({ path: OUT + "/tuiles.png" });
   const v10Sum = (await page.locator("#mt5").textContent()).replace(/\s/g, " ");
-  check("V10 : petit résumé " + v10Sum.slice(0, 140), v10Sum.includes("Positions en cours+247 $2 positions ouvertes") && v10Sum.includes("Fermées aujourd’hui+958 $Semaine +4 251 $") && v10Sum.includes("Pause : spread trop large") && !v10Sum.includes("201 235 $") && (await page.locator("#mt5 .mt5-sum .pos").count()) === 2);
+  check("V10 : petit résumé " + v10Sum.slice(0, 140), v10Sum.includes("Positions en cours+247 $2 positions ouvertes") && v10Sum.includes("Clôturé Claude V10+958 $Semaine +4 251 $") && v10Sum.includes("Pause : spread trop large") && !v10Sum.includes("201 235 $") && (await page.locator("#mt5 .mt5-sum .pos").count()) === 2);
   await page.locator("#mt5").screenshot({ path: OUT + "/mt5-resume.png" });
   await page.locator("#mt5 button", { hasText: "Voir le détail" }).click();
   const mt5Text = (await page.locator("#mt5").textContent()).replace(/\s/g, " ");

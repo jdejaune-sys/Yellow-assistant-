@@ -19,6 +19,9 @@ import android.health.connect.datatypes.RestingHeartRateRecord;
 import android.health.connect.datatypes.SleepSessionRecord;
 import android.health.connect.datatypes.StepsRecord;
 import android.health.connect.datatypes.WeightRecord;
+import android.health.connect.datatypes.BodyTemperatureRecord;
+import android.health.connect.datatypes.SkinTemperatureRecord;
+import android.health.connect.datatypes.HeartRateVariabilityRmssdRecord;
 import android.os.Build;
 import android.os.OutcomeReceiver;
 import java.time.Duration;
@@ -51,6 +54,9 @@ final class Health {
         "android.permission.health.READ_EXERCISE",
         "android.permission.health.READ_WEIGHT",
         "android.permission.health.READ_OXYGEN_SATURATION",
+        "android.permission.health.READ_HEART_RATE_VARIABILITY",
+        "android.permission.health.READ_BODY_TEMPERATURE",
+        "android.permission.health.READ_SKIN_TEMPERATURE",
     };
     static final String BACKGROUND = "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND";
 
@@ -64,9 +70,10 @@ final class Health {
 
     /** Permissions à demander : lecture des données, et lecture en arrière-plan si possible. */
     static String[] request() {
-        String[] all = new String[PERMISSIONS.length + 1];
-        System.arraycopy(PERMISSIONS, 0, all, 0, PERMISSIONS.length);
-        all[PERMISSIONS.length] = BACKGROUND;
+        int count = Build.VERSION.SDK_INT >= 35 ? PERMISSIONS.length : PERMISSIONS.length - 1;
+        String[] all = new String[count + 1];
+        System.arraycopy(PERMISSIONS, 0, all, 0, count);
+        all[count] = BACKGROUND;
         return all;
     }
 
@@ -76,7 +83,7 @@ final class Health {
             boolean ok = available(c);
             int count = 0;
             if (ok) for (String p : PERMISSIONS) if (granted(c, p)) count++;
-            s.put("available", ok).put("granted", count).put("total", PERMISSIONS.length);
+            s.put("available", ok).put("granted", count).put("total", request().length - 1);
             s.put("android", Build.VERSION.SDK_INT);
         } catch (Exception ignored) {
         }
@@ -173,6 +180,7 @@ final class Health {
         long other;
         long awake;
         long inBed;
+        long firstSleep = Long.MAX_VALUE;
         boolean stages;
 
         long asleep() {
@@ -222,7 +230,7 @@ final class Health {
                 if (n == null) nights.put(day, n = new Night());
                 n.start = Math.min(n.start, s.getStartTime().toEpochMilli());
                 n.end = Math.max(n.end, s.getEndTime().toEpochMilli());
-                long session = Duration.between(s.getStartTime(), s.getEndTime()).toMinutes();
+                long session = Duration.between(s.getStartTime(), s.getEndTime()).toMillis();
                 n.inBed += session;
                 List<SleepSessionRecord.Stage> stages = s.getStages();
                 if (stages == null || stages.isEmpty()) {
@@ -231,8 +239,14 @@ final class Health {
                 }
                 n.stages = true;
                 for (SleepSessionRecord.Stage st : stages) {
-                    long m = Duration.between(st.getStartTime(), st.getEndTime()).toMinutes();
-                    switch (st.getType()) {
+                    long m = Duration.between(st.getStartTime(), st.getEndTime()).toMillis();
+                    int type = st.getType();
+                    if (type == SleepSessionRecord.StageType.STAGE_TYPE_SLEEPING ||
+                        type == SleepSessionRecord.StageType.STAGE_TYPE_SLEEPING_LIGHT ||
+                        type == SleepSessionRecord.StageType.STAGE_TYPE_SLEEPING_DEEP ||
+                        type == SleepSessionRecord.StageType.STAGE_TYPE_SLEEPING_REM)
+                        n.firstSleep = Math.min(n.firstSleep, st.getStartTime().toEpochMilli());
+                    switch (type) {
                         case SleepSessionRecord.StageType.STAGE_TYPE_SLEEPING_DEEP:
                             n.deep += m;
                             break;
@@ -243,15 +257,25 @@ final class Health {
                             n.light += m;
                             break;
                         case SleepSessionRecord.StageType.STAGE_TYPE_SLEEPING:
-                        case SleepSessionRecord.StageType.STAGE_TYPE_UNKNOWN:
                             n.other += m;
+                            break;
+                        case SleepSessionRecord.StageType.STAGE_TYPE_UNKNOWN:
                             break;
                         default:
                             n.awake += m;
                     }
                 }
             }
-            for (Night n : nights.values()) sleepWeek.put(n.asleep());
+            for (Night n : nights.values()) {
+                // Additionner avant de convertir : les phases durent souvent moins d’une minute.
+                n.deep = Math.round(n.deep / 60000.0);
+                n.light = Math.round(n.light / 60000.0);
+                n.rem = Math.round(n.rem / 60000.0);
+                n.awake = Math.round(n.awake / 60000.0);
+                n.other = Math.round(n.other / 60000.0);
+                n.inBed = Math.round(n.inBed / 60000.0);
+                sleepWeek.put(n.asleep());
+            }
             if (!nights.isEmpty() && !nights.lastKey().isBefore(today.minusDays(1)))
                 last = nights.lastEntry().getValue();
             out.put("sleepWeek", sleepWeek);
@@ -298,7 +322,7 @@ final class Health {
                 if (rhr > 0) out.put("rhr", rhr).put("rhrKind", "repos");
             }
         }
-        if (rhr < 0 && last != null && granted(c, PERMISSIONS[2])) {
+        if (last != null && granted(c, PERMISSIONS[2])) {
             Long avg =
                     total(
                             hc,
@@ -306,8 +330,40 @@ final class Health {
                             Instant.ofEpochMilli(last.start),
                             Instant.ofEpochMilli(last.end));
             if (avg != null && avg > 0) {
-                rhr = avg;
-                out.put("rhr", rhr).put("rhrKind", "nuit");
+                out.getJSONObject("sleep").put("hr", avg);
+                if (rhr < 0) { rhr = avg; out.put("rhr", rhr).put("rhrKind", "nuit"); }
+            }
+        }
+        if (last != null) {
+            JSONObject night = out.getJSONObject("sleep");
+            Instant from = Instant.ofEpochMilli(last.start), to = Instant.ofEpochMilli(last.end);
+            if (last.firstSleep != Long.MAX_VALUE)
+                night.put("latency", (last.firstSleep - last.start) / 60000);
+            if (granted(c, PERMISSIONS[7])) {
+                List<HeartRateVariabilityRmssdRecord> samples = records(hc, HeartRateVariabilityRmssdRecord.class, from, to);
+                double sum = 0;
+                for (HeartRateVariabilityRmssdRecord sample : samples) sum += sample.getHeartRateVariabilityMillis();
+                if (!samples.isEmpty()) night.put("hrv", sum / samples.size());
+            }
+            if (Build.VERSION.SDK_INT >= 35 && granted(c, PERMISSIONS[9])) {
+                double sum = 0, deviations = 0;
+                int count = 0, deltaCount = 0;
+                for (SkinTemperatureRecord r : records(hc, SkinTemperatureRecord.class, from, to))
+                    for (SkinTemperatureRecord.Delta d : r.getDeltas()) {
+                        if (d.getTime().isBefore(from) || d.getTime().isAfter(to)) continue;
+                        deviations += d.getDelta().getInCelsius(); deltaCount++;
+                        if (r.getBaseline() != null) {
+                            sum += r.getBaseline().getInCelsius() + d.getDelta().getInCelsius(); count++;
+                        }
+                    }
+                if (count > 0) night.put("skin", sum / count);
+                else if (deltaCount > 0) night.put("skinDelta", deviations / deltaCount);
+            }
+            if (granted(c, PERMISSIONS[8]) && !night.has("skin")) {
+                List<BodyTemperatureRecord> samples = records(hc, BodyTemperatureRecord.class, from, to);
+                double sum = 0;
+                for (BodyTemperatureRecord sample : samples) sum += sample.getTemperature().getInCelsius();
+                if (!samples.isEmpty()) night.put("bodyTemp", sum / samples.size());
             }
         }
         if (baseline > 0) out.put("rhrBaseline", Math.round(baseline * 10) / 10.0);

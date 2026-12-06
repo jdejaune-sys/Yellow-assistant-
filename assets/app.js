@@ -1006,6 +1006,24 @@ function healthCard() {
       h.sleep.stages ? "Profond " + hm(h.sleep.deep) + " · Paradoxal " + hm(h.sleep.rem) : "",
     );
   }
+  const details = put(c, "details");
+  put(details, "summary", "Détail du sommeil");
+  const night = h.sleep || {};
+  if (st.granted < st.total) btn(details, "Autoriser les mesures de la nuit", healthConnect);
+  const stats = put(details, "div", "", "stats");
+  const duration = v => v == null ? "Indisponible" : hm(v);
+  const measure = (v, unit, decimals = 0) => v == null ? "Indisponible" :
+    Number(v).toLocaleString("fr-FR", {maximumFractionDigits: decimals}) + " " + unit;
+  stat(stats, "Horaires", night.start && night.end ? hour(night.start) + " – " + hour(night.end) : "Indisponible");
+  stat(stats, "Sommeil total", duration(night.asleep));
+  for (const [label, key] of [["Sommeil profond","deep"], ["Sommeil paradoxal","rem"], ["Éveil","awake"]])
+    stat(stats, label, duration(night.stages ? night[key] : null));
+  stat(stats, "Endormissement estimé", duration(night.latency));
+  stat(stats, "FC moyenne", measure(night.hr, "bpm"));
+  stat(stats, "VFC moyenne (RMSSD)", measure(night.hrv, "ms", 1));
+  if (night.skinDelta != null) stat(stats, "Écart de température cutanée", measure(night.skinDelta, "°C", 1));
+  if (night.skin != null || night.bodyTemp != null || night.skinDelta == null)
+    stat(stats, night.skin != null ? "Température cutanée" : "Température", measure(night.skin ?? night.bodyTemp, "°C", 1));
   if (h.steps !== undefined) {
     const st2 = stat(
       g,
@@ -1116,7 +1134,7 @@ function mt5Summary(c, s) {
     s.pos > 0 ? s.pos + (s.pos > 1 ? " positions ouvertes" : " position ouverte") : "",
   );
   if (s.pos > 0) a.querySelector("strong").className = tone(s.open);
-  const b = stat(g, "Fermées aujourd’hui", s.closedText, s.sub || "");
+  const b = stat(g, s.closedLabel || "Fermées aujourd’hui", s.closedText, s.sub || "");
   b.querySelector("strong").className = tone(s.closed);
 }
 // Détail repliable sous le résumé (choix retenu).
@@ -1134,8 +1152,55 @@ function mt5Details(c) {
   t.setAttribute("aria-expanded", String(!!db.mt5Details));
   return !!db.mt5Details;
 }
+// Le tableau est daté en heure serveur MT5 (UTC+3).
+function tradingDay(t) {
+  return new Date(t * 1000 + 3 * 3600000).toISOString().slice(0, 10);
+}
+function tradingPnl(v10, relay, basket, separate) {
+  const valid = x => x && Number.isFinite(x.day) && x.t > 0;
+  if (!valid(v10)) return valid(relay) ? {total:relay.day, cur:relay.cur} : {};
+  const day = tradingDay(v10.t);
+  if (valid(relay) && tradingDay(relay.t) === day && ["USD", "$"].includes(relay.cur)) {
+    if (separate) return {total: relay.day + v10.day, basket: relay.day, cur: relay.cur};
+    return {total: relay.day, cur: relay.cur};
+  }
+  if (basket?.date === day && Number.isFinite(basket.amount))
+    return {total: basket.amount + v10.day, basket: basket.amount, cur: v10.cur};
+  return {cur:v10.cur};
+}
+function basketForm(r) {
+  const f = openBox("PNL clôturé du panier");
+  const date = tradingDay(r.t);
+  const input = field(f, "Résultat net en dollars · " + date,
+    db.basketPnl?.date === date ? db.basketPnl.amount : "");
+  input.inputMode = "decimal";
+  btn(f, "Enregistrer", () => {
+    const value = input.value.trim().replace(",", ".");
+    if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value) || !Number.isFinite(Number(value)))
+      return toast("Saisis le gain ou la perte du panier");
+    db.basketPnl = {date, amount: Number(value)};
+    finish();
+  }, "primary");
+}
+function accountPnl(c, r) {
+  const v10 = r.src === "v10" ? r : null;
+  const relay = v10 ? accts.relay.report : r;
+  const pnl = tradingPnl(v10, relay, db.basketPnl, db.relayBasket);
+  const g = put(c, "div", "", "stats");
+  stat(g, "PNL total clôturé du jour", pnl.total == null ? "En attente du panier" : signed(pnl.total, pnl.cur),
+    v10 ? "Panier + Claude V10" : "Ensemble du compte MT5");
+  if (v10 && pnl.total == null) btn(c, "Renseigner le PNL du panier", () => basketForm(r));
+  if (v10 && db.mt5Details) {
+    stat(g, "Claude V10", v10.dayText || signed(v10.day, v10.cur));
+    if (pnl.basket != null) {
+      stat(g, "Panier", signed(pnl.basket, pnl.cur));
+      if (db.basketPnl?.date === tradingDay(r.t)) btn(c, "Modifier le PNL du panier", () => basketForm(r));
+    }
+  }
+}
 function v10Card(c, r) {
   mt5Summary(c, {
+    closedLabel: "Clôturé Claude V10",
     pos: r.pos || 0,
     open: r.open,
     openText: r.openText || signed(r.open || 0, r.cur),
@@ -1179,6 +1244,7 @@ function mt5Card() {
   const c = card("MetaTrader 5", "", "trend", "var(--green)");
   c.id = "mt5";
   const r = m?.auto;
+  if (r) accountPnl(c, r);
   if (r && r.src === "v10") return v10Card(c, r);
   if (r) {
     mt5Summary(c, {
@@ -2255,15 +2321,17 @@ function mails() {
   ibtn(tools, "plus", "Importer un texte", () => receive("", ""));
 }
 // Suppression dans les boîtes : les mails vont dans la corbeille du compte (récupérables).
-let trashToken = "";
+let trashSequence = 0;
+const pendingTrash = new Set();
 function trashMails(xs) {
-  trashToken = "t" + Date.now();
+  const trashToken = "t" + (++trashSequence);
+  pendingTrash.add(trashToken);
   closeBox();
   toast(xs.length > 1 ? "Suppression de " + xs.length + " mails…" : "Suppression…");
   Device.mailDelete(JSON.stringify(xs.map((x) => x.mailId)), trashToken);
 }
 function mailDeleted(t, json) {
-  if (t !== trashToken) return;
+  if (!pendingTrash.delete(t)) return;
   let r;
   try {
     r = JSON.parse(json);
@@ -2276,7 +2344,7 @@ function mailDeleted(t, json) {
   render();
   toast(
     r.error ||
-      (gone.size > 1 ? gone.size + " mails mis à la corbeille" : "Mail mis à la corbeille"),
+      (gone.size > 1 ? gone.size + " mails mis à la corbeille" : gone.size ? "Mail mis à la corbeille" : "Aucun mail supprimé dans la boîte d’origine"),
   );
 }
 // Sélection multiple : « Sélectionner » ou appui long sur un mail, puis suppression groupée.
@@ -2738,7 +2806,7 @@ function noteEditor() {
     btn(c, "Enregistrer un message vocal", () => Device.recordVoice(n.id), "primary");
     n.blocks.filter(b => b.type === "audio").forEach((b, i) => {
       const controls=row(c);
-      btn(controls, "Écouter le message " + (i + 1), () => Device.playVoice(b.id));
+      btn(controls, "▶  Message vocal " + (i + 1), () => Device.playVoice(b.id));
       blockTrash(controls,n,b);
     });
     return;
@@ -2771,7 +2839,7 @@ function noteEditor() {
         b.value = i.value;
         save();
       };
-    } else if (b.type === "audio") btn(p,"Écouter le message vocal",()=>Device.playVoice(b.id));
+    } else if (b.type === "audio") btn(p,"▶  Message vocal",()=>Device.playVoice(b.id));
     else if (b.type === "image") displayPhoto(p, b.id).catch(() => toast("Image indisponible"));
     else drawPad(p, b);
     blockTrash(p,n,b);
@@ -3658,6 +3726,14 @@ function accountsPage() {
     });
     const a = put(m, "div", "", "actions");
     btn(a, "Modifier l’adresse ou le mot de passe", v10Wizard, "text");
+    btn(a, accts.relay.paired ? "Code YellowBrief" : "Relier YellowBrief pour le total", mt5Wizard);
+    if (accts.relay.paired) {
+      const mode = choices(m, "Compte lu par YellowBrief", [
+        ["account", "Compte commun au panier et à V10"],
+        ["basket", "Compte du panier uniquement"]
+      ], db.relayBasket ? "basket" : "account");
+      mode.onchange = () => { db.relayBasket = mode.value === "basket"; save(); render(); };
+    }
   } else
     put(
       m,
