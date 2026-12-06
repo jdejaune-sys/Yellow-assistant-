@@ -963,6 +963,22 @@ public class Main extends Activity {
             if (hour >= 0) askNotifications();
         }
 
+        @JavascriptInterface public boolean wakeNewsEnabled() { return WakeNews.enabled(Main.this); }
+        @JavascriptInterface public void setWakeNews(boolean enabled) {
+            WakeNews.configure(Main.this, enabled);
+        }
+        @JavascriptInterface public void testWakeNews() {
+            runOnUiThread(() -> startActivity(new Intent(Main.this, WakeNews.class)));
+        }
+        @JavascriptInterface public void stopWakeNews() { stopService(new Intent(Main.this, WakeNewsPlayer.class)); }
+        @JavascriptInterface public void openRoutines() {
+            runOnUiThread(() -> {
+                Intent intent = getPackageManager().getLaunchIntentForPackage("com.samsung.android.app.routines");
+                if (intent != null) startActivity(intent);
+                else Toast.makeText(Main.this, "Ouvre Modes et routines dans les paramètres Samsung", Toast.LENGTH_LONG).show();
+            });
+        }
+
         /** Réglage du briefing, prochain envoi et prochaine alarme du téléphone. */
         @JavascriptInterface
         public String briefingInfo() {

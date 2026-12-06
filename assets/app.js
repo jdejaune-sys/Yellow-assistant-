@@ -1451,6 +1451,17 @@ function alarmPage() {
     "Les réveils sont ceux de l’application Horloge du téléphone : ils sonnent même si Yellow est fermé.",
     "muted foot",
   );
+  const news = card("Actualités à l’arrêt du réveil", "", "headphones", "var(--green)");
+  const enabled = !!Device.wakeNewsEnabled?.();
+  const activate = field(news, "Écouter le journal d’Europe 1", enabled, "checkbox");
+  activate.onchange = () => { Device.setWakeNews(activate.checked); render(); };
+  if (enabled) {
+    put(news, "p", "Une seule fois dans Modes et routines, choisis l’arrêt de ton alarme du matin comme condition. Dans « Ouvrir une application », sélectionne « Journal du réveil ».");
+    const actions = row(news);
+    btn(actions, "Ouvrir Modes et routines", () => Device.openRoutines(), "primary");
+    btn(actions, "Tester le journal", () => Device.testWakeNews());
+    btn(actions, "Arrêter la lecture", () => Device.stopWakeNews());
+  }
   weatherCard();
   routineCard();
   briefingCard(card("Briefing au réveil", "", "bell", "var(--accent-ink)"));
