@@ -51,7 +51,9 @@ public class Reminder extends BroadcastReceiver {
         String action = i.getAction();
         try {
             if (Intent.ACTION_BOOT_COMPLETED.equals(action)
-                    || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
+                    || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)
+                    || Intent.ACTION_TIME_CHANGED.equals(action)
+                    || Intent.ACTION_TIMEZONE_CHANGED.equals(action)) {
                 long now = System.currentTimeMillis();
                 for (String key : p.getAll().keySet()) {
                     JSONArray v = new JSONArray(p.getString(key, "[]"));
@@ -62,6 +64,7 @@ public class Reminder extends BroadcastReceiver {
                 }
                 Briefing.schedule(c);
                 Sync.schedule(c);
+                Radio.schedule(c);
                 return;
             }
             int id = i.getIntExtra("id", 0);

@@ -36,3 +36,52 @@ for action in SEND SEND_MULTIPLE; do
   matches=$(adb shell cmd package query-activities --brief -a "android.intent.action.$action" -t application/pdf)
   grep -q 'fr.jour.assistant/.Main' <<<"$matches"
 done
+
+# Réveil Yellow : sonnerie lancée comme par l'alarme, écran du réveil sur l'écran verrouillé, puis
+# « Arrêter ». Le service n'est pas exporté : il faut adb root (images d'émulateur sans Play Store).
+# Sorties lues en entier avant d'y chercher un texte (pipefail et grep -q ne font pas bon ménage).
+screen() {
+  adb shell uiautomator dump /sdcard/jour.xml >/dev/null || true
+  adb shell cat /sdcard/jour.xml || true
+}
+running() {
+  local s
+  s=$(adb shell dumpsys activity services fr.jour.assistant || true)
+  [[ "$s" == *Player* ]]
+}
+tap_text() {
+  local xml node
+  xml=$(screen)
+  node=$(printf '%s' "$xml" | tr '>' '\n' | grep -m1 "text=\"$1\"" || true)
+  [[ "$node" =~ bounds=\"\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]\" ]] || { echo "Bouton introuvable : $1"; return 1; }
+  adb shell input tap $(( (BASH_REMATCH[1] + BASH_REMATCH[3]) / 2 )) $(( (BASH_REMATCH[2] + BASH_REMATCH[4]) / 2 ))
+}
+if adb root >/dev/null 2>&1 && adb wait-for-device && sleep 3 && [ "$(adb shell id -u | tr -d '\r')" = "0" ]; then
+  adb logcat -c
+  adb shell pm grant fr.jour.assistant android.permission.POST_NOTIFICATIONS || true
+  adb shell appops set fr.jour.assistant USE_FULL_SCREEN_INTENT allow || true
+  adb shell input keyevent KEYCODE_SLEEP
+  sleep 2
+  adb shell am start-foreground-service -n fr.jour.assistant/.Player -a fr.jour.assistant.RING --ez test true
+  wait_for 'Répéter dans 9 min'
+  running || { echo "Service du réveil absent"; exit 1; }
+  tap_text 'Arrêter'
+  stopped=0
+  for attempt in $(seq 1 15); do
+    sleep 2
+    xml=$(screen)
+    if [[ "$xml" != *'Répéter dans 9 min'* ]] && ! running; then
+      stopped=1
+      break
+    fi
+  done
+  [ "$stopped" = 1 ] || { echo "Le réveil ne s'est pas arrêté"; adb logcat -d -s AndroidRuntime:E; exit 1; }
+  log=$(adb logcat -d || true)
+  if [[ "$log" == *'FATAL EXCEPTION'* ]]; then
+    adb logcat -d -s AndroidRuntime:E
+    exit 1
+  fi
+  echo "Réveil Yellow : sonnerie, écran du réveil et arrêt vérifiés"
+else
+  echo "adb root indisponible : essai du réveil Yellow sauté"
+fi

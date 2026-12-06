@@ -85,9 +85,20 @@ window.Device = {
   healthAsk: () => { window.calls.push(["healthAsk"]); mock.granted = 7; mock.health = mock.sample; setTimeout(() => healthReady("", ""), 20); },
   health: () => JSON.stringify(mock.health),
   healthRefresh: (t) => { window.calls.push(["healthRefresh", t]); setTimeout(() => healthReady(t, ""), 20); },
+  // Réveil Yellow et actualités
+  wake: () => JSON.stringify({ ...mock.wake, feedName: mock.news.name || "Journal d’Europe 1", custom: !!mock.news.feed, next: mock.wake.on && mock.wake.hour != null ? new Date(new Date().setHours(24 + mock.wake.hour, mock.wake.minute, 0, 0)).getTime() : 0, exact: true, fullScreen: mock.fullScreen, notifications: true, battery: false, state: 0 }),
+  wakeSet: (json) => { window.calls.push(["wakeSet", json]); const o = JSON.parse(json); mock.wake = { on: o.on !== false, hour: o.hour, minute: o.minute, days: o.days, news: !!o.news, snooze: 0 }; return ""; },
+  wakeRemove: () => { window.calls.push(["wakeRemove"]); mock.wake = { on: false, days: [], news: false, snooze: 0 }; },
+  newsSet: (feed, name) => { window.calls.push(["newsSet", feed, name]); mock.news = { feed, name }; return ""; },
+  wakeNewsEnabled: () => !!mock.samsung, setWakeNews: (on) => { window.calls.push(["setWakeNews", on]); mock.samsung = on; }, openRoutines: rec("openRoutines"),
+  wakeTest: rec("wakeTest"), wakeAccess: rec("wakeAccess"), newsStop: rec("newsStop"),
+  newsPlay: (feed, name) => { window.calls.push(["newsPlay", feed, name]); return ""; },
+  newsSearch: (term, t) => { window.calls.push(["newsSearch", term]); setTimeout(() => newsFound(t, JSON.stringify(term.includes("Europe") ? [{ name: "Le journal Europe 1", author: "Europe 1", feed: "https://feeds.exemple.fr/europe1-journal.xml" }, { name: "Europe 1 Matin", author: "Europe 1", feed: "https://feeds.exemple.fr/e1-matin.xml" }] : []), ""), 20); },
+  newsCheck: (url, t) => { window.calls.push(["newsCheck", url]); setTimeout(() => newsChecked(t, JSON.stringify(url.includes("spotify") ? { error: "Ce lien n’est pas un flux de podcast : cherche l’émission par son nom" } : { feed: url, name: "Le journal Europe 1", episode: "Le journal de 7h", date: Date.now() - 3600000, live: false })), 20); },
 };
 const mock = (window.mock = {
   locDenied: true,
+  wake: { on: false, days: [], news: false, snooze: 0 }, news: { feed: "", name: "" }, samsung: false, fullScreen: false,
   accounts: [], box: [], paired: false, report: null, granted: 0, health: null, v10: {}, clip: "",
   alarm: new Date(new Date().setHours(30, 30, 0, 0)).getTime(),
   // Bilan tel que V10.parse le lit sur la page Trades d’exemple du tableau ClaudeV10.
@@ -514,6 +525,66 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   const al = (await calls()).filter((x) => x[0] === "setAlarm").pop();
   check("Réveil créé en semaine " + JSON.stringify(al), al && al[1] === 6 && al[2] === 45 && JSON.stringify(JSON.parse(al[3]).sort()) === "[2,3,4,5,6]");
   check("Carte Routine du matin", (await page.locator("#routine").textContent()).includes("Programme tes podcasts"));
+
+  // Actualités à l’arrêt du réveil : journal d’Europe 1 par défaut, autre émission, routine Samsung
+  check("Actualités par défaut : journal d’Europe 1", (await page.locator("#news strong").first().textContent()) === "Journal d’Europe 1" && (await page.locator("#news button", { hasText: "Ouvrir Modes et routines" }).count()) === 0);
+  await page.locator("#news button.play").click();
+  check("Écoute depuis la carte", (await calls()).filter((x) => x[0] === "newsPlay").pop()[1] === "");
+  await page.locator("#news input[type=checkbox]").check();
+  check("Routine Samsung activée", (await calls()).some((x) => x[0] === "setWakeNews" && x[1] === true) && (await page.locator("#news").textContent()).includes("Journal du réveil"));
+  await page.locator("#news button", { hasText: "Ouvrir Modes et routines" }).click();
+  check("Modes et routines ouvert", (await calls()).some((x) => x[0] === "openRoutines"));
+  await page.locator("#news button", { hasText: "Changer d’émission" }).click();
+  await page.locator("dialog .chips button", { hasText: "Europe 1" }).click();
+  await page.waitForSelector("dialog .news-found button.option");
+  check("Recherche d’émissions", (await calls()).some((x) => x[0] === "newsSearch" && x[1] === "Europe 1 journal") && (await page.locator("dialog .news-found button.option").count()) === 2);
+  await page.screenshot({ path: OUT + "/actualites-recherche.png" });
+  await page.locator("dialog .news-found button.option", { hasText: "Le journal Europe 1" }).click();
+  await page.waitForSelector("dialog .news-pick");
+  check("Dernier épisode affiché", (await page.textContent("dialog .news-pick")).includes("Dernier épisode : Le journal de 7h"));
+  await page.screenshot({ path: OUT + "/actualites-choix.png" });
+  await inDialog("Écouter");
+  check("Écoute d’essai", (await calls()).some((x) => x[0] === "newsPlay" && x[1] === "https://feeds.exemple.fr/europe1-journal.xml" && x[2] === "Le journal Europe 1"));
+  await inDialog("Choisir");
+  check("Émission enregistrée", (await calls()).some((x) => x[0] === "newsSet" && x[1] === "https://feeds.exemple.fr/europe1-journal.xml" && x[2] === "Le journal Europe 1") && (await page.locator("dialog[open]").count()) === 0 && (await page.locator("#news").textContent()).includes("Le journal Europe 1"));
+  await page.locator("#news").screenshot({ path: OUT + "/actualites-reveil.png" });
+
+  // Réveil Yellow : programmation, essai, lien refusé, retour au journal d’Europe 1
+  check("Réveil Yellow à programmer", (await page.locator("#wake").textContent()).includes("Programmer le réveil Yellow"));
+  await page.locator("#wake button", { hasText: "Programmer le réveil Yellow" }).click();
+  await page.fill("dialog input[type=time]", "06:30");
+  check("Réveil Yellow : en semaine et actualités par défaut", (await page.locator("dialog .days button.active").count()) === 5 && (await page.locator("dialog input[type=checkbox]").isChecked()) && (await page.textContent("dialog .news-source")).includes("Le journal Europe 1"));
+  await page.screenshot({ path: OUT + "/reveil-yellow-form.png" });
+  await inDialog("Enregistrer");
+  const wset = JSON.parse((await calls()).filter((x) => x[0] === "wakeSet").pop()[1]);
+  check("Réveil Yellow enregistré " + JSON.stringify(wset), wset.hour === 6 && wset.minute === 30 && wset.days.sort().join() === "2,3,4,5,6" && wset.news === true && !("feed" in wset) && wset.on === true && !("fresh" in wset) && (await page.locator("dialog[open]").count()) === 0);
+  const wakeText = await page.locator("#wake").textContent();
+  check("Carte du réveil Yellow " + wakeText.slice(0, 140), wakeText.includes("6 h 30") && wakeText.includes("En semaine · demain à 6 h 30") && wakeText.includes("À l’arrêt : Le journal Europe 1") && wakeText.includes("plein écran refusé") && wakeText.includes("Non restreinte"));
+  await page.locator("#wake").screenshot({ path: OUT + "/reveil-yellow.png" });
+  await page.locator("#wake .wake-warn button").click();
+  check("Autorisation plein écran demandée", (await calls()).some((x) => x[0] === "wakeAccess" && x[1] === "fullScreen"));
+  await page.locator("#wake button", { hasText: "Essayer" }).click();
+  check("Essai du réveil", (await calls()).some((x) => x[0] === "wakeTest"));
+  await page.locator("#wake button.switch").click();
+  check("Réveil Yellow désactivé", JSON.parse((await calls()).filter((x) => x[0] === "wakeSet").pop()[1]).on === false && (await page.locator("#wake").textContent()).includes("désactivé") && (await page.locator("#wake button.switch").getAttribute("aria-checked")) === "false");
+  await page.locator("#wake button.switch").click();
+  await page.locator("#wake button", { hasText: "Modifier" }).click();
+  await page.fill("dialog input[type=time]", "06:40");
+  await page.locator("dialog .news-source").click();
+  await page.fill("dialog input[type=url]", "https://open.spotify.com/show/abc");
+  await inDialog("Utiliser ce lien");
+  await page.waitForSelector("dialog p.warn");
+  check("Lien Spotify refusé", (await page.textContent("dialog p.warn")).includes("pas un flux de podcast"));
+  await inDialog("Retour");
+  check("Retour au réglage, heure gardée", (await page.textContent("dialog h2")) === "Réveil Yellow" && (await page.textContent("dialog .news-source")).includes("Le journal Europe 1") && (await page.inputValue("dialog input[type=time]")) === "06:40");
+  await page.locator("dialog .news-source").click();
+  await inDialog("Revenir au journal d’Europe 1");
+  check("Retour au journal d’Europe 1", (await calls()).some((x) => x[0] === "newsSet" && x[1] === "" && x[2] === "") && (await page.textContent("dialog h2")) === "Réveil Yellow" && (await page.textContent("dialog .news-source")).includes("Journal d’Europe 1"));
+  page.once("dialog", (d) => d.accept());
+  await inDialog("Supprimer");
+  check("Réveil Yellow supprimé", (await calls()).some((x) => x[0] === "wakeRemove") && (await page.locator("#wake").textContent()).includes("Programmer le réveil Yellow") && (await page.locator("#news").textContent()).includes("Journal d’Europe 1"));
+  await page.evaluate(() => { go("Aujourd’hui"); quick("wake"); });
+  check("Raccourci de la notification : page Réveil", (await page.evaluate(() => page + "/" + sub)) === "Organiser/Réveil");
 
   // Météo : choix de la ville, aujourd’hui, 1 ou 2 semaines
   check("Météo à configurer", (await page.locator("#meteo").textContent()).includes("Choisir une ville"));

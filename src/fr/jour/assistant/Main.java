@@ -967,10 +967,6 @@ public class Main extends Activity {
         @JavascriptInterface public void setWakeNews(boolean enabled) {
             WakeNews.configure(Main.this, enabled);
         }
-        @JavascriptInterface public void testWakeNews() {
-            runOnUiThread(() -> startActivity(new Intent(Main.this, WakeNews.class)));
-        }
-        @JavascriptInterface public void stopWakeNews() { stopService(new Intent(Main.this, WakeNewsPlayer.class)); }
         @JavascriptInterface public void openRoutines() {
             runOnUiThread(() -> {
                 Intent intent = getPackageManager().getLaunchIntentForPackage("com.samsung.android.app.routines");
@@ -1095,6 +1091,169 @@ public class Main extends Activity {
                             startActivity(new Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS));
                         } catch (ActivityNotFoundException e) {
                             Toast.makeText(Main.this, "Application Horloge introuvable", Toast.LENGTH_SHORT).show();
+                        }
+                    });
+        }
+
+        // ---- Réveil Yellow et actualités (voir Radio, Player, Ring) --------------------------
+
+        /** Réglage du réveil Yellow, prochaine sonnerie, autorisations et état de la lecture. */
+        @JavascriptInterface
+        public String wake() {
+            try {
+                android.app.NotificationManager nm =
+                        getSystemService(android.app.NotificationManager.class);
+                return Radio.json(Main.this)
+                        .put("exact", Radio.exactAllowed(Main.this))
+                        .put("fullScreen", Build.VERSION.SDK_INT < 34 || nm.canUseFullScreenIntent())
+                        .put("notifications", nm.areNotificationsEnabled())
+                        .put(
+                                "battery",
+                                getSystemService(android.os.PowerManager.class)
+                                        .isIgnoringBatteryOptimizations(getPackageName()))
+                        .put("state", Player.state)
+                        .toString();
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+
+        /** Enregistre et programme le réveil ; renvoie "" ou une erreur. */
+        @JavascriptInterface
+        public String wakeSet(String json) {
+            try {
+                String error = Radio.set(Main.this, new JSONObject(json));
+                if (error.isEmpty()) askNotifications();
+                return error;
+            } catch (Exception e) {
+                return "Réglage du réveil invalide";
+            }
+        }
+
+        @JavascriptInterface
+        public void wakeRemove() {
+            Radio.remove(Main.this);
+        }
+
+        /** Fait sonner le réveil tout de suite (essai), sans toucher à la programmation. */
+        @JavascriptInterface
+        public void wakeTest() {
+            askNotifications();
+            runOnUiThread(
+                    () -> {
+                        try {
+                            startForegroundService(
+                                    new Intent(Main.this, Player.class)
+                                            .setAction(Player.RING)
+                                            .putExtra("test", true));
+                            startActivity(new Intent(Main.this, Ring.class));
+                        } catch (RuntimeException e) {
+                            Toast.makeText(Main.this, "Essai impossible", Toast.LENGTH_SHORT).show();
+                        }
+                    });
+        }
+
+        /** Choisit les actualités du réveil (adresse vide : journal d'Europe 1) ; "" ou erreur. */
+        @JavascriptInterface
+        public String newsSet(String feed, String name) {
+            return Radio.source(Main.this, feed, name);
+        }
+
+        /** Écoute tout de suite le dernier épisode d'une source (vide : celle du réveil). */
+        @JavascriptInterface
+        public String newsPlay(String feed, String name) {
+            if (feed == null || feed.isEmpty()) {
+                feed = Radio.feed(Main.this);
+                name = Radio.feedName(Main.this);
+            }
+            if (!News.webLink(feed)) return "Choisis d’abord les actualités";
+            try {
+                startForegroundService(
+                        new Intent(Main.this, Player.class)
+                                .setAction(Player.NEWS)
+                                .putExtra("feed", feed)
+                                .putExtra("name", name == null ? "" : name));
+                askNotifications();
+                return "";
+            } catch (RuntimeException e) {
+                return "Lecture impossible";
+            }
+        }
+
+        @JavascriptInterface
+        public void newsStop() {
+            if (Player.state == Player.IDLE) return;
+            try {
+                startForegroundService(new Intent(Main.this, Player.class).setAction(Player.END));
+            } catch (RuntimeException ignored) {
+            }
+        }
+
+        /** Recherche d'émissions ; la page reçoit newsFound(token, liste, erreur). */
+        @JavascriptInterface
+        public void newsSearch(String term, String token) {
+            new Thread(
+                            () -> {
+                                String list = "[]", error = "";
+                                try {
+                                    list = Radio.search(term);
+                                } catch (IllegalArgumentException e) {
+                                    error = e.getMessage();
+                                } catch (IOException e) {
+                                    error = Radio.message(e);
+                                } catch (Exception e) {
+                                    error = "Recherche impossible : vérifie la connexion";
+                                }
+                                js(
+                                        "newsFound("
+                                                + quote(token)
+                                                + ","
+                                                + quote(list)
+                                                + ","
+                                                + quote(error)
+                                                + ")");
+                            })
+                    .start();
+        }
+
+        /** Vérifie une source (flux, lien Apple Podcasts, direct) ; newsChecked(token, json). */
+        @JavascriptInterface
+        public void newsCheck(String url, String token) {
+            new Thread(
+                            () ->
+                                    js(
+                                            "newsChecked("
+                                                    + quote(token)
+                                                    + ","
+                                                    + quote(Radio.check(url))
+                                                    + ")"))
+                    .start();
+        }
+
+        /** Réglages Android utiles au réveil : exact, fullScreen, notifications, battery. */
+        @JavascriptInterface
+        public void wakeAccess(String kind) {
+            Uri pkg = Uri.parse("package:" + getPackageName());
+            Intent i;
+            if ("exact".equals(kind) && Build.VERSION.SDK_INT >= 31)
+                i = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, pkg);
+            else if ("fullScreen".equals(kind) && Build.VERSION.SDK_INT >= 34)
+                i = new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, pkg);
+            else if ("notifications".equals(kind))
+                i =
+                        new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+            else i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg);
+            Intent go = i;
+            runOnUiThread(
+                    () -> {
+                        try {
+                            startActivity(go);
+                        } catch (ActivityNotFoundException e) {
+                            try {
+                                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg));
+                            } catch (ActivityNotFoundException ignored) {
+                            }
                         }
                     });
         }

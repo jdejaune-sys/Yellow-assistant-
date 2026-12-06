@@ -258,7 +258,16 @@ function toast(s) {
 const SPACES = ["Pro", "Perso", "Trading", "Immobilier"];
 function chooseSpace(current, apply) {
   const f = openBox("Catégorie");
-  for (const space of SPACES) btn(f, space, () => { apply(space); finish(); }, space === current ? "primary" : "");
+  for (const space of SPACES)
+    btn(
+      f,
+      space,
+      () => {
+        apply(space);
+        finish();
+      },
+      space === current ? "primary" : "",
+    );
 }
 const scope = () => (SPACES.includes(db.filter) ? db.filter : "Perso"),
   visible = (x) => db.filter === "Tout" || db.filter === x.space;
@@ -638,7 +647,10 @@ function assistant(context) {
           title: title || cmd,
           reminder: when.date ? localTime(when.date) : "",
           repeat: when.repeat,
-          space: SPACES.find((v) => new RegExp("\\b" + v.toLowerCase() + "\\b").test(lower)) || context?.space || scope(),
+          space:
+            SPACES.find((v) => new RegExp("\\b" + v.toLowerCase() + "\\b").test(lower)) ||
+            context?.space ||
+            scope(),
           ...state({ title: cmd }),
         },
         context,
@@ -942,8 +954,8 @@ function home() {
   ibtn(actions, "mic", "Dicter", () => quick("voice"));
   ibtn(actions, "note", "Note", () => editNote(newNote()));
   agenda();
-  const podcastCard=card("Podcasts et actualités","","headphones","var(--green)");
-  btn(podcastCard,"À la une · Français et anglais",()=>shortShows());
+  const podcastCard = card("Podcasts et actualités", "", "headphones", "var(--green)");
+  btn(podcastCard, "À la une · Français et anglais", () => shortShows());
   podcastShortcuts(podcastCard);
   healthCard();
   mt5Card();
@@ -1011,19 +1023,34 @@ function healthCard() {
   const night = h.sleep || {};
   if (st.granted < st.total) btn(details, "Autoriser les mesures de la nuit", healthConnect);
   const stats = put(details, "div", "", "stats");
-  const duration = v => v == null ? "Indisponible" : hm(v);
-  const measure = (v, unit, decimals = 0) => v == null ? "Indisponible" :
-    Number(v).toLocaleString("fr-FR", {maximumFractionDigits: decimals}) + " " + unit;
-  stat(stats, "Horaires", night.start && night.end ? hour(night.start) + " – " + hour(night.end) : "Indisponible");
+  const duration = (v) => (v == null ? "Indisponible" : hm(v));
+  const measure = (v, unit, decimals = 0) =>
+    v == null
+      ? "Indisponible"
+      : Number(v).toLocaleString("fr-FR", { maximumFractionDigits: decimals }) + " " + unit;
+  stat(
+    stats,
+    "Horaires",
+    night.start && night.end ? hour(night.start) + " – " + hour(night.end) : "Indisponible",
+  );
   stat(stats, "Sommeil total", duration(night.asleep));
-  for (const [label, key] of [["Sommeil profond","deep"], ["Sommeil paradoxal","rem"], ["Éveil","awake"]])
+  for (const [label, key] of [
+    ["Sommeil profond", "deep"],
+    ["Sommeil paradoxal", "rem"],
+    ["Éveil", "awake"],
+  ])
     stat(stats, label, duration(night.stages ? night[key] : null));
   stat(stats, "Endormissement estimé", duration(night.latency));
   stat(stats, "FC moyenne", measure(night.hr, "bpm"));
   stat(stats, "VFC moyenne (RMSSD)", measure(night.hrv, "ms", 1));
-  if (night.skinDelta != null) stat(stats, "Écart de température cutanée", measure(night.skinDelta, "°C", 1));
+  if (night.skinDelta != null)
+    stat(stats, "Écart de température cutanée", measure(night.skinDelta, "°C", 1));
   if (night.skin != null || night.bodyTemp != null || night.skinDelta == null)
-    stat(stats, night.skin != null ? "Température cutanée" : "Température", measure(night.skin ?? night.bodyTemp, "°C", 1));
+    stat(
+      stats,
+      night.skin != null ? "Température cutanée" : "Température",
+      measure(night.skin ?? night.bodyTemp, "°C", 1),
+    );
   if (h.steps !== undefined) {
     const st2 = stat(
       g,
@@ -1157,44 +1184,57 @@ function tradingDay(t) {
   return new Date(t * 1000 + 3 * 3600000).toISOString().slice(0, 10);
 }
 function tradingPnl(v10, relay, basket, separate) {
-  const valid = x => x && Number.isFinite(x.day) && x.t > 0;
-  if (!valid(v10)) return valid(relay) ? {total:relay.day, cur:relay.cur} : {};
+  const valid = (x) => x && Number.isFinite(x.day) && x.t > 0;
+  if (!valid(v10)) return valid(relay) ? { total: relay.day, cur: relay.cur } : {};
   const day = tradingDay(v10.t);
   if (valid(relay) && tradingDay(relay.t) === day && ["USD", "$"].includes(relay.cur)) {
-    if (separate) return {total: relay.day + v10.day, basket: relay.day, cur: relay.cur};
-    return {total: relay.day, cur: relay.cur};
+    if (separate) return { total: relay.day + v10.day, basket: relay.day, cur: relay.cur };
+    return { total: relay.day, cur: relay.cur };
   }
   if (basket?.date === day && Number.isFinite(basket.amount))
-    return {total: basket.amount + v10.day, basket: basket.amount, cur: v10.cur};
-  return {cur:v10.cur};
+    return { total: basket.amount + v10.day, basket: basket.amount, cur: v10.cur };
+  return { cur: v10.cur };
 }
 function basketForm(r) {
   const f = openBox("PNL clôturé du panier");
   const date = tradingDay(r.t);
-  const input = field(f, "Résultat net en dollars · " + date,
-    db.basketPnl?.date === date ? db.basketPnl.amount : "");
+  const input = field(
+    f,
+    "Résultat net en dollars · " + date,
+    db.basketPnl?.date === date ? db.basketPnl.amount : "",
+  );
   input.inputMode = "decimal";
-  btn(f, "Enregistrer", () => {
-    const value = input.value.trim().replace(",", ".");
-    if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value) || !Number.isFinite(Number(value)))
-      return toast("Saisis le gain ou la perte du panier");
-    db.basketPnl = {date, amount: Number(value)};
-    finish();
-  }, "primary");
+  btn(
+    f,
+    "Enregistrer",
+    () => {
+      const value = input.value.trim().replace(",", ".");
+      if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value) || !Number.isFinite(Number(value)))
+        return toast("Saisis le gain ou la perte du panier");
+      db.basketPnl = { date, amount: Number(value) };
+      finish();
+    },
+    "primary",
+  );
 }
 function accountPnl(c, r) {
   const v10 = r.src === "v10" ? r : null;
   const relay = v10 ? accts.relay.report : r;
   const pnl = tradingPnl(v10, relay, db.basketPnl, db.relayBasket);
   const g = put(c, "div", "", "stats");
-  stat(g, "PNL total clôturé du jour", pnl.total == null ? "En attente du panier" : signed(pnl.total, pnl.cur),
-    v10 ? "Panier + Claude V10" : "Ensemble du compte MT5");
+  stat(
+    g,
+    "PNL total clôturé du jour",
+    pnl.total == null ? "En attente du panier" : signed(pnl.total, pnl.cur),
+    v10 ? "Panier + Claude V10" : "Ensemble du compte MT5",
+  );
   if (v10 && pnl.total == null) btn(c, "Renseigner le PNL du panier", () => basketForm(r));
   if (v10 && db.mt5Details) {
     stat(g, "Claude V10", v10.dayText || signed(v10.day, v10.cur));
     if (pnl.basket != null) {
       stat(g, "Panier", signed(pnl.basket, pnl.cur));
-      if (db.basketPnl?.date === tradingDay(r.t)) btn(c, "Modifier le PNL du panier", () => basketForm(r));
+      if (db.basketPnl?.date === tradingDay(r.t))
+        btn(c, "Modifier le PNL du panier", () => basketForm(r));
     }
   }
 }
@@ -1448,23 +1488,410 @@ function alarmPage() {
   put(
     c,
     "small",
-    "Les réveils sont ceux de l’application Horloge du téléphone : ils sonnent même si Yellow est fermé.",
+    "« Créer un réveil » l’ajoute à l’application Horloge. Le réveil Yellow, ci-dessous, peut en plus lancer les actualités quand tu l’arrêtes.",
     "muted foot",
   );
-  const news = card("Actualités à l’arrêt du réveil", "", "headphones", "var(--green)");
-  const enabled = !!Device.wakeNewsEnabled?.();
-  const activate = field(news, "Écouter le journal d’Europe 1", enabled, "checkbox");
-  activate.onchange = () => { Device.setWakeNews(activate.checked); render(); };
-  if (enabled) {
-    put(news, "p", "Une seule fois dans Modes et routines, choisis l’arrêt de ton alarme du matin comme condition. Dans « Ouvrir une application », sélectionne « Journal du réveil ».");
-    const actions = row(news);
-    btn(actions, "Ouvrir Modes et routines", () => Device.openRoutines(), "primary");
-    btn(actions, "Tester le journal", () => Device.testWakeNews());
-    btn(actions, "Arrêter la lecture", () => Device.stopWakeNews());
-  }
+  newsCard();
+  wakeCard();
   weatherCard();
   routineCard();
   briefingCard(card("Briefing au réveil", "", "bell", "var(--accent-ink)"));
+}
+// Réveil Yellow : il sonne lui-même et, quand on l’arrête, lance les actualités choisies (dernier
+// épisode d’un podcast, ou une radio en direct). Réglage tenu par Android (Radio.java).
+const NEWS_IDEAS = [
+  ["Europe 1", "Europe 1 journal"],
+  ["France Inter", "France Inter journal"],
+  ["franceinfo", "franceinfo journal"],
+  ["RTL", "RTL journal"],
+];
+let newsToken = "",
+  newsPending = null,
+  wakeDraft = null;
+const pad2 = (n) => String(n).padStart(2, "0");
+function wakeInfo() {
+  try {
+    return JSON.parse(Device.wake() || "{}");
+  } catch {
+    return {};
+  }
+}
+// Actualités à l’arrêt du réveil : la source (journal d’Europe 1 par défaut) et la routine
+// Samsung qui ouvre « Journal du réveil » quand l’alarme de l’Horloge est arrêtée.
+function newsCard() {
+  const w = wakeInfo();
+  const c = card("Actualités à l’arrêt du réveil", "", "headphones", "var(--green)");
+  c.id = "news";
+  const n = put(c, "div", "", "wake-news");
+  badge(n, "headphones", "var(--green)");
+  const t = put(n, "span", "", "grow");
+  put(t, "strong", w.feedName || "Journal d’Europe 1");
+  put(t, "small", "Le dernier épisode est lu dès l’arrêt du réveil", "muted");
+  round(
+    n,
+    "play",
+    "Écouter maintenant",
+    () => toast(Device.newsPlay("", "") || "Lecture du dernier épisode…"),
+    "play",
+  );
+  const a = put(c, "div", "", "actions");
+  btn(a, "Changer d’émission", () => newsForm("card"));
+  btn(a, "Arrêter la lecture", () => Device.newsStop(), "text");
+  const enabled = !!Device.wakeNewsEnabled?.();
+  const activate = field(c, " Avec mon réveil Samsung (Horloge)", enabled, "checkbox");
+  activate.onchange = () => {
+    Device.setWakeNews(activate.checked);
+    render();
+  };
+  if (enabled) {
+    put(
+      c,
+      "p",
+      "Une seule fois dans Modes et routines, choisis l’arrêt de ton alarme du matin comme condition. Dans « Ouvrir une application », sélectionne « Journal du réveil ».",
+    );
+    btn(
+      put(c, "div", "", "actions"),
+      "Ouvrir Modes et routines",
+      () => Device.openRoutines(),
+      "primary",
+    );
+  }
+  put(
+    c,
+    "small",
+    "Sans routine Samsung, le réveil Yellow ci-dessous lance aussi ces actualités quand tu l’arrêtes.",
+    "muted foot",
+  );
+}
+function wakeCard() {
+  const w = wakeInfo();
+  const c = card("Réveil Yellow · actualités", "", "alarm", "var(--orange)");
+  c.id = "wake";
+  if (w.hour == null) {
+    put(
+      c,
+      "p",
+      "Yellow sonne lui-même et, quand tu l’arrêtes, lance les actualités du jour : le journal d’Europe 1, de France Inter…",
+    );
+    const a = put(c, "div", "", "actions");
+    ibtn(a, "plus", "Programmer le réveil Yellow", () => wakeForm(w), "primary");
+    put(
+      c,
+      "small",
+      "Ou garde l’Horloge Samsung et coche « Avec mon réveil Samsung » ci-dessus.",
+      "muted foot",
+    );
+    return;
+  }
+  const r = put(c, "div", "", "wake-row");
+  const b = btn(r, "", () => wakeForm(w), "wake-main");
+  b.setAttribute("aria-label", "Modifier le réveil Yellow");
+  put(b, "strong", hh(pad2(w.hour) + ":" + pad2(w.minute)), "wake-time" + (w.on ? "" : " off"));
+  put(
+    b,
+    "small",
+    (w.days.length ? daysText(w.days) : "Une seule fois") +
+      (!w.on ? " · désactivé" : w.next ? " · " + when(w.next) : ""),
+    "muted",
+  );
+  const sw = btn(
+    r,
+    "",
+    () => {
+      const error = Device.wakeSet(JSON.stringify({ ...w, on: !w.on }));
+      toast(error || (w.on ? "Réveil Yellow désactivé" : "Réveil Yellow activé"));
+      render();
+    },
+    "switch" + (w.on ? " on" : ""),
+  );
+  sw.setAttribute("role", "switch");
+  sw.setAttribute("aria-checked", String(!!w.on));
+  sw.setAttribute("aria-label", "Réveil Yellow activé");
+  put(
+    c,
+    "p",
+    w.news ? "À l’arrêt : " + (w.feedName || "Journal d’Europe 1") : "À l’arrêt : sans actualités",
+    "wake-then muted",
+  );
+  if (w.snooze > Date.now()) put(c, "p", "Réveil répété à " + hh(hour(w.snooze)) + ".", "live");
+  if (w.notifications === false)
+    wakeWarn(
+      c,
+      "Notifications de Yellow bloquées : l’écran du réveil ne peut pas s’afficher.",
+      "notifications",
+    );
+  if (w.exact === false)
+    wakeWarn(c, "Réveils à l’heure exacte refusés : le réveil Yellow ne peut pas sonner.", "exact");
+  if (w.fullScreen === false)
+    wakeWarn(
+      c,
+      "Écran du réveil en plein écran refusé : il sonnera avec une simple notification.",
+      "fullScreen",
+    );
+  const a = put(c, "div", "", "actions");
+  btn(a, "Modifier", () => wakeForm(w));
+  btn(a, "Essayer", () => Device.wakeTest());
+  put(
+    c,
+    "small",
+    "Il sonne même si Yellow est fermé ou le téléphone en veille." +
+      (w.battery ? "" : " Pour plus de sûreté : réglages de Yellow → Batterie → Non restreinte."),
+    "muted foot",
+  );
+  if (!w.battery) btn(c, "Réglages de la batterie", () => Device.wakeAccess("battery"), "text");
+}
+function wakeWarn(c, text, kind) {
+  const p = put(c, "div", "", "warn wake-warn");
+  put(p, "span", text);
+  btn(p, "Autoriser", () => Device.wakeAccess(kind), "text");
+}
+function wakeForm(w = wakeInfo()) {
+  const fresh = w.hour == null;
+  wakeDraft = {
+    fresh,
+    on: true,
+    hour: fresh ? 7 : w.hour,
+    minute: fresh ? 0 : w.minute,
+    days: fresh ? [2, 3, 4, 5, 6] : [...(w.days || [])],
+    news: fresh ? true : !!w.news,
+    feedName: w.feedName || "Journal d’Europe 1",
+  };
+  wakeFormShow();
+}
+function wakeFormShow() {
+  const d = wakeDraft;
+  const f = openBox("Réveil Yellow", true);
+  const time = field(f, "Heure", pad2(d.hour) + ":" + pad2(d.minute), "time");
+  const readTime = () => {
+    const [h, m] = time.value.split(":").map(Number);
+    if (!(h >= 0 && h < 24)) return false;
+    d.hour = h;
+    d.minute = m || 0;
+    return true;
+  };
+  time.onchange = readTime;
+  put(f, "p", "Répéter", "muted");
+  dayPicker(
+    f,
+    d.days,
+    [
+      ["En semaine", [2, 3, 4, 5, 6]],
+      ["Tous les jours", [1, 2, 3, 4, 5, 6, 7]],
+      ["Une seule fois", []],
+    ],
+    (s) => (d.days = [...s]),
+  );
+  const news = field(f, " Lancer les actualités quand j’arrête le réveil", d.news, "checkbox");
+  news.onchange = () => (d.news = news.checked);
+  const src = btn(
+    put(f, "div", "", "options"),
+    "",
+    () => {
+      readTime();
+      newsForm("wake");
+    },
+    "option news-source",
+  );
+  badge(src, "headphones", "var(--green)");
+  const st = put(src, "span", "", "grow");
+  put(st, "strong", d.feedName);
+  put(st, "small", "Son dernier épisode est lu à l’arrêt du réveil · Changer");
+  const a = put(f, "div", "", "actions");
+  btn(
+    a,
+    "Enregistrer",
+    () => {
+      if (!readTime()) return time.focus();
+      const error = Device.wakeSet(
+        JSON.stringify({ on: true, hour: d.hour, minute: d.minute, days: d.days, news: d.news }),
+      );
+      if (error) return toast(error);
+      finish();
+      const w = wakeInfo();
+      toast(w.next ? "Réveil Yellow " + when(w.next) : "Réveil Yellow enregistré");
+    },
+    "primary",
+  );
+  if (!d.fresh)
+    btn(a, "Supprimer", () => {
+      if (!confirm("Supprimer le réveil Yellow ?")) return;
+      Device.wakeRemove();
+      finish();
+    });
+  btn(a, "Annuler", closeBox, "text");
+  put(
+    f,
+    "small",
+    "Il sonne avec la sonnerie d’alarme du téléphone ; « Répéter » le relance " +
+      "9 minutes plus tard. Le briefing « au réveil » part à son heure.",
+    "muted",
+  );
+}
+let newsBack = "card";
+// back : "wake" (retour au réglage du réveil Yellow) ou "card" (fermeture du volet).
+function newsForm(back = newsBack) {
+  newsBack = back;
+  const f = openBox("Actualités du réveil", true);
+  put(f, "p", "Cherche l’émission par son nom : Yellow lira son dernier épisode.", "muted");
+  const chips = put(f, "div", "", "chips");
+  const q = field(f, "Émission", "");
+  q.placeholder = "Europe 1 journal, France Inter…";
+  q.enterKeyHint = "search";
+  q.autocomplete = "off";
+  const list = put(f, "div", "", "options news-found");
+  const search = () => {
+    const v = q.value.trim();
+    if (v.length < 2) return q.focus();
+    newsToken = "s" + Date.now();
+    list.replaceChildren();
+    put(list, "p", "Recherche…", "muted");
+    Device.newsSearch(v, newsToken);
+  };
+  for (const [label, term] of NEWS_IDEAS)
+    btn(
+      chips,
+      label,
+      () => {
+        q.value = term;
+        search();
+      },
+      "chip",
+    );
+  q.onkeydown = (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      search();
+    }
+  };
+  const a = put(f, "div", "", "actions");
+  btn(a, "Rechercher", search, "primary");
+  btn(a, newsBack === "wake" ? "Retour" : "Fermer", newsDone, "text");
+  put(
+    f,
+    "p",
+    "Ou colle le lien du flux (RSS), d’Apple Podcasts ou d’une radio en direct.",
+    "muted",
+  );
+  const link = pasteField(f, "Lien", "", "url");
+  link.placeholder = "https://…";
+  btn(put(f, "div", "", "actions"), "Utiliser ce lien", () => {
+    const u = firstLink(link.value) || link.value.trim();
+    if (!/^https?:\/\/\S+$/.test(u)) {
+      toast("Colle un lien qui commence par https://");
+      return link.focus();
+    }
+    newsPick(u, "");
+  });
+  if (wakeInfo().custom)
+    btn(
+      f,
+      "Revenir au journal d’Europe 1",
+      () => {
+        Device.newsSet("", "");
+        if (wakeDraft) wakeDraft.feedName = "Journal d’Europe 1";
+        toast("Actualités : journal d’Europe 1");
+        newsDone();
+      },
+      "text",
+    );
+  put(
+    f,
+    "small",
+    "La recherche passe par l’annuaire Apple Podcasts : seul le nom cherché est envoyé.",
+    "muted",
+  );
+}
+function newsDone() {
+  if (newsBack === "wake" && wakeDraft) wakeFormShow();
+  else {
+    closeBox();
+    render();
+  }
+}
+function newsFound(t, json, error) {
+  const list = $("form").querySelector(".news-found");
+  if (t !== newsToken || !$("dialog").open || !list) return;
+  list.replaceChildren();
+  if (error) return put(list, "p", error, "muted");
+  const found = JSON.parse(json);
+  if (!found.length) return put(list, "p", "Aucune émission trouvée.", "muted");
+  for (const p of found) {
+    const o = btn(list, "", () => newsPick(p.feed, p.name), "option");
+    badge(o, "headphones", "var(--green)");
+    const tx = put(o, "span", "", "grow");
+    put(tx, "strong", p.name);
+    if (p.author) put(tx, "small", p.author);
+  }
+}
+function newsPick(url, name) {
+  newsToken = "c" + Date.now();
+  newsPending = { url, name };
+  const f = openBox("Actualités du réveil", true);
+  put(f, "p", "Lecture du flux" + (name ? " de « " + name + " »" : "") + "…", "muted");
+  Device.newsCheck(url, newsToken);
+}
+function newsChecked(t, json) {
+  if (t !== newsToken || !$("dialog").open) return;
+  let r;
+  try {
+    r = JSON.parse(json);
+  } catch {
+    r = { error: "Lecture impossible" };
+  }
+  const f = openBox("Actualités du réveil", true);
+  const a = () => put(f, "div", "", "actions");
+  if (r.error) {
+    put(f, "p", r.error, "warn");
+    const b = a();
+    btn(b, "Chercher une autre émission", () => newsForm(), "primary");
+    btn(b, "Retour", newsDone, "text");
+    return;
+  }
+  const name = newsPending?.name || r.name || "Radio en direct";
+  const o = put(f, "div", "", "option news-pick");
+  badge(o, "headphones", "var(--green)");
+  const tx = put(o, "span", "", "grow");
+  put(tx, "strong", name);
+  put(
+    tx,
+    "small",
+    r.live
+      ? "Radio en direct"
+      : "Dernier épisode : " +
+          (r.episode || "sans titre") +
+          (r.date
+            ? " · " +
+              new Date(r.date).toLocaleDateString("fr-FR", {
+                weekday: "long",
+                day: "numeric",
+                month: "long",
+              }) +
+              " à " +
+              hh(hour(r.date))
+            : ""),
+  );
+  if (r.date && Date.now() - r.date > 3 * 86400000)
+    put(
+      f,
+      "p",
+      "Cette émission n’a pas publié depuis plusieurs jours : choisis plutôt un journal quotidien.",
+      "warn",
+    );
+  const b = a();
+  btn(
+    b,
+    "Choisir",
+    () => {
+      const error = Device.newsSet(r.feed, name);
+      if (error) return toast(error);
+      if (wakeDraft) Object.assign(wakeDraft, { feedName: name, news: true });
+      toast("Actualités choisies : " + name);
+      newsDone();
+    },
+    "primary",
+  );
+  btn(b, "Écouter", () => toast(Device.newsPlay(r.feed, name) || "Lecture du dernier épisode…"));
+  btn(b, "Autre émission", () => newsForm(), "text");
 }
 function alarmForm() {
   const f = openBox("Nouveau réveil");
@@ -1727,16 +2154,24 @@ function weatherCard() {
 }
 function weatherForm() {
   const f = openBox("Ville de la météo");
-  const favorites = db.weatherFavorites ||= [];
+  const favorites = (db.weatherFavorites ||= []);
   const favs = put(f, "div", "", "options");
   put(favs, "strong", "Villes préférées");
-  const same = (a,b) => Math.abs(a.lat-b.lat)<0.001 && Math.abs(a.lon-b.lon)<0.001;
-  if (meteo.place && meteo.place.mode !== "gps" && !favorites.some(p => same(p,meteo.place)))
-    btn(favs, "Ajouter " + meteo.place.name + " aux préférées", () => { favorites.push({...meteo.place}); save(); weatherForm(); });
+  const same = (a, b) => Math.abs(a.lat - b.lat) < 0.001 && Math.abs(a.lon - b.lon) < 0.001;
+  if (meteo.place && meteo.place.mode !== "gps" && !favorites.some((p) => same(p, meteo.place)))
+    btn(favs, "Ajouter " + meteo.place.name + " aux préférées", () => {
+      favorites.push({ ...meteo.place });
+      save();
+      weatherForm();
+    });
   for (const place of favorites) {
     const r = row(favs);
     btn(r, place.name, () => useWeatherCity(place));
-    round(r, "trash", "Retirer " + place.name, () => { db.weatherFavorites = favorites.filter(p => p !== place); save(); weatherForm(); });
+    round(r, "trash", "Retirer " + place.name, () => {
+      db.weatherFavorites = favorites.filter((p) => p !== place);
+      save();
+      weatherForm();
+    });
   }
   const here = btn(
     put(f, "div", "", "options"),
@@ -1805,19 +2240,19 @@ function weatherFound(t, json, error) {
   if (!found.length)
     return put(list, "p", "Aucune ville trouvée. Essaie avec le code postal.", "muted");
   for (const p of found) {
-    const o = btn(
-      list,
-      "",
-      () => useWeatherCity(p),
-      "option",
-    );
+    const o = btn(list, "", () => useWeatherCity(p), "option");
     badge(o, "pin", "var(--orange)");
     const tx = put(o, "span", "", "grow");
     put(tx, "strong", p.name);
     put(tx, "small", p.detail);
-    const favs = db.weatherFavorites ||= [];
-    if (!favs.some(v => v.lat === p.lat && v.lon === p.lon))
-      btn(list, "☆ Ajouter " + p.name + " aux préférées", e => { favs.push({...p}); save(); e.currentTarget.disabled = true; toast("Ville enregistrée"); });
+    const favs = (db.weatherFavorites ||= []);
+    if (!favs.some((v) => v.lat === p.lat && v.lon === p.lon))
+      btn(list, "☆ Ajouter " + p.name + " aux préférées", (e) => {
+        favs.push({ ...p });
+        save();
+        e.currentTarget.disabled = true;
+        toast("Ville enregistrée");
+      });
   }
 }
 function weatherReady(t, error) {
@@ -1963,77 +2398,111 @@ function podRow(c, p, i = -1) {
   round(r, "play", "Écouter « " + p.name + " »", () => playPodcast(p), "play");
 }
 const SHORT_SHOWS = [
-  ["France","Le vrai ou faux"],["Monde","franceinfo monde"],["Sport","Journal des sports · RFI"],["Éco","Le décryptage éco"],
-  ["Actualité","AP NewsWatch"],["Sport","Sports News Minute"],["Technologie","BBC Technology"],
-  ["À la une","franceinfo"],["Top headlines","BBC News"]
+  ["France", "Le vrai ou faux"],
+  ["Monde", "franceinfo monde"],
+  ["Sport", "Journal des sports · RFI"],
+  ["Éco", "Le décryptage éco"],
+  ["Actualité", "AP NewsWatch"],
+  ["Sport", "Sports News Minute"],
+  ["Technologie", "BBC Technology"],
+  ["À la une", "franceinfo"],
+  ["Top headlines", "BBC News"],
 ];
-let shortTicket=0, newsCategory=7;
-function appShortcut(parent,id,label,asset=id) {
-  const b=btn(parent,"",()=>{
-    const result=Device.openApp(id);
-    if(result==="store") toast(label+" est disponible sur le Play Store.");
-    else if(result) toast(result);
-  },"app-shortcut");
-  const img=put(b,"img");
-  img.alt=""; img.src=asset+".png";
-  put(b,"span",label);
+let shortTicket = 0,
+  newsCategory = 7;
+function appShortcut(parent, id, label, asset = id) {
+  const b = btn(
+    parent,
+    "",
+    () => {
+      const result = Device.openApp(id);
+      if (result === "store") toast(label + " est disponible sur le Play Store.");
+      else if (result) toast(result);
+    },
+    "app-shortcut",
+  );
+  const img = put(b, "img");
+  img.alt = "";
+  img.src = asset + ".png";
+  put(b, "span", label);
 }
 function podcastShortcuts(parent) {
-  const media=put(parent,"div","","shortcut-pair");
-  appShortcut(media,"deezer","Deezer"); appShortcut(media,"redtv","RED TV");
-  const languages=put(parent,"div","","shortcut-pair");
-  appShortcut(languages,"gymglish","Gymglish"); appShortcut(languages,"duocards","DuoCards");
+  const media = put(parent, "div", "", "shortcut-pair");
+  appShortcut(media, "deezer", "Deezer");
+  appShortcut(media, "redtv", "RED TV");
+  const languages = put(parent, "div", "", "shortcut-pair");
+  appShortcut(languages, "gymglish", "Gymglish");
+  appShortcut(languages, "duocards", "DuoCards");
 }
-function shortShows(category=7) {
-  const view=openBox("Podcasts et actualités");
-  const english=[4,5,6,8].includes(category);
-  newsCategory=category;
-  const langs=row(view);
-  btn(langs,"Français",()=>shortShows(7),english?"":"primary");
-  btn(langs,"English",()=>shortShows(8),english?"primary":"");
-  const bar=put(view,"div","","chips wrap");
-  for (const i of english?[8,4,5,6]:[7,0,1,2,3])
-    btn(bar,SHORT_SHOWS[i][0],()=>shortShows(i),category===i?"primary":"");
-  put(view,"h3",SHORT_SHOWS[category][1]);
-  const list=put(view,"div","Chargement…");
-  list.id="short-episodes";
-  $("dialog").addEventListener("close",()=>Device.stopNews(),{once:true});
-  Device.shortEpisodes(category,++shortTicket);
-  btn(view,"Fermer",closeBox);
+function shortShows(category = 7) {
+  const view = openBox("Podcasts et actualités");
+  const english = [4, 5, 6, 8].includes(category);
+  newsCategory = category;
+  const langs = row(view);
+  btn(langs, "Français", () => shortShows(7), english ? "" : "primary");
+  btn(langs, "English", () => shortShows(8), english ? "primary" : "");
+  const bar = put(view, "div", "", "chips wrap");
+  for (const i of english ? [8, 4, 5, 6] : [7, 0, 1, 2, 3])
+    btn(bar, SHORT_SHOWS[i][0], () => shortShows(i), category === i ? "primary" : "");
+  put(view, "h3", SHORT_SHOWS[category][1]);
+  const list = put(view, "div", "Chargement…");
+  list.id = "short-episodes";
+  $("dialog").addEventListener("close", () => Device.stopNews(), { once: true });
+  Device.shortEpisodes(category, ++shortTicket);
+  btn(view, "Fermer", closeBox);
 }
-function shortEpisodesReady(ticket,episodes) {
-  const list=$("short-episodes");
-  if (ticket!==shortTicket || !list || !$("dialog").open) return;
+function shortEpisodesReady(ticket, episodes) {
+  const list = $("short-episodes");
+  if (ticket !== shortTicket || !list || !$("dialog").open) return;
   list.replaceChildren();
-  const headlines=newsCategory>=6;
+  const headlines = newsCategory >= 6;
   if (!episodes || !episodes.length) {
-    list.textContent=!episodes?"Flux indisponible. Vérifie ta connexion puis réessaie.":headlines?"Aucun titre publié aujourd’hui dans ce flux.":"Aucun épisode de moins de trois minutes dans ce flux.";
+    list.textContent = !episodes
+      ? "Flux indisponible. Vérifie ta connexion puis réessaie."
+      : headlines
+        ? "Aucun titre publié aujourd’hui dans ce flux."
+        : "Aucun épisode de moins de trois minutes dans ce flux.";
     return;
   }
-  if(headlines) {
-    const english=newsCategory!==7;
-    const actions=row(list);
-    btn(actions,"Écouter les titres",()=>Device.readNews(episodes.map(e=>e[0]).join(". "),english),"primary");
-    btn(actions,"Arrêter",()=>Device.stopNews());
-    for (const [title,date,url,summary] of episodes) {
-      const entry=put(list,"article","","entry");
-      put(entry,"small",new Date(date).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}),"muted");
-      put(entry,"h4",title);
-      if(summary && summary!==title) put(entry,"p",summary);
-      btn(entry,"Écouter la brève",()=>Device.readNews([title,summary].filter(Boolean).join(". ").slice(0,1200),english));
-      btn(entry,"Lire l’article",()=>{const error=Device.openMedia(url); if(error) toast(error);});
+  if (headlines) {
+    const english = newsCategory !== 7;
+    const actions = row(list);
+    btn(
+      actions,
+      "Écouter les titres",
+      () => Device.readNews(episodes.map((e) => e[0]).join(". "), english),
+      "primary",
+    );
+    btn(actions, "Arrêter", () => Device.stopNews());
+    for (const [title, date, url, summary] of episodes) {
+      const entry = put(list, "article", "", "entry");
+      put(
+        entry,
+        "small",
+        new Date(date).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }),
+        "muted",
+      );
+      put(entry, "h4", title);
+      if (summary && summary !== title) put(entry, "p", summary);
+      btn(entry, "Écouter la brève", () =>
+        Device.readNews([title, summary].filter(Boolean).join(". ").slice(0, 1200), english),
+      );
+      btn(entry, "Lire l’article", () => {
+        const error = Device.openMedia(url);
+        if (error) toast(error);
+      });
     }
     return;
   }
-  for (const [title,seconds,url] of episodes) {
-    const label=Math.floor(seconds/60)+" min "+String(seconds%60).padStart(2,"0")+" s";
-    ibtn(list,"play",title+" · "+label,()=>Device.playEpisode(url,title));
+  for (const [title, seconds, url] of episodes) {
+    const label = Math.floor(seconds / 60) + " min " + String(seconds % 60).padStart(2, "0") + " s";
+    ibtn(list, "play", title + " · " + label, () => Device.playEpisode(url, title));
   }
 }
 function routineCard() {
   const c = card("Routine du matin", "", "headphones", "var(--green)");
   c.id = "routine";
-  btn(c,"Podcasts et titres du jour",()=>shortShows(),"primary");
+  btn(c, "Podcasts et titres du jour", () => shortShows(), "primary");
   podcastShortcuts(c);
   if (!db.podcasts.length)
     put(
@@ -2173,58 +2642,84 @@ function sendSnapshot() {
 }
 let calendarDay = new Date();
 function monthlyCalendar() {
-  const d = calendarDay, year = d.getFullYear(), month = d.getMonth();
-  const dayAt = n => new Date(year, month, n);
-  const c = card(d.toLocaleDateString("fr-FR", {month:"long",year:"numeric"}), "", "calendar");
+  const d = calendarDay,
+    year = d.getFullYear(),
+    month = d.getMonth();
+  const dayAt = (n) => new Date(year, month, n);
+  const c = card(d.toLocaleDateString("fr-FR", { month: "long", year: "numeric" }), "", "calendar");
   const calendars = JSON.parse(Device.calendars());
-  if (!calendars) { btn(c,"Autoriser l’agenda",()=>Device.access("calendar")); return; }
+  if (!calendars) {
+    btn(c, "Autoriser l’agenda", () => Device.access("calendar"));
+    return;
+  }
   const nav = row(c);
-  function select(date) { calendarDay = date; render(); }
-  btn(nav,"‹ Mois",()=>select(new Date(year,month-1,1)));
-  btn(nav,"Aujourd’hui",()=>select(new Date()));
-  btn(nav,"Mois ›",()=>select(new Date(year,month+1,1)));
-  btn(c,"Agendas affichés",()=>{
-    const f=openBox("Agendas affichés");
-    if (!calendars.length) put(f,"p","Aucun agenda synchronisé sur ce téléphone.");
-    const choices=[];
-    for (const [id,name,account,shown] of calendars) {
-      const box=field(f,[name,account].filter(Boolean).join(" · "),shown,"checkbox");
-      choices.push([id,box]);
+  function select(date) {
+    calendarDay = date;
+    render();
+  }
+  btn(nav, "‹ Mois", () => select(new Date(year, month - 1, 1)));
+  btn(nav, "Aujourd’hui", () => select(new Date()));
+  btn(nav, "Mois ›", () => select(new Date(year, month + 1, 1)));
+  btn(c, "Agendas affichés", () => {
+    const f = openBox("Agendas affichés");
+    if (!calendars.length) put(f, "p", "Aucun agenda synchronisé sur ce téléphone.");
+    const choices = [];
+    for (const [id, name, account, shown] of calendars) {
+      const box = field(f, [name, account].filter(Boolean).join(" · "), shown, "checkbox");
+      choices.push([id, box]);
     }
-    btn(f,"Appliquer",()=>{
-      const selection=Object.fromEntries(choices.map(([id,box])=>[id,box.checked]));
-      if(!Device.saveCalendarVisibility(JSON.stringify(selection))) { toast("Impossible d’enregistrer la sélection."); return; }
-      closeBox(); render();
-    },"primary");
-    btn(f,"Annuler",closeBox);
+    btn(
+      f,
+      "Appliquer",
+      () => {
+        const selection = Object.fromEntries(choices.map(([id, box]) => [id, box.checked]));
+        if (!Device.saveCalendarVisibility(JSON.stringify(selection))) {
+          toast("Impossible d’enregistrer la sélection.");
+          return;
+        }
+        closeBox();
+        render();
+      },
+      "primary",
+    );
+    btn(f, "Annuler", closeBox);
   });
-  const start = dayAt(1), end = dayAt(1); end.setMonth(month+1);
-  const data = JSON.parse(Device.monthEvents(+start-86400000,+end+86400000));
-  if (!data) { put(c,"p","Agenda indisponible."); return; }
+  const start = dayAt(1),
+    end = dayAt(1);
+  end.setMonth(month + 1);
+  const data = JSON.parse(Device.monthEvents(+start - 86400000, +end + 86400000));
+  if (!data) {
+    put(c, "p", "Agenda indisponible.");
+    return;
+  }
   function dayEvents(n) {
-    return data.filter(([,a,account,,b,all])=>{
-      if (!visible({space:db.accounts["cal "+account] || "Perso"})) return false;
-      const lo = all ? Date.UTC(year,month,n) : +dayAt(n);
-      const hi = all ? Date.UTC(year,month,n+1) : +dayAt(n+1);
-      return a < hi && Math.max(a+1,b) > lo;
+    return data.filter(([, a, account, , b, all]) => {
+      if (!visible({ space: db.accounts["cal " + account] || "Perso" })) return false;
+      const lo = all ? Date.UTC(year, month, n) : +dayAt(n);
+      const hi = all ? Date.UTC(year, month, n + 1) : +dayAt(n + 1);
+      return a < hi && Math.max(a + 1, b) > lo;
     });
   }
-  const grid=put(c,"div","","month-grid");
-  for (const name of ["Lu","Ma","Me","Je","Ve","Sa","Di"]) put(grid,"small",name);
-  for (let i=0;i<(start.getDay()+6)%7;i++) put(grid,"span");
-  for (let n=1;n<=new Date(year,month+1,0).getDate();n++) {
-    const b=btn(grid,String(n),()=>select(dayAt(n)),n===d.getDate()?"current":"");
-    if(dayEvents(n).length) b.classList.add("has-events");
+  const grid = put(c, "div", "", "month-grid");
+  for (const name of ["Lu", "Ma", "Me", "Je", "Ve", "Sa", "Di"]) put(grid, "small", name);
+  for (let i = 0; i < (start.getDay() + 6) % 7; i++) put(grid, "span");
+  for (let n = 1; n <= new Date(year, month + 1, 0).getDate(); n++) {
+    const b = btn(grid, String(n), () => select(dayAt(n)), n === d.getDate() ? "current" : "");
+    if (dayEvents(n).length) b.classList.add("has-events");
   }
-  const detail=card(d.toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"}));
-  const events=dayEvents(d.getDate());
-  for(const [title,a,name,,b,all] of events) {
-    const line=put(detail,"div","","entry");
-    put(line,"strong",title || "Rendez-vous");
-    put(line,"small",(all?"Toute la journée":hour(a)+" – "+hour(b))+" · "+name);
+  const detail = card(
+    d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }),
+  );
+  const events = dayEvents(d.getDate());
+  for (const [title, a, name, , b, all] of events) {
+    const line = put(detail, "div", "", "entry");
+    put(line, "strong", title || "Rendez-vous");
+    put(line, "small", (all ? "Toute la journée" : hour(a) + " – " + hour(b)) + " · " + name);
   }
-  if(!events.length) put(detail,"p","Aucun rendez-vous.","muted");
-  btn(detail,"Ajouter un rendez-vous",()=>Device.addEventOn(+new Date(year,month,d.getDate(),9)));
+  if (!events.length) put(detail, "p", "Aucun rendez-vous.", "muted");
+  btn(detail, "Ajouter un rendez-vous", () =>
+    Device.addEventOn(+new Date(year, month, d.getDate(), 9)),
+  );
 }
 function agenda() {
   const c = card("Agenda · 24 h", "", "calendar", "var(--orange)");
@@ -2249,7 +2744,10 @@ function agenda() {
     btn(
       r,
       space,
-      () => chooseSpace(space, (next) => { db.accounts["cal " + account] = next; }),
+      () =>
+        chooseSpace(space, (next) => {
+          db.accounts["cal " + account] = next;
+        }),
       "chip",
     );
   }
@@ -2335,7 +2833,7 @@ function mails() {
 let trashSequence = 0;
 const pendingTrash = new Set();
 function trashMails(xs) {
-  const trashToken = "t" + (++trashSequence);
+  const trashToken = "t" + ++trashSequence;
   pendingTrash.add(trashToken);
   closeBox();
   toast(xs.length > 1 ? "Suppression de " + xs.length + " mails…" : "Suppression…");
@@ -2355,7 +2853,11 @@ function mailDeleted(t, json) {
   render();
   toast(
     r.error ||
-      (gone.size > 1 ? gone.size + " mails mis à la corbeille" : gone.size ? "Mail mis à la corbeille" : "Aucun mail supprimé dans la boîte d’origine"),
+      (gone.size > 1
+        ? gone.size + " mails mis à la corbeille"
+        : gone.size
+          ? "Mail mis à la corbeille"
+          : "Aucun mail supprimé dans la boîte d’origine"),
   );
 }
 // Sélection multiple : « Sélectionner » ou appui long sur un mail, puis suppression groupée.
@@ -2517,7 +3019,7 @@ function ruleForm(x) {
   );
   btn(f, "Fermer", closeBox);
 }
-const NOTE_TYPES = {text: "Note", list: "Liste", sticky: "Post-it", voice: "Note vocale"};
+const NOTE_TYPES = { text: "Note", list: "Liste", sticky: "Post-it", voice: "Note vocale" };
 
 function migrateNotes() {
   let changed = false;
@@ -2529,13 +3031,18 @@ function migrateNotes() {
     }
   }
   if (Array.isArray(db.lists)) {
-    const ids = new Set(db.notes.map(n => n.id));
+    const ids = new Set(db.notes.map((n) => n.id));
     for (const list of db.lists) {
       let id = list.id;
       while (id == null || ids.has(id)) id = db.next++;
       ids.add(id);
-      db.notes.push({id, kind:"list", space:list.space, title:list.title,
-        blocks:list.rows.map(it => ({type:"case", value:it.title, done:!!it.done}))});
+      db.notes.push({
+        id,
+        kind: "list",
+        space: list.space,
+        title: list.title,
+        blocks: list.rows.map((it) => ({ type: "case", value: it.title, done: !!it.done })),
+      });
     }
     delete db.lists;
     changed = true;
@@ -2545,13 +3052,22 @@ function migrateNotes() {
 
 function chooseNoteType() {
   const f = openBox("Nouvelle note");
-  for (const [kind,label] of Object.entries(NOTE_TYPES))
-    btn(f, label, () => { closeBox(); editNote(newNote(scope(), "", "", kind)); });
+  for (const [kind, label] of Object.entries(NOTE_TYPES))
+    btn(f, label, () => {
+      closeBox();
+      editNote(newNote(scope(), "", "", kind));
+    });
   btn(f, "Annuler", closeBox, "text");
 }
 
 function newNote(space = scope(), title = "", body = "", kind = "text") {
-  const n = { id: db.next++, space, title, kind, blocks: ["list","voice"].includes(kind) ? [] : [{ type: "texte", value: body }] };
+  const n = {
+    id: db.next++,
+    space,
+    title,
+    kind,
+    blocks: ["list", "voice"].includes(kind) ? [] : [{ type: "texte", value: body }],
+  };
   db.notes.unshift(n);
   save();
   return n;
@@ -2728,70 +3244,135 @@ async function exportNote(note, editor) {
         const dbi = await photos();
         const blob = await new Promise((ok, no) => {
           const req = dbi.transaction("images").objectStore("images").get(block.id);
-          req.onsuccess = () => ok(req.result); req.onerror = no;
+          req.onsuccess = () => ok(req.result);
+          req.onerror = no;
         });
         if (!blob) throw Error();
         const url = URL.createObjectURL(blob);
         const image = put(sheet, "img");
-        try { image.src = url; await image.decode(); } finally { URL.revokeObjectURL(url); }
+        try {
+          image.src = url;
+          await image.decode();
+        } finally {
+          URL.revokeObjectURL(url);
+        }
       } else {
         const image = put(sheet, "img");
-        image.src = canvases.shift().toDataURL(); await image.decode();
+        image.src = canvases.shift().toDataURL();
+        await image.decode();
       }
     }
     Device.printNote(note.title || "Note Yellow");
-  } catch { sheet.remove(); toast("Export impossible : vérifie les images de la note."); }
+  } catch {
+    sheet.remove();
+    toast("Export impossible : vérifie les images de la note.");
+  }
 }
 function voiceSaved(noteId, id) {
-  const note = db.notes.find(n => n.id === noteId && ["voice","text","sticky"].includes(n.kind));
-  if (!note) { Device.deleteDoc(id); return; }
-  note.blocks.push({type:"audio", id});
-  if (!save()) { note.blocks.pop(); Device.deleteDoc(id); return; }
+  const note = db.notes.find(
+    (n) => n.id === noteId && ["voice", "text", "sticky"].includes(n.kind),
+  );
+  if (!note) {
+    Device.deleteDoc(id);
+    return;
+  }
+  note.blocks.push({ type: "audio", id });
+  if (!save()) {
+    note.blocks.pop();
+    Device.deleteDoc(id);
+    return;
+  }
   render();
   toast("Message vocal enregistré");
 }
 function cleanNoteFiles(blocks) {
   for (const b of blocks) {
-    if (!["audio","image"].includes(b.type) || db.notes.some(n=>n.blocks.some(other=>other.type===b.type && other.id===b.id))) continue;
-    if (b.type==="audio") Device.deleteDoc(b.id);
-    else photos().then(dbi=>dbi.transaction("images","readwrite").objectStore("images").delete(b.id))
-      .catch(()=>toast("Nettoyage de l’image indisponible"));
+    if (
+      !["audio", "image"].includes(b.type) ||
+      db.notes.some((n) => n.blocks.some((other) => other.type === b.type && other.id === b.id))
+    )
+      continue;
+    if (b.type === "audio") Device.deleteDoc(b.id);
+    else
+      photos()
+        .then((dbi) => dbi.transaction("images", "readwrite").objectStore("images").delete(b.id))
+        .catch(() => toast("Nettoyage de l’image indisponible"));
   }
 }
-function blockTrash(parent,n,b) {
-  const label={audio:"le message vocal",texte:"le texte",dessin:"le dessin",manuscrit:"l’écriture manuscrite",case:"la case",image:"l’image"}[b.type] || "cet élément";
-  round(parent,"trash","Supprimer "+label,()=>{
-    const f=openBox("Supprimer "+label+" ?");
-    btn(f,"Annuler",closeBox);
-    btn(f,"Supprimer",()=>{
-      const original=n.blocks;
-      n.blocks=original.filter(block=>block!==b);
-      if(!save()) { n.blocks=original; return; }
-      cleanNoteFiles([b]); closeBox(); render();
-    },"primary");
+function blockTrash(parent, n, b) {
+  const label =
+    {
+      audio: "le message vocal",
+      texte: "le texte",
+      dessin: "le dessin",
+      manuscrit: "l’écriture manuscrite",
+      case: "la case",
+      image: "l’image",
+    }[b.type] || "cet élément";
+  round(parent, "trash", "Supprimer " + label, () => {
+    const f = openBox("Supprimer " + label + " ?");
+    btn(f, "Annuler", closeBox);
+    btn(
+      f,
+      "Supprimer",
+      () => {
+        const original = n.blocks;
+        n.blocks = original.filter((block) => block !== b);
+        if (!save()) {
+          n.blocks = original;
+          return;
+        }
+        cleanNoteFiles([b]);
+        closeBox();
+        render();
+      },
+      "primary",
+    );
   });
 }
 function deleteNote(n) {
   const f = openBox("Supprimer la note ?");
   put(f, "p", n.title || NOTE_TYPES[n.kind]);
   btn(f, "Annuler", closeBox);
-  btn(f, "Supprimer", () => {
-    const before = db.notes;
-    db.notes = before.filter(note => note.id !== n.id);
-    if (!save()) { db.notes = before; return; }
-    cleanNoteFiles(n.blocks);
-    closeBox();
-    go("Organiser", "Notes");
-  }, "primary");
+  btn(
+    f,
+    "Supprimer",
+    () => {
+      const before = db.notes;
+      db.notes = before.filter((note) => note.id !== n.id);
+      if (!save()) {
+        db.notes = before;
+        return;
+      }
+      cleanNoteFiles(n.blocks);
+      closeBox();
+      go("Organiser", "Notes");
+    },
+    "primary",
+  );
 }
 
 function noteHold(card, note) {
   let held = false;
-  card.addEventListener("pointerdown", () => { held = false; });
-  card.addEventListener("click", e => {
-    if (held) { e.preventDefault(); e.stopImmediatePropagation(); held = false; }
-  }, true);
-  longPress(card, () => { held = true; pressed = false; deleteNote(note); });
+  card.addEventListener("pointerdown", () => {
+    held = false;
+  });
+  card.addEventListener(
+    "click",
+    (e) => {
+      if (held) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        held = false;
+      }
+    },
+    true,
+  );
+  longPress(card, () => {
+    held = true;
+    pressed = false;
+    deleteNote(note);
+  });
 }
 
 function noteEditor() {
@@ -2815,11 +3396,13 @@ function noteEditor() {
   if (n.kind === "list") return listItems(c, n);
   if (n.kind === "voice") {
     btn(c, "Enregistrer un message vocal", () => Device.recordVoice(n.id), "primary");
-    n.blocks.filter(b => b.type === "audio").forEach((b, i) => {
-      const controls=row(c);
-      btn(controls, "▶  Message vocal " + (i + 1), () => Device.playVoice(b.id));
-      blockTrash(controls,n,b);
-    });
+    n.blocks
+      .filter((b) => b.type === "audio")
+      .forEach((b, i) => {
+        const controls = row(c);
+        btn(controls, "▶  Message vocal " + (i + 1), () => Device.playVoice(b.id));
+        blockTrash(controls, n, b);
+      });
     return;
   }
   if (n.kind === "sticky") put(c, "small", "Enregistrement automatique", "muted");
@@ -2850,13 +3433,13 @@ function noteEditor() {
         b.value = i.value;
         save();
       };
-    } else if (b.type === "audio") btn(p,"▶  Message vocal",()=>Device.playVoice(b.id));
+    } else if (b.type === "audio") btn(p, "▶  Message vocal", () => Device.playVoice(b.id));
     else if (b.type === "image") displayPhoto(p, b.id).catch(() => toast("Image indisponible"));
     else drawPad(p, b);
-    blockTrash(p,n,b);
+    blockTrash(p, n, b);
   }
   const r = row(c);
-  btn(r,"+ Message vocal",()=>Device.recordVoice(n.id));
+  btn(r, "+ Message vocal", () => Device.recordVoice(n.id));
   for (const type of ["texte", "case", "dessin", "manuscrit", "image"])
     btn(r, "+ " + type, () => {
       if (type === "image") {
@@ -2958,7 +3541,8 @@ function byCat(goods) {
   return [...groups].filter(([, xs]) => xs.length);
 }
 function removeGood(x) {
-  if (!confirm("Supprimer « " + x.title + " » des courses et des suggestions " + x.space + " ?")) return;
+  if (!confirm("Supprimer « " + x.title + " » des courses et des suggestions " + x.space + " ?"))
+    return;
   db.goods = db.goods.filter((item) => item !== x);
   finish();
 }
@@ -2986,7 +3570,10 @@ function shopping() {
   const a = put(c, "div", "", "actions");
   ibtn(a, "plus", "Ajouter", add, "primary");
   ibtn(a, "tag", "Rayons", catsBox);
-  btn(a, manageGoods ? "Terminé" : "Gérer", () => { manageGoods = !manageGoods; render(); });
+  btn(a, manageGoods ? "Terminé" : "Gérer", () => {
+    manageGoods = !manageGoods;
+    render();
+  });
   const todo = db.goods.filter((x) => visible(x) && !x.bought);
   if (!todo.length) put(c, "p", "Liste vide.", "muted");
   for (const [id, xs] of byCat(todo)) {
@@ -3031,31 +3618,49 @@ function shopping() {
     }
   }
   const checkout = card("En caisse", "", "cart", "var(--green)");
-  for (const [name,code,brand] of [["Lidl Plus",db.lidlQr,"lidl"],["Franprix",db.franprixBarcode,"franprix"]]) {
+  for (const [name, code, brand] of [
+    ["Lidl Plus", db.lidlQr, "lidl"],
+    ["Franprix", db.franprixBarcode, "franprix"],
+  ]) {
     if (!/^data:image\/png;base64,/.test(code || "")) {
-      if (brand==="lidl") appShortcut(checkout,"lidl","Ouvrir Lidl Plus");
+      if (brand === "lidl") appShortcut(checkout, "lidl", "Ouvrir Lidl Plus");
       continue;
     }
-    const toggle=btn(checkout,"",()=>show(!expanded),"store-card "+brand);
-    const logo=put(toggle,"img","","store-logo");
-    logo.src=brand+".png"; logo.alt=name;
-    const scan=put(toggle,"img","","loyalty-qr "+(brand==="franprix"?"franprix-barcode":""));
-    scan.src=code; scan.alt="Carte "+name;
-    let expanded=false;
+    const toggle = btn(checkout, "", () => show(!expanded), "store-card " + brand);
+    const logo = put(toggle, "img", "", "store-logo");
+    logo.src = brand + ".png";
+    logo.alt = name;
+    const scan = put(
+      toggle,
+      "img",
+      "",
+      "loyalty-qr " + (brand === "franprix" ? "franprix-barcode" : ""),
+    );
+    scan.src = code;
+    scan.alt = "Carte " + name;
+    let expanded = false;
     function show(open) {
-      expanded=open; logo.hidden=open; scan.hidden=!open;
-      toggle.classList.toggle("expanded",open);
-      toggle.setAttribute("aria-expanded",String(open));
-      toggle.setAttribute("aria-label",(open?"Replier":"Afficher")+" la carte "+name);
+      expanded = open;
+      logo.hidden = open;
+      scan.hidden = !open;
+      toggle.classList.toggle("expanded", open);
+      toggle.setAttribute("aria-expanded", String(open));
+      toggle.setAttribute("aria-label", (open ? "Replier" : "Afficher") + " la carte " + name);
     }
     show(false);
-    if (brand==="lidl") appShortcut(checkout,"lidl","Ouvrir Lidl Plus");
+    if (brand === "lidl") appShortcut(checkout, "lidl", "Ouvrir Lidl Plus");
   }
-  ibtn(checkout, "open", "Google Pay · Wallet", () => {
-    const result = Device.openApp("wallet");
-    if (result === "store") toast("Google Wallet est disponible sur le Play Store.");
-    else if (result) toast(result);
-  }, "primary");
+  ibtn(
+    checkout,
+    "open",
+    "Google Pay · Wallet",
+    () => {
+      const result = Device.openApp("wallet");
+      if (result === "store") toast("Google Wallet est disponible sur le Play Store.");
+      else if (result) toast(result);
+    },
+    "primary",
+  );
   save();
 }
 function goodBox(x) {
@@ -3075,12 +3680,7 @@ function goodBox(x) {
     );
   const a = put(f, "div", "", "actions");
   btn(a, "Gérer les rayons", catsBox);
-  btn(
-    a,
-    "Oublier l’article",
-    () => removeGood(x),
-    "text",
-  );
+  btn(a, "Oublier l’article", () => removeGood(x), "text");
   btn(a, "Fermer", closeBox, "text");
 }
 function catsBox() {
@@ -3138,57 +3738,109 @@ function catsBox() {
   btn(a, "Terminé", finish, "text");
 }
 function listItems(p, x) {
-    put(p, "small", "Enregistrement automatique", "muted");
-    const copy = btn(p, "Copier des lignes…", () => {
-      const dialog = openBox("Copier des éléments");
-      const items = x.blocks.filter(it => it.value.trim());
-      const rows = items.map(it => field(dialog, it.value, false, "checkbox"));
-      const confirmCopy = btn(dialog, "Copier", () => {
-        Device.copy(items.filter((_, i) => rows[i].checked).map(it => it.value).join("\n"));
+  put(p, "small", "Enregistrement automatique", "muted");
+  const copy = btn(p, "Copier des lignes…", () => {
+    const dialog = openBox("Copier des éléments");
+    const items = x.blocks.filter((it) => it.value.trim());
+    const rows = items.map((it) => field(dialog, it.value, false, "checkbox"));
+    const confirmCopy = btn(
+      dialog,
+      "Copier",
+      () => {
+        Device.copy(
+          items
+            .filter((_, i) => rows[i].checked)
+            .map((it) => it.value)
+            .join("\n"),
+        );
         closeBox();
-      }, "primary");
-      confirmCopy.disabled = true;
-      for (const checkbox of rows) checkbox.onchange = () => {
-        confirmCopy.disabled = !rows.some(row => row.checked);
+      },
+      "primary",
+    );
+    confirmCopy.disabled = true;
+    for (const checkbox of rows)
+      checkbox.onchange = () => {
+        confirmCopy.disabled = !rows.some((row) => row.checked);
       };
-      btn(dialog, "Annuler", closeBox);
-    });
-    copy.disabled = !x.blocks.length;
-    for (const it of x.blocks) {
-      const box = field(p, " " + it.value, it.done, "checkbox");
-      box.onchange = () => { it.done = box.checked; save(); };
-      const label = box.parentNode;
-      let held = false;
-      label.onpointerdown = () => { held = false; };
-      label.addEventListener("click", e => { if (held) { e.preventDefault(); e.stopPropagation(); } }, true);
-      longPress(label, () => {
-        held = true;
-        const f = openBox("Modifier l’élément");
-        const edit = field(f, "Texte", it.value);
-        edit.oninput = () => { if (edit.value.trim()) { it.value = edit.value.trim(); save(); label.firstChild.textContent = " " + it.value; } };
-        btn(f, "Copier cette ligne", () => { Device.copy(it.value); closeBox(); });
-        btn(f, "Supprimer", () => { if (confirm("Supprimer cet élément ?")) { x.blocks = x.blocks.filter(v => v !== it); finish(); } });
-        btn(f, "Fermer", finish);
-      });
-    }
-    const i = field(p, "Nouvel élément");
-    i.id = "new-list-item";
-    let draft;
-    i.oninput = () => {
-      const title = i.value.trim();
-      if (!title) {
-        if (draft) x.blocks = x.blocks.filter(it => it !== draft);
-        draft = null;
-      } else {
-        if (!draft) { draft = {type:"case", value:title, done:false}; x.blocks.push(draft); }
-        draft.value = title;
-      }
-      copy.disabled = !x.blocks.length;
+    btn(dialog, "Annuler", closeBox);
+  });
+  copy.disabled = !x.blocks.length;
+  for (const it of x.blocks) {
+    const box = field(p, " " + it.value, it.done, "checkbox");
+    box.onchange = () => {
+      it.done = box.checked;
       save();
     };
-    const next = () => { if (draft) { render(); $("new-list-item")?.focus(); } };
-    i.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); next(); } };
-    btn(p, "Ligne suivante", next);
+    const label = box.parentNode;
+    let held = false;
+    label.onpointerdown = () => {
+      held = false;
+    };
+    label.addEventListener(
+      "click",
+      (e) => {
+        if (held) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      },
+      true,
+    );
+    longPress(label, () => {
+      held = true;
+      const f = openBox("Modifier l’élément");
+      const edit = field(f, "Texte", it.value);
+      edit.oninput = () => {
+        if (edit.value.trim()) {
+          it.value = edit.value.trim();
+          save();
+          label.firstChild.textContent = " " + it.value;
+        }
+      };
+      btn(f, "Copier cette ligne", () => {
+        Device.copy(it.value);
+        closeBox();
+      });
+      btn(f, "Supprimer", () => {
+        if (confirm("Supprimer cet élément ?")) {
+          x.blocks = x.blocks.filter((v) => v !== it);
+          finish();
+        }
+      });
+      btn(f, "Fermer", finish);
+    });
+  }
+  const i = field(p, "Nouvel élément");
+  i.id = "new-list-item";
+  let draft;
+  i.oninput = () => {
+    const title = i.value.trim();
+    if (!title) {
+      if (draft) x.blocks = x.blocks.filter((it) => it !== draft);
+      draft = null;
+    } else {
+      if (!draft) {
+        draft = { type: "case", value: title, done: false };
+        x.blocks.push(draft);
+      }
+      draft.value = title;
+    }
+    copy.disabled = !x.blocks.length;
+    save();
+  };
+  const next = () => {
+    if (draft) {
+      render();
+      $("new-list-item")?.focus();
+    }
+  };
+  i.onkeydown = (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      next();
+    }
+  };
+  btn(p, "Ligne suivante", next);
 }
 function documentAdded(id, name, space) {
   if (!db.docs.some((x) => x.id === id)) db.docs.unshift({ id, name, space });
@@ -3202,7 +3854,11 @@ function documents() {
   for (const d of db.docs.filter(visible)) {
     const r = put(c, "div", "", "entry");
     btn(r, d.name, () => Device.openDoc(d.id));
-    btn(r, d.space, () => chooseSpace(d.space, (next) => { d.space = next; }));
+    btn(r, d.space, () =>
+      chooseSpace(d.space, (next) => {
+        d.space = next;
+      }),
+    );
     btn(r, "Supprimer", () => {
       if (!confirm("Supprimer « " + d.name + " » de l’application ?")) return;
       Device.deleteDoc(d.id);
@@ -3223,11 +3879,17 @@ function organize() {
     const notes = db.notes.filter(visible);
     const wall = put(c, "div", "", "notes-feed");
     for (const n of notes) {
-      if (n.kind === "sticky") { postIt(wall, n); continue; }
+      if (n.kind === "sticky") {
+        postIt(wall, n);
+        continue;
+      }
       const b = btn(wall, "", () => editNote(n), "note-row");
       noteHold(b, n);
       put(b, "strong", n.title || "Sans titre");
-      const text = n.kind === "list" ? n.blocks.filter(it => it.done).length + " / " + n.blocks.length + " cochés" : noteText(n);
+      const text =
+        n.kind === "list"
+          ? n.blocks.filter((it) => it.done).length + " / " + n.blocks.length + " cochés"
+          : noteText(n);
       if (text) put(b, "span", text, "note-preview");
       put(b, "small", NOTE_TYPES[n.kind] + " · " + n.space, "muted");
     }
@@ -3322,13 +3984,20 @@ function activity() {
   }
 }
 const QUOTES = [
-  "Un petit pas aujourd’hui ouvre un chemin pour demain.", "Le temps consacré à l’essentiel se retrouve dans la journée.",
-  "Une idée prend forme dès le premier geste.", "Laisse une place à ce qui te rend curieux.",
-  "Commence là où tu es, avec ce que tu as.", "La patience donne de la force aux petites habitudes.",
-  "Aujourd’hui, une seule chose bien faite peut suffire.", "Le progrès se mesure aussi aux efforts discrets.",
-  "Accorde à ton prochain pas toute ton attention.", "Une pause éclaire parfois la prochaine décision.",
-  "Choisis ce qui compte, puis donne-lui du temps.", "Une question simple peut ouvrir une nouvelle voie.",
-  "Chaque journée offre une occasion d’apprendre.", "Garde de la place pour les bonnes surprises."
+  "Un petit pas aujourd’hui ouvre un chemin pour demain.",
+  "Le temps consacré à l’essentiel se retrouve dans la journée.",
+  "Une idée prend forme dès le premier geste.",
+  "Laisse une place à ce qui te rend curieux.",
+  "Commence là où tu es, avec ce que tu as.",
+  "La patience donne de la force aux petites habitudes.",
+  "Aujourd’hui, une seule chose bien faite peut suffire.",
+  "Le progrès se mesure aussi aux efforts discrets.",
+  "Accorde à ton prochain pas toute ton attention.",
+  "Une pause éclaire parfois la prochaine décision.",
+  "Choisis ce qui compte, puis donne-lui du temps.",
+  "Une question simple peut ouvrir une nouvelle voie.",
+  "Chaque journée offre une occasion d’apprendre.",
+  "Garde de la place pour les bonnes surprises.",
 ];
 function render() {
   advanceRepeats();
@@ -3435,7 +4104,18 @@ function exportBackup() {
           db,
           photos: await exportPhotos(),
         };
-        Device.backup(pw.value, JSON.stringify(payload), JSON.stringify([...new Set([...db.docs.map(d => d.id), ...db.notes.flatMap(n => n.blocks.filter(b => b.type === "audio").map(b => b.id))])]));
+        Device.backup(
+          pw.value,
+          JSON.stringify(payload),
+          JSON.stringify([
+            ...new Set([
+              ...db.docs.map((d) => d.id),
+              ...db.notes.flatMap((n) =>
+                n.blocks.filter((b) => b.type === "audio").map((b) => b.id),
+              ),
+            ]),
+          ]),
+        );
         closeBox();
         toast("Chiffrement en cours…");
       } catch {
@@ -3686,11 +4366,12 @@ function accountsPage() {
     btn(
       r,
       space,
-      () => chooseSpace(space, (next) => {
-        db.accounts[key] = next;
-        Device.mailSpace(a.id, next);
-        for (const x of db.items) if (x.mailId && x.account === a.email) x.space = next;
-      }),
+      () =>
+        chooseSpace(space, (next) => {
+          db.accounts[key] = next;
+          Device.mailSpace(a.id, next);
+          for (const x of db.items) if (x.mailId && x.account === a.email) x.space = next;
+        }),
       "chip",
     );
     round(r, "trash", "Retirer " + a.email, () => {
@@ -3739,11 +4420,20 @@ function accountsPage() {
     btn(a, "Modifier l’adresse ou le mot de passe", v10Wizard, "text");
     btn(a, accts.relay.paired ? "Code YellowBrief" : "Relier YellowBrief pour le total", mt5Wizard);
     if (accts.relay.paired) {
-      const mode = choices(m, "Compte lu par YellowBrief", [
-        ["account", "Compte commun au panier et à V10"],
-        ["basket", "Compte du panier uniquement"]
-      ], db.relayBasket ? "basket" : "account");
-      mode.onchange = () => { db.relayBasket = mode.value === "basket"; save(); render(); };
+      const mode = choices(
+        m,
+        "Compte lu par YellowBrief",
+        [
+          ["account", "Compte commun au panier et à V10"],
+          ["basket", "Compte du panier uniquement"],
+        ],
+        db.relayBasket ? "basket" : "account",
+      );
+      mode.onchange = () => {
+        db.relayBasket = mode.value === "basket";
+        save();
+        render();
+      };
     }
   } else
     put(
@@ -3912,7 +4602,7 @@ const STEP_ADDRESS = {
     const sp = choices(
       f,
       "Ranger ses mails dans",
-      SPACES.map(v => [v, v]),
+      SPACES.map((v) => [v, v]),
       d.space,
     );
     return () => {
@@ -4607,7 +5297,10 @@ function quick(kind) {
     $("root").querySelector("input")?.focus();
   } else if (kind === "note") editNote(newNote());
   else if (kind === "accounts") go("Comptes");
-  else go("Aujourd’hui");
+  else if (kind === "wake") {
+    go("Organiser", "Réveil");
+    $("wake")?.scrollIntoView();
+  } else go("Aujourd’hui");
 }
 $("form").onsubmit = (e) => e.preventDefault();
 $("dialog").addEventListener("close", () => {

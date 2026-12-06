@@ -28,6 +28,9 @@ Android.
   tableau ClaudeV10, servi en HTTP sur Tailscale. `V10.normalize` refuse le HTTP vers toute adresse
   publique (seuls 100.64.0.0/10, `*.ts.net`, 10/8, 172.16/12, 192.168/16) ; tout autre appel
   réseau doit rester en HTTPS.
+  Exception : les actualités du réveil (flux RSS, épisode, radio en direct) acceptent http, car
+  beaucoup de flux et de radios l'utilisent ; contenu public, sans identifiants (`News.webLink`),
+  seuls l'adresse audio et le titre en sont tirés.
 - **Page web fermée** : CSP stricte dans `index.html`, navigation bloquée, seules les ressources
   listées dans `Main.ASSETS` sont servies. Un nouveau fichier dans `assets/` doit y être ajouté.
   Jamais d'`innerHTML` : construire le DOM avec `put()`, `btn()`, `field()` (texte via
@@ -41,6 +44,17 @@ Android.
   demandée (`Mail.trash`) fait `SELECT` puis `UID MOVE` vers la corbeille (`\Trash`, sinon nom
   usuel ; à défaut COPY + `\Deleted` + EXPUNGE). Health Connect uniquement des permissions
   `READ_*` ; l'Expert Advisor MT5 ne passe aucun ordre.
+- **Réveil Yellow** : `USE_EXACT_ALARM` (et `SCHEDULE_EXACT_ALARM` jusqu'à Android 12L) pour
+  `setAlarmClock`, `USE_FULL_SCREEN_INTENT` pour l'écran du réveil, `FOREGROUND_SERVICE` +
+  `FOREGROUND_SERVICE_MEDIA_PLAYBACK` pour sonner puis lire les actualités, `WAKE_LOCK`,
+  `VIBRATE`. Aucune n'est sensible pour Play Protect. Android ne signale pas l'arrêt d'un réveil
+  de l'Horloge sans accès aux notifications (interdit ci-dessus) : pour l'Horloge Samsung, une
+  routine de Modes et routines ouvre l'alias `MorningJournal` (« Journal du réveil », activé
+  depuis Yellow) qui lance `WakeNews` → `Player.NEWS`. Une seule source (`Radio.feed`, journal
+  d'Europe 1 par défaut) et un seul lecteur pour les deux déclencheurs. Le service `Player` est démarré par `PendingIntent.getForegroundService` et appelle
+  `startForeground` dès `onStartCommand` (la sonnerie publie d'emblée la notification plein écran :
+  une simple mise à jour n'ouvre pas l'écran du réveil). L'essai sur émulateur (`smoke.sh`) le
+  fait sonner avec `adb root`, vérifie l'écran puis touche « Arrêter ».
 - **Position** : `ACCESS_COARSE_LOCATION` seulement, pour la météo, lue Yellow ouvert
   (`Weather.locate`), arrondie à 0,01° (`Forecast.coarse`). Jamais de position précise ni en
   arrière-plan.
@@ -67,6 +81,11 @@ Android.
 | `OAuth.java` | Connexion Outlook : code d'autorisation + PKCE, redirection `fr.jour.assistant://oauth` |
 | `Relay.java`, `RelayCrypto.java`, `mt5/YellowBrief.mq5` | Bilan MT5 chiffré via ntfy.sh (format `YB2`, voir ci-dessous) |
 | `Health.java`, `Scores.java`, `Privacy.java` | Lecture Health Connect (API 34+), scores Yellow, page de confidentialité exigée |
+| `News.java` | Pur (testé) : lecture d'un flux RSS (dernier épisode audio), lien Apple Podcasts, prochaine heure du réveil |
+| `Radio.java` | Réveil Yellow : réglage (préférences `wake`), `setAlarmClock`, répétition, recherche Apple Podcasts, relève du flux |
+| `Player.java` | Service de premier plan `mediaPlayback` : sonnerie (`RING`), `STOP` → actualités, `SNOOZE`, `NEWS`, `TOGGLE`, `END` |
+| `WakeNews.java` | Alias « Journal du réveil » ouvert par la routine Samsung : lance `Player.NEWS` puis se ferme |
+| `Ring.java` | Écran du réveil (par-dessus le verrouillage, ouvert par la notification plein écran) |
 | `V10.java` | Bilan MT5 lu sur la page « Trades » du tableau ClaudeV10 (connexion `/connexion`, cookie de session, lecture seule) |
 | `Sync.java` | JobService périodique (30 min) : `Mail.sync`, `Relay.poll`, `V10.poll`, `Health.refresh` |
 

@@ -1,5 +1,11 @@
 package fr.jour.assistant;
 
+import java.util.Date;
+
+import java.text.SimpleDateFormat;
+
+import java.util.TimeZone;
+
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -340,5 +346,79 @@ public class ConnectTest {
         check("Podcast : tous les jours sans jour choisi", Routine.scheduled(new int[0], 4));
         check("Podcast : en semaine, pas le dimanche",
                 Routine.scheduled(new int[] {2, 3, 4, 5, 6}, 2) && !Routine.scheduled(new int[] {2, 3, 4, 5, 6}, 1));
+        news();
+    }
+
+    /** Réveil Yellow : flux de podcast, annuaire Apple Podcasts, heure du prochain réveil. */
+    static void news() {
+        String rss = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<rss version=\"2.0\"><channel>"
+                + "<title><![CDATA[Le journal Europe 1]]></title><image><title>Logo</title></image>"
+                + "<item><title>Le journal de 6h</title><pubDate>Fri, 4 Dec 2026 06:10:00 +0100</pubDate>"
+                + "<enclosure type=\"audio/mpeg\" length=\"1\" url=\"https://cdn.exemple.fr/j6.mp3?a=1&amp;b=2\"/></item>"
+                + "<item><title><![CDATA[Le journal de 8h : l'essentiel]]></title>"
+                + "<pubDate>Fri, 04 Dec 2026 08:12:00 +0100</pubDate>"
+                + "<enclosure url='https://cdn.exemple.fr/j8.mp3' length='2' type='audio/mpeg' /></item>"
+                + "<item><title>Vidéo</title><pubDate>Fri, 04 Dec 2026 09:00:00 +0100</pubDate>"
+                + "<enclosure url=\"https://cdn.exemple.fr/v.mp4\" type=\"video/mp4\"/></item>"
+                + "<item><title>Sans fichier</title><pubDate>Fri, 04 Dec 2026 10:00:00 +0100</pubDate></item>"
+                + "<item><title>Le journal de 7h &amp; la météo</title><pubDate>Fri, 04 Dec 2026 07:11:00 GMT</pubDate>"
+                + "<enclosure url=\"javascript:alert(1)\" type=\"audio/mpeg\"/></item>"
+                + "</channel></rss>";
+        News.Episode e = News.latest(rss);
+        check("Actualités : épisode le plus récent avec fichier audio " + (e == null ? null : e.title + " " + e.url),
+                e != null && e.url.equals("https://cdn.exemple.fr/j8.mp3") && e.title.equals("Le journal de 8h : l'essentiel")
+                        && e.show.equals("Le journal Europe 1") && e.date == 1796368320000L);
+        String noDates = "<rss><channel><title>Radio &#233;t&#xE9;</title>"
+                + "<item><title>Premier</title><enclosure url=\"https://a.fr/1.mp3\"/></item>"
+                + "<item><title>Second</title><enclosure url=\"https://a.fr/2.mp3\"/></item></channel></rss>";
+        News.Episode first = News.latest(noDates);
+        check("Actualités : sans date, le premier du flux ; entités décodées",
+                first != null && first.url.equals("https://a.fr/1.mp3") && first.show.equals("Radio été"));
+        check("Actualités : page HTML ou flux sans audio refusés",
+                News.latest("<html><body>Spotify</body></html>") == null
+                        && News.latest("<rss><channel><item><title>x</title></item></channel></rss>") == null
+                        && News.latest(null) == null);
+        check("Actualités : lien Apple Podcasts",
+                "1234567890".equals(News.appleId("https://podcasts.apple.com/fr/podcast/le-journal-europe-1/id1234567890?i=1000"))
+                        && "".equals(News.appleId("https://open.spotify.com/show/2abc"))
+                        && "".equals(News.appleId("https://podcasts.apple.com.evil.fr/id1234567")));
+        check("Actualités : recherche encodée " + News.searchUrl("Europe 1 journal"),
+                News.searchUrl(" Europe 1 journal&x ").equals(
+                        "https://itunes.apple.com/search?media=podcast&entity=podcast&country=FR&limit=12&term=Europe+1+journal%26x"));
+        check("Actualités : flux audio direct",
+                News.audioType("audio/mpeg") && News.audioType("Audio/AAC; charset=x")
+                        && News.audioType("application/vnd.apple.mpegurl") && !News.audioType("text/xml")
+                        && !News.audioType(null));
+        check("Actualités : liens refusés",
+                !News.webLink("javascript:alert(1)") && !News.webLink("file:///sdcard/x.mp3")
+                        && !News.webLink("https://moi:mdp@exemple.fr/f") && !News.webLink("https://localhost/f")
+                        && News.webLink("http://radio.exemple.fr/direct.mp3"));
+        check("Actualités : dates RSS",
+                News.date("Fri, 4 Dec 2026 06:10:00 +0100") == 1796361000000L
+                        && News.date("Sat, 05 Dec 2026 07:00:00 GMT") == 1796454000000L
+                        && News.date("hier") == 0 && News.date("") == 0);
+
+        // Prochain réveil (heure de Paris) : vendredi 4 décembre 2026, 22 h
+        TimeZone saved = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("Europe/Paris"));
+        try {
+            SimpleDateFormat f = new SimpleDateFormat("EEE dd/MM HH:mm", Locale.FRANCE);
+            long friday = 1796418000000L; // ven. 04/12 22:00
+            int[] week = {2, 3, 4, 5, 6};
+            String once = f.format(new Date(News.nextWake(friday, 6, 30, new int[0])));
+            String weekday = f.format(new Date(News.nextWake(friday, 6, 30, week)));
+            String sameDay = f.format(new Date(News.nextWake(friday, 23, 15, new int[0])));
+            String weekend = f.format(new Date(News.nextWake(friday, 9, 0, new int[] {7, 1})));
+            check("Réveil : unique, en semaine, le soir même, week-end " + once + " / " + weekday + " / " + sameDay + " / " + weekend,
+                    once.equals("sam. 05/12 06:30") && weekday.equals("lun. 07/12 06:30")
+                            && sameDay.equals("ven. 04/12 23:15") && weekend.equals("sam. 05/12 09:00"));
+            long exact = News.nextWake(1796448600000L, 6, 30, new int[0]); // sam. 05/12 06:30 pile
+            check("Réveil : l’heure exacte passée vise le lendemain " + f.format(new Date(exact)),
+                    f.format(new Date(exact)).equals("dim. 06/12 06:30"));
+            long march = News.nextWake(1806181200000L, 6, 30, new int[0]); // sam. 27/03/2027 22 h, la nuit du passage à l'heure d'été
+            check("Réveil : passage à l’heure d’été " + f.format(new Date(march)), march == 1806208200000L);
+        } finally {
+            TimeZone.setDefault(saved);
+        }
     }
 }

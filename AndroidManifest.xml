@@ -1,10 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="fr.jour.assistant"
-    android:versionCode="22"
-    android:versionName="0.3.15">
+    android:versionCode="23"
+    android:versionName="0.3.16">
 
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
 
     <!-- Aucune permission d'accès aux SMS, aux notifications ou à l'accessibilité :
@@ -20,6 +18,17 @@
     <!-- Météo de la position actuelle : position approximative, lue seulement quand Yellow est
          ouvert, arrondie à 0,01° (environ 1 km) avant d'être envoyée à Open-Meteo. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Réveil Yellow : sonne à l'heure exacte (setAlarmClock), même téléphone en veille, écran du
+         réveil par-dessus le verrouillage, puis lecture des actualités au premier plan. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Création d'un réveil dans l'application Horloge (permission normale). -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <!-- Lecture seule des données de santé synchronisées par Samsung Health dans Health Connect. -->
@@ -90,7 +99,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <service android:name=".WakeNewsPlayer" android:foregroundServiceType="mediaPlayback" android:exported="false" />
         <activity android:name=".Preview" android:exported="false" />
         <activity android:name=".Vault" android:exported="false" />
 
@@ -126,10 +134,30 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <!-- Écran du réveil Yellow, par-dessus l'écran de verrouillage. -->
+        <activity
+            android:name=".Ring"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:taskAffinity="fr.jour.assistant.ring"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:screenOrientation="portrait" />
+
+        <!-- Sonnerie du réveil Yellow puis lecture des actualités. -->
+        <service
+            android:name=".Player"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <!-- Démarrage, mise à jour, changement d'heure : rappels, briefing et réveil reprogrammés. -->
         <receiver android:name=".Reminder" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
 

@@ -8,7 +8,7 @@ Les notes regroupent les notes de texte, les listes à cocher et les post-it. Un
 
 ## Installation
 
-Télécharger depuis le téléphone le fichier `releases/Yellow-Assistant-v0.3.8.apk`, puis l’ouvrir. Android demande d’autoriser l’installation depuis le navigateur. Play Protect peut afficher « Appli inconnue » et proposer une analyse : choisir « Plus de détails » puis « Installer quand même ». La mise à jour depuis une version précédente conserve les données.
+Télécharger depuis le téléphone le fichier `releases/Yellow-Assistant-v0.3.16.apk`, puis l’ouvrir. Android demande d’autoriser l’installation depuis le navigateur. Play Protect peut afficher « Appli inconnue » et proposer une analyse : choisir « Plus de détails » puis « Installer quand même ». La mise à jour depuis une version précédente conserve les données.
 
 L’application ne déclare volontairement aucune permission d’accès aux SMS, aux notifications des autres applications ou à l’accessibilité. Play Protect bloque l’installation hors Play Store des applications qui en déclarent, ce qui arrivait à la version 0.1.0.
 
@@ -78,6 +78,13 @@ Un mail ouvert peut être classé dans les priorités (urgent, important), trans
 Les tâches acceptent un rappel ponctuel ou répété (chaque jour, en semaine, chaque semaine, chaque mois). Terminer une tâche répétée programme l’occurrence suivante. Les rappels utilisent AlarmManager et peuvent être légèrement différés par Android.
 
 Le briefing du matin envoie une notification avec la météo, les rendez-vous, les rappels, les priorités, les nouveaux mails, le bilan MT5 et la santé. Il part au réveil (à l’heure du prochain réveil du matin de l’application Horloge, l’heure choisie servant de secours) ou à heure fixe. Yellow relève mails, MT5 et santé 20 minutes avant, puis encore au moment de l’envoi. Organiser → Réveil affiche le prochain réveil, crée un réveil dans l’Horloge (heure, jours, nom) et ouvre la liste des réveils.
+
+Actualités à l’arrêt du réveil (Organiser → Réveil) : par défaut le journal d’Europe 1, ou une autre émission trouvée par son nom dans l’annuaire Apple Podcasts, un lien de flux RSS / Apple Podcasts, ou une radio en direct (lien du flux audio). Yellow lit le dernier épisode, avec pause et arrêt dans la notification et sur l’écran verrouillé. Deux façons de les lancer :
+
+- avec l’Horloge Samsung : cocher « Avec mon réveil Samsung (Horloge) », puis, une seule fois dans Modes et routines, créer une routine dont la condition est l’arrêt de l’alarme du matin et l’action « Ouvrir une application » → « Journal du réveil » ;
+- avec le réveil Yellow : Yellow sonne lui-même (sonnerie d’alarme du téléphone, vibration, écran du réveil par-dessus l’écran verrouillé) à l’heure et aux jours choisis, même application fermée ou téléphone en veille. « Arrêter » lance alors les actualités si la case est cochée. « Répéter » relance le réveil 9 minutes plus tard ; un réveil non arrêté se tait au bout de 10 minutes. « Essayer » le fait sonner tout de suite.
+
+Pour plus de sûreté, régler la batterie de Yellow sur « Non restreinte ».
 
 Météo (en bas de l’accueil, et sur Organiser → Réveil) : par défaut, la météo de la position actuelle (autorisation de position approximative demandée une fois) ; « Changer de lieu » permet de choisir une ville (nom ou code postal) à la place. La carte affiche le temps actuel, la journée (minimum et maximum, pluie, soleil, vent), les 24 prochaines heures et les prévisions sur une ou deux semaines. Les prévisions viennent d’Open-Meteo (gratuit, sans compte) : seules les coordonnées du lieu, arrondies à 0,01° (environ 1 km), sont envoyées. Elles sont relevées au plus une fois par heure en arrière-plan et avant le briefing.
 

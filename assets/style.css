@@ -1168,6 +1168,89 @@ button.option {
   color: var(--muted);
 }
 
+/* Réveil Yellow */
+.wake-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+button.wake-main {
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  margin: 0;
+  padding: 4px 0;
+  background: transparent;
+  text-align: left;
+  font-weight: 400;
+}
+.wake-time {
+  font-size: 2.6rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+.wake-time.off {
+  color: var(--muted);
+}
+button.switch {
+  flex: none;
+  position: relative;
+  width: 56px;
+  min-height: 32px;
+  height: 32px;
+  padding: 0;
+  margin: 0;
+  background: #d6d6de;
+}
+button.switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 0.15s;
+}
+button.switch.on {
+  background: var(--green);
+}
+button.switch.on::after {
+  transform: translateX(24px);
+}
+.wake-news,
+.option.news-pick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 12px 12px 12px 14px;
+  border-radius: 20px;
+  background: var(--field);
+}
+.wake-news .grow {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.wake-warn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.wake-warn button.text {
+  flex: none;
+  color: #a24a0b;
+  margin: 0;
+}
+
 /* MT5 */
 .mt5-sum strong {
   font-size: 1.45rem;
@@ -1490,39 +1573,162 @@ button.lidl {
   color: white;
 }
 
-.chip-pair { display: inline-flex; align-items: center; gap: 2px; }
-
-#quote {margin: 0 0 12px; color: var(--muted); font-style: italic}
-#filter .segmented {overflow-x:auto; max-width:100%} #filter .segmented button {padding-inline:7px; flex-shrink:0}
-.note-check {display:flex; align-items:center; gap:10px} .note-check input[type=text] {min-width:0; flex:1} .note-check input:checked + input {text-decoration:line-through}
-
-#print-note {display:none}
-@media print {
-  body > :not(#print-note) {display:none!important}
-  body {background:white!important; margin:0; padding:0}
-  #print-note {display:block; color:black; background:white; font:12pt/1.5 sans-serif; overflow-wrap:anywhere}
-  #print-note p {white-space:pre-wrap} #print-note img {display:block;max-width:100%;max-height:230mm;object-fit:contain;break-inside:avoid}
+.chip-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
 }
 
-.notes-feed { display:grid; gap:10px; margin-top:12px }
+#quote {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-style: italic;
+}
+#filter .segmented {
+  overflow-x: auto;
+  max-width: 100%;
+}
+#filter .segmented button {
+  padding-inline: 7px;
+  flex-shrink: 0;
+}
+.note-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.note-check input[type="text"] {
+  min-width: 0;
+  flex: 1;
+}
+.note-check input:checked + input {
+  text-decoration: line-through;
+}
 
-.loyalty-qr { display: block; width: min(100%, 290px); height: auto; margin: 0 auto 1rem; image-rendering: pixelated; }
+#print-note {
+  display: none;
+}
+@media print {
+  body > :not(#print-note) {
+    display: none !important;
+  }
+  body {
+    background: white !important;
+    margin: 0;
+    padding: 0;
+  }
+  #print-note {
+    display: block;
+    color: black;
+    background: white;
+    font: 12pt/1.5 sans-serif;
+    overflow-wrap: anywhere;
+  }
+  #print-note p {
+    white-space: pre-wrap;
+  }
+  #print-note img {
+    display: block;
+    max-width: 100%;
+    max-height: 230mm;
+    object-fit: contain;
+    break-inside: avoid;
+  }
+}
 
-.franprix-barcode { width: min(100%, 520px); }
+.notes-feed {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
 
-.month-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:3px; margin:1rem 0; text-align:center; }
-.month-grid button { position:relative; min-width:0; margin:0; padding:6px 0; }
-.month-grid .current { background:#ffdf39; color:#161616; }
-.month-grid .has-events::after { content:""; position:absolute; bottom:3px; height:4px; width:4px; border-radius:50%; background:currentColor; }
-.store-card { display:flex; justify-content:center; width:100%; min-height:70px; border-radius:14px; margin:8px 0; }
-.store-card.lidl { background:#0050aa; }
-.store-card.franprix { background:#fff6ee; border:1px solid #e8c1ad; }
-.store-card.expanded { background:white; }
-.store-logo { max-width:55%; height:50px; object-fit:contain; }
-.franprix .store-logo { height:32px; }
-.store-card .loyalty-qr { margin:0 auto; }
-.store-card [hidden] { display:none; }
+.loyalty-qr {
+  display: block;
+  width: min(100%, 290px);
+  height: auto;
+  margin: 0 auto 1rem;
+  image-rendering: pixelated;
+}
 
-.shortcut-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:8px; }
-.app-shortcut { display:flex; align-items:center; justify-content:flex-start; gap:9px; min-height:46px; }
-.app-shortcut img { width:32px; height:32px; border-radius:8px; object-fit:contain; }
+.franprix-barcode {
+  width: min(100%, 520px);
+}
+
+.month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+  margin: 1rem 0;
+  text-align: center;
+}
+.month-grid button {
+  position: relative;
+  min-width: 0;
+  margin: 0;
+  padding: 6px 0;
+}
+.month-grid .current {
+  background: #ffdf39;
+  color: #161616;
+}
+.month-grid .has-events::after {
+  content: "";
+  position: absolute;
+  bottom: 3px;
+  height: 4px;
+  width: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.store-card {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  min-height: 70px;
+  border-radius: 14px;
+  margin: 8px 0;
+}
+.store-card.lidl {
+  background: #0050aa;
+}
+.store-card.franprix {
+  background: #fff6ee;
+  border: 1px solid #e8c1ad;
+}
+.store-card.expanded {
+  background: white;
+}
+.store-logo {
+  max-width: 55%;
+  height: 50px;
+  object-fit: contain;
+}
+.franprix .store-logo {
+  height: 32px;
+}
+.store-card .loyalty-qr {
+  margin: 0 auto;
+}
+.store-card [hidden] {
+  display: none;
+}
+
+.shortcut-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+.app-shortcut {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  min-height: 46px;
+}
+.app-shortcut img {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  object-fit: contain;
+}
