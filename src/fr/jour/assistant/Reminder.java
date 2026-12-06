@@ -65,6 +65,7 @@ public class Reminder extends BroadcastReceiver {
                 Briefing.schedule(c);
                 Sync.schedule(c);
                 Radio.schedule(c);
+                QuickAdd.refresh(c);
                 return;
             }
             int id = i.getIntExtra("id", 0);

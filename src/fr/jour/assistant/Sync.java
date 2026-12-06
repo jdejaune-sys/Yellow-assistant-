@@ -54,6 +54,7 @@ public class Sync extends JobService {
         } catch (Exception ignored) {
             // lecture en arrière-plan refusée : les données seront lues à l'ouverture
         }
+        QuickAdd.refresh(c);
     }
 
     @Override

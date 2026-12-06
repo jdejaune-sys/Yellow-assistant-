@@ -81,6 +81,7 @@ window.Device = {
   relayCode: () => { mock.paired = true; return "MFRG-GZDF-MZTW-Q2LK-NNWG-23TP-OBYX-E4ZT"; },
   relayReset: () => { window.calls.push(["relayReset"]); mock.paired = false; mock.report = null; },
   mt5: () => JSON.stringify(mock.v10.configured ? mock.v10.report : mock.report),
+  widgetSet: rec("widgetSet"),
   share: rec("share"), copy: rec("copy"), openLink: rec("openLink"), healthSettings: rec("healthSettings"),
   healthAsk: () => { window.calls.push(["healthAsk"]); mock.granted = 7; mock.health = mock.sample; setTimeout(() => healthReady("", ""), 20); },
   health: () => JSON.stringify(mock.health),
@@ -448,6 +449,12 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   check("V10 : détail déplié", ["Jour + latent : +1 205 $", "201 235 $", "200 988 $", "0,31 %", "Broker fictif", "heartbeat il y a 25 min"].every((t) => mt5Text.includes(t)) && (await page.evaluate(() => db.mt5Details)) === true);
   await page.locator("#mt5").screenshot({ path: OUT + "/mt5-v10.png" });
   await page.locator("#mt5 button", { hasText: "Masquer le détail" }).click();
+  check("Widget : bilan MT5 signalé", JSON.parse((await calls()).filter((x) => x[0] === "widgetSet").pop()[1]).t === (await page.evaluate(() => db.metrics.MT5.time)));
+  await page.locator("#mt5 button", { hasText: "Renseigner le PNL du panier" }).click();
+  await page.fill("dialog input", "-12,5");
+  await inDialog("Enregistrer");
+  const wid = JSON.parse((await calls()).filter((x) => x[0] === "widgetSet").pop()[1]);
+  check("Widget : PNL du panier transmis " + JSON.stringify(wid), wid.basket.amount === -12.5 && /^\d{4}-\d{2}-\d{2}$/.test(wid.basket.date) && wid.separate === false && (await page.locator("#mt5").textContent()).includes("+945,50 $"));
   await page.evaluate(() => go("Comptes"));
   check("Comptes : tableau relié", (await page.locator("section", { hasText: "MetaTrader 5" }).textContent()).includes("http://100.101.102.103:8765"));
   await page.evaluate(() => go("Aujourd’hui"));

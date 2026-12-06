@@ -347,6 +347,42 @@ public class ConnectTest {
         check("Podcast : en semaine, pas le dimanche",
                 Routine.scheduled(new int[] {2, 3, 4, 5, 6}, 2) && !Routine.scheduled(new int[] {2, 3, 4, 5, 6}, 1));
         news();
+        glance();
+    }
+
+    /** Widget : jour de bourse (UTC+3), PNL total comme tradingPnl() de la page, formats. */
+    static void glance() {
+        double nan = Double.NaN;
+        long fri = 1796414400L; // vendredi 4 décembre 2026, 23 h heure serveur MT5
+        check("Widget : jour de bourse en heure serveur",
+                Glance.tradingDay(fri).equals("2026-12-04") && Glance.tradingDay(1796419800L).equals("2026-12-05"));
+        Glance.Pnl p = Glance.total(nan, 0, "", 120.5, fri, "USD", "", nan, false);
+        check("Widget : YellowBrief seul", p.total == 120.5 && p.cur.equals("USD"));
+        p = Glance.total(958, fri, "$", 1000, 1796400000L, "USD", "", nan, false);
+        check("Widget : compte commun au panier et à V10", p.total == 1000);
+        p = Glance.total(958, fri, "$", 40, 1796400000L, "$", "", nan, true);
+        check("Widget : panier seul + V10", p.total == 998);
+        p = Glance.total(958, fri, "$", 40, 1796328000L, "USD", "2026-12-04", -12.5, false);
+        check("Widget : bilan YellowBrief de la veille, panier saisi", p.total == 945.5 && p.cur.equals("$"));
+        p = Glance.total(958, fri, "$", 40, 1796400000L, "EUR", "2026-12-03", -12.5, false);
+        check("Widget : en attente du panier", Double.isNaN(p.total));
+        p = Glance.total(nan, 0, "", nan, 0, "", "", nan, false);
+        check("Widget : aucun bilan", Double.isNaN(p.total));
+        String m = Glance.money(200988, "$").replaceAll("[\u00a0\u202f]", " ");
+        String n = Glance.signed(-12, "$").replaceAll("[\u00a0\u202f]", " ");
+        check("Widget : montants à la française " + m + " / " + n,
+                m.equals("200 988,00 $") && n.equals("\u221212,00 $") && Glance.signed(45.2, "").equals("+45,20"));
+        check("Widget : bilan d'un autre jour daté",
+                Glance.staleDay(fri, 1796630400000L).equals("ven.")
+                        && Glance.staleDay(fri, fri * 1000L + 1800000L).isEmpty());
+        TimeZone saved = TimeZone.getDefault();
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Europe/Paris"));
+            check("Widget : prochaine alarme " + Glance.alarm(1796621400000L),
+                    Glance.alarm(1796621400000L).equals("lun. 06:30") && Glance.alarm(0).isEmpty());
+        } finally {
+            TimeZone.setDefault(saved);
+        }
     }
 
     /** Réveil Yellow : flux de podcast, annuaire Apple Podcasts, heure du prochain réveil. */

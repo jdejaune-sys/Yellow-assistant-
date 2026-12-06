@@ -238,9 +238,24 @@ let page = "Aujourd’hui",
   token = "",
   filterAccount = "Tous",
   noteId = 0;
+// Widget : PNL du panier (saisi ici) et compte lu par YellowBrief, envoyés quand ils changent.
+let widgetSent = "";
+function syncWidget() {
+  const s = JSON.stringify({
+    basket: db.basketPnl || null,
+    separate: !!db.relayBasket,
+    t: db.metrics?.MT5?.time || 0,
+  });
+  if (s === widgetSent) return;
+  widgetSent = s;
+  try {
+    Device.widgetSet?.(s);
+  } catch {}
+}
 function save() {
   try {
     localStorage.setItem("jour-v1", JSON.stringify(db));
+    syncWidget();
     clearTimeout(snapshotTimer);
     snapshotTimer = setTimeout(sendSnapshot, 800);
     return true;
@@ -4305,6 +4320,7 @@ function pull() {
     healthData = JSON.parse(Device.health() || "null");
   } catch {}
   if (changed) save();
+  else syncWidget();
   // Données de santé de plus de 20 minutes : nouvelle lecture (au premier plan).
   const st = accounts().health;
   if (

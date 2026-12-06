@@ -75,7 +75,8 @@ Android.
 | `Routine.java` | Règles pures des podcasts (lien https, jours prévus), testées par `ConnectTest` |
 | `Weather.java`, `Forecast.java` | Météo Open-Meteo de la ville choisie (prefs `weather`, relève ≤ 1/h dans `Sync`, ligne du briefing) ; `Forecast` = adresses et libellés purs, testés par `ConnectTest` |
 | `Backup.java` | Fichier `.yab` : PBKDF2 + AES-256-GCM par blocs, contenu ZIP |
-| `QuickAdd.java`, `res/layout/widget.xml` | Widget d'ajout rapide ; raccourcis dans `res/xml/shortcuts.xml` |
+| `QuickAdd.java`, `res/layout/widget.xml` | Widget : heure, prochaine alarme, solde MT5 + PNL total, ajout rapide ; raccourcis dans `res/xml/shortcuts.xml` |
+| `Glance.java` | Pur (testé) : textes du widget, PNL total (règle de `tradingPnl()` dans `app.js`) |
 | `Vault.java` | Coffre d'identifiants (Keystore avec authentification), non sauvegardé |
 | `Mail.java`, `Imap.java`, `Mime.java` | Comptes mail (prefs `mail`), relève IMAP, boîte `files/mailbox.json` (300 derniers) |
 | `OAuth.java` | Connexion Outlook : code d'autorisation + PKCE, redirection `fr.jour.assistant://oauth` |
@@ -90,7 +91,9 @@ Android.
 | `Sync.java` | JobService périodique (30 min) : `Mail.sync`, `Relay.poll`, `V10.poll`, `Health.refresh` |
 
 La règle de répétition existe en double (`nextOccurrence` en JS, `Reminder.next` en Java) : toute
-modification doit être faite des deux côtés. Les actions rapides passent par l'extra `quick`
+modification doit être faite des deux côtés. De même pour le PNL total (`tradingPnl` en JS,
+`Glance.total` en Java pour le widget) ; la page envoie le PNL du panier au widget
+(`Device.widgetSet`). Les actions rapides passent par l'extra `quick`
 (`task`, `voice`, `buy`, `note`, `accounts`, `home`) reçu par `quick()` dans `app.js`.
 
 Côté page, `pull()` importe les mails relevés (`Device.mails(db.mailSeq)`, dédoublonnés par

@@ -1,61 +1,140 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Widget : heure et prochaine alarme, solde MT5 et PNL total du jour, puis l'ajout rapide. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg"
-    android:gravity="center_vertical"
-    android:orientation="horizontal"
-    android:padding="5dp">
-    <TextView
-        android:id="@+id/quick_task"
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_margin="3dp"
+    android:orientation="vertical"
+    android:padding="6dp">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
         android:layout_weight="1"
-        android:background="@drawable/widget_pill"
-        android:gravity="center"
-        android:maxLines="1"
-        android:text="@string/quick_task"
-        android:textColor="#1B1400"
-        android:textSize="14sp"
-        android:textStyle="bold" />
-    <TextView
-        android:id="@+id/quick_voice"
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_margin="3dp"
-        android:layout_weight="1"
-        android:background="@drawable/widget_pill"
-        android:gravity="center"
-        android:maxLines="1"
-        android:text="@string/quick_voice"
-        android:textColor="#1B1400"
-        android:textSize="14sp"
-        android:textStyle="bold" />
-    <TextView
-        android:id="@+id/quick_buy"
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_margin="3dp"
-        android:layout_weight="1"
-        android:background="@drawable/widget_pill"
-        android:gravity="center"
-        android:maxLines="1"
-        android:text="@string/quick_buy"
-        android:textColor="#1B1400"
-        android:textSize="14sp"
-        android:textStyle="bold" />
-    <TextView
-        android:id="@+id/quick_note"
-        android:layout_width="0dp"
-        android:layout_height="match_parent"
-        android:layout_margin="3dp"
-        android:layout_weight="1"
-        android:background="@drawable/widget_pill"
-        android:gravity="center"
-        android:maxLines="1"
-        android:text="@string/quick_note"
-        android:textColor="#1B1400"
-        android:textSize="14sp"
-        android:textStyle="bold" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp">
+        <LinearLayout
+            android:id="@+id/glance_time"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+            <TextClock
+                android:id="@+id/glance_clock"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:format12Hour="HH:mm"
+                android:format24Hour="HH:mm"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:textColor="#1B1400"
+                android:textSize="34sp"
+                android:textStyle="bold" />
+            <TextClock
+                android:id="@+id/glance_date"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:format12Hour="EEE d MMM"
+                android:format24Hour="EEE d MMM"
+                android:maxLines="1"
+                android:textColor="#6B5E3A"
+                android:textSize="12sp" />
+            <TextView
+                android:id="@+id/glance_alarm"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:text="Prochaine alarme"
+                android:textColor="#1B1400"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+        <LinearLayout
+            android:id="@+id/glance_mt5"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:gravity="end"
+            android:orientation="vertical">
+            <TextView
+                android:id="@+id/glance_balance"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="MT5 · Solde"
+                android:textColor="#1B1400"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+            <TextView
+                android:id="@+id/glance_pnl"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:gravity="end"
+                android:text="PNL total"
+                android:textColor="#0B7A3B"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:orientation="horizontal">
+        <TextView
+            android:id="@+id/quick_task"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_margin="3dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_pill"
+            android:gravity="center"
+            android:maxLines="1"
+            android:text="@string/quick_task"
+            android:textColor="#1B1400"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+        <TextView
+            android:id="@+id/quick_voice"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_margin="3dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_pill"
+            android:gravity="center"
+            android:maxLines="1"
+            android:text="@string/quick_voice"
+            android:textColor="#1B1400"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+        <TextView
+            android:id="@+id/quick_buy"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_margin="3dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_pill"
+            android:gravity="center"
+            android:maxLines="1"
+            android:text="@string/quick_buy"
+            android:textColor="#1B1400"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+        <TextView
+            android:id="@+id/quick_note"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_margin="3dp"
+            android:layout_weight="1"
+            android:background="@drawable/widget_pill"
+            android:gravity="center"
+            android:maxLines="1"
+            android:text="@string/quick_note"
+            android:textColor="#1B1400"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+    </LinearLayout>
 </LinearLayout>

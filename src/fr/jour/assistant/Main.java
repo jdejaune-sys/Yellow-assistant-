@@ -1439,6 +1439,12 @@ public class Main extends Activity {
             Relay.reset(Main.this);
         }
 
+        /** Widget : PNL du panier et compte lu par YellowBrief ({basket, separate}), puis mise à jour. */
+        @JavascriptInterface
+        public void widgetSet(String json) {
+            QuickAdd.settings(Main.this, json);
+        }
+
         @JavascriptInterface
         public String mt5() {
             String report = V10.configured(Main.this) ? V10.last(Main.this) : Relay.last(Main.this);

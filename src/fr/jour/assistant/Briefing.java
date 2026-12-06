@@ -153,6 +153,7 @@ public class Briefing extends BroadcastReceiver {
         String action = i.getAction();
         Context app = c.getApplicationContext();
         if (AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED.equals(action)) {
+            QuickAdd.refresh(app);
             if (wake(app)) schedule(app);
             return;
         }

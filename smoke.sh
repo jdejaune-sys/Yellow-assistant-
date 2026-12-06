@@ -85,3 +85,15 @@ if adb root >/dev/null 2>&1 && adb wait-for-device && sleep 3 && [ "$(adb shell 
 else
   echo "adb root indisponible : essai du réveil Yellow sauté"
 fi
+
+# Widget : mise à jour (heure, prochaine alarme, bilan MT5) construite sans plantage.
+adb logcat -c
+adb shell am broadcast -a android.appwidget.action.APPWIDGET_UPDATE -n fr.jour.assistant/.QuickAdd --eia appWidgetIds 1 >/dev/null
+sleep 3
+log=$(adb logcat -d || true)
+if [[ "$log" == *'FATAL EXCEPTION'* ]]; then
+  adb logcat -d -s AndroidRuntime:E
+  echo "Widget : plantage à la mise à jour"
+  exit 1
+fi
+echo "Widget : mise à jour vérifiée"
