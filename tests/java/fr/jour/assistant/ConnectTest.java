@@ -349,6 +349,43 @@ public class ConnectTest {
         news();
         glance();
         morning();
+        alarms();
+    }
+
+    /** Plusieurs réveils Yellow : le plus proche sonne ; répétition 1 à 60 min ; durée du minuteur. */
+    static void alarms() {
+        TimeZone saved = TimeZone.getDefault();
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Europe/Paris"));
+            long friday = 1796418000000L; // ven. 04/12/2026 22:00
+            SimpleDateFormat f = new SimpleDateFormat("EEE dd/MM HH:mm", Locale.FRANCE);
+            Alarms.Alarm week = new Alarms.Alarm(1, true, 6, 30, new int[] {2, 3, 4, 5, 6});
+            Alarms.Alarm weekend = new Alarms.Alarm(2, true, 9, 0, new int[] {7, 1});
+            Alarms.Alarm off = new Alarms.Alarm(3, false, 7, 0, new int[0]);
+            long[] when = new long[1];
+            int i = Alarms.next(new Alarms.Alarm[] {week, weekend, off}, friday, when);
+            check("Réveils : vendredi soir, celui du week-end " + f.format(new Date(when[0])),
+                    i == 1 && f.format(new Date(when[0])).equals("sam. 05/12 09:00"));
+            long sunday = 1796583600000L; // dim. 06/12 20:00
+            i = Alarms.next(new Alarms.Alarm[] {week, weekend, off}, sunday, when);
+            check("Réveils : dimanche soir, celui de la semaine " + f.format(new Date(when[0])),
+                    i == 0 && f.format(new Date(when[0])).equals("lun. 07/12 06:30"));
+            check("Réveils : désactivés ou aucun, rien à programmer",
+                    Alarms.next(new Alarms.Alarm[] {off}, friday, when) == -1 && when[0] == 0
+                            && Alarms.next(new Alarms.Alarm[0], friday, when) == -1);
+            Alarms.Alarm early = new Alarms.Alarm(4, true, 8, 0, new int[] {7});
+            i = Alarms.next(new Alarms.Alarm[] {weekend, early}, friday, when);
+            check("Réveils : le plus tôt le samedi", i == 1 && f.format(new Date(when[0])).equals("sam. 05/12 08:00"));
+        } finally {
+            TimeZone.setDefault(saved);
+        }
+        check("Répétition : 1 à 60 minutes, sinon 9",
+                Alarms.snooze(15) == 15 && Alarms.snooze(1) == 1 && Alarms.snooze(60) == 60
+                        && Alarms.snooze(0) == 9 && Alarms.snooze(61) == 9 && Alarms.snooze(-5) == 9);
+        check("Minuteur : durée lisible " + Alarms.duration(3900000) + " " + Alarms.duration(300000) + " " + Alarms.duration(8001),
+                Alarms.duration(3900000).equals("1:05:00") && Alarms.duration(300000).equals("5:00")
+                        && Alarms.duration(8001).equals("0:09") && Alarms.duration(0).equals("0:00")
+                        && Alarms.duration(-50).equals("0:00"));
     }
 
     /** Lecture santé du matin : au réveil entre 3 h et 9 h, sinon 9 h, une fois par jour. */

@@ -88,9 +88,27 @@ window.Device = {
   health: () => JSON.stringify(mock.health),
   healthRefresh: (t) => { window.calls.push(["healthRefresh", t]); setTimeout(() => healthReady(t, ""), 20); },
   // Réveil Yellow et actualités
-  wake: () => JSON.stringify({ ...mock.wake, feedName: mock.news.name || "Journal d’Europe 1", custom: !!mock.news.feed, next: mock.wake.on && mock.wake.hour != null ? new Date(new Date().setHours(24 + mock.wake.hour, mock.wake.minute, 0, 0)).getTime() : 0, exact: true, fullScreen: mock.fullScreen, notifications: true, battery: false, state: 0 }),
-  wakeSet: (json) => { window.calls.push(["wakeSet", json]); const o = JSON.parse(json); mock.wake = { on: o.on !== false, hour: o.hour, minute: o.minute, days: o.days, news: !!o.news, snooze: 0 }; return ""; },
-  wakeRemove: () => { window.calls.push(["wakeRemove"]); mock.wake = { on: false, days: [], news: false, snooze: 0 }; },
+  wake: () => {
+    const at = (a) => new Date(new Date().setHours(24 + a.hour, a.minute, 0, 0)).getTime();
+    const alarms = mock.alarms.map((a) => ({ ...a, next: a.on ? at(a) : 0 }));
+    const first = alarms.filter((a) => a.next).sort((a, b) => a.next - b.next)[0];
+    return JSON.stringify({ alarms, feedName: mock.news.name || "Journal d’Europe 1", custom: !!mock.news.feed, next: first ? first.next : 0, nextId: first ? first.id : 0, snooze: 0, snoozeId: 0, exact: true, fullScreen: mock.fullScreen, notifications: true, battery: false, state: 0 });
+  },
+  wakeSet: (json) => {
+    window.calls.push(["wakeSet", json]);
+    const o = JSON.parse(json);
+    const a = { id: o.id || Math.max(0, ...mock.alarms.map((x) => x.id)) + 1, on: o.on !== false, hour: o.hour, minute: o.minute, days: o.days, news: !!o.news, snoozeMin: o.snoozeMin || 9, label: o.label || "" };
+    const i = mock.alarms.findIndex((x) => x.id === a.id);
+    if (i >= 0) mock.alarms[i] = a; else mock.alarms.push(a);
+    return "";
+  },
+  wakeRemove: (id) => { window.calls.push(["wakeRemove", id]); mock.alarms = mock.alarms.filter((x) => x.id !== id); },
+  // Minuteur (Countdown.java)
+  timer: () => JSON.stringify({ ...mock.timer, exact: true, notifications: true }),
+  timerStart: (json) => { window.calls.push(["timerStart", json]); const o = JSON.parse(json); mock.timer = { end: Date.now() + o.ms, left: 0, total: o.ms, label: o.label || "" }; return ""; },
+  timerPause: () => { window.calls.push(["timerPause"]); mock.timer = { ...mock.timer, left: mock.timer.end - Date.now(), end: 0 }; },
+  timerResume: () => { window.calls.push(["timerResume"]); mock.timer = { ...mock.timer, end: Date.now() + mock.timer.left, left: 0 }; },
+  timerCancel: () => { window.calls.push(["timerCancel"]); mock.timer = { ...mock.timer, end: 0, left: 0 }; },
   newsSet: (feed, name) => { window.calls.push(["newsSet", feed, name]); mock.news = { feed, name }; return ""; },
   wakeNewsEnabled: () => !!mock.samsung, setWakeNews: (on) => { window.calls.push(["setWakeNews", on]); mock.samsung = on; }, openRoutines: rec("openRoutines"),
   wakeTest: rec("wakeTest"), wakeAccess: rec("wakeAccess"), newsStop: rec("newsStop"),
@@ -100,7 +118,7 @@ window.Device = {
 };
 const mock = (window.mock = {
   locDenied: true,
-  wake: { on: false, days: [], news: false, snooze: 0 }, news: { feed: "", name: "" }, samsung: false, fullScreen: false,
+  alarms: [], timer: { end: 0, left: 0, total: 0, label: "" }, news: { feed: "", name: "" }, samsung: false, fullScreen: false,
   accounts: [], box: [], paired: false, report: null, granted: 0, health: null, v10: {}, clip: "",
   alarm: new Date(new Date().setHours(30, 30, 0, 0)).getTime(),
   // Bilan tel que V10.parse le lit sur la page Trades d’exemple du tableau ClaudeV10.
@@ -577,26 +595,35 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   check("Émission enregistrée", (await calls()).some((x) => x[0] === "newsSet" && x[1] === "https://feeds.exemple.fr/europe1-journal.xml" && x[2] === "Le journal Europe 1") && (await page.locator("dialog[open]").count()) === 0 && (await page.locator("#news").textContent()).includes("Le journal Europe 1"));
   await page.locator("#news").screenshot({ path: OUT + "/actualites-reveil.png" });
 
-  // Réveil Yellow : programmation, essai, lien refusé, retour au journal d’Europe 1
+  // Réveils Yellow : semaine puis week-end, répétition, essai, lien refusé, suppression
   check("Réveil Yellow à programmer", (await page.locator("#wake").textContent()).includes("Programmer le réveil Yellow"));
   await page.locator("#wake button", { hasText: "Programmer le réveil Yellow" }).click();
   await page.fill("dialog input[type=time]", "06:30");
-  check("Réveil Yellow : en semaine et actualités par défaut", (await page.locator("dialog .days button.active").count()) === 5 && (await page.locator("dialog input[type=checkbox]").isChecked()) && (await page.textContent("dialog .news-source")).includes("Le journal Europe 1"));
+  check("Réveil Yellow : en semaine, actualités, répétition 9 min par défaut", (await page.locator("dialog .days button.active").count()) === 5 && (await page.locator("dialog input[type=checkbox]").isChecked()) && (await page.textContent("dialog .news-source")).includes("Le journal Europe 1") && (await page.inputValue("dialog select")) === "9");
   await page.screenshot({ path: OUT + "/reveil-yellow-form.png" });
   await inDialog("Enregistrer");
   const wset = JSON.parse((await calls()).filter((x) => x[0] === "wakeSet").pop()[1]);
-  check("Réveil Yellow enregistré " + JSON.stringify(wset), wset.hour === 6 && wset.minute === 30 && wset.days.sort().join() === "2,3,4,5,6" && wset.news === true && !("feed" in wset) && wset.on === true && !("fresh" in wset) && (await page.locator("dialog[open]").count()) === 0);
-  const wakeText = await page.locator("#wake").textContent();
-  check("Carte du réveil Yellow " + wakeText.slice(0, 140), wakeText.includes("6 h 30") && wakeText.includes("En semaine · demain à 6 h 30") && wakeText.includes("À l’arrêt : Le journal Europe 1") && wakeText.includes("plein écran refusé") && wakeText.includes("Non restreinte"));
+  check("Réveil Yellow enregistré " + JSON.stringify(wset), wset.hour === 6 && wset.minute === 30 && wset.days.sort().join() === "2,3,4,5,6" && wset.news === true && !("feed" in wset) && wset.on === true && !("fresh" in wset) && !("id" in wset) && wset.snoozeMin === 9 && wset.label === "Semaine" && (await page.locator("dialog[open]").count()) === 0);
+  let wakeText = await page.locator("#wake").textContent();
+  check("Carte du réveil Yellow " + wakeText.slice(0, 160), wakeText.includes("6 h 30") && wakeText.includes("Semaine") && wakeText.includes("En semaine · demain à 6 h 30") && wakeText.includes("À l’arrêt : Le journal Europe 1 · répéter 9 min") && wakeText.includes("plein écran refusé") && wakeText.includes("Non restreinte"));
+  await page.locator("#wake button", { hasText: "Ajouter un réveil" }).click();
+  check("Deuxième réveil : week-end à 9 h proposé", (await page.inputValue("dialog input[type=time]")) === "09:00" && (await page.locator("dialog .days button.active").count()) === 2 && (await page.inputValue("dialog label:has-text('Nom') input")) === "Week-end" && (await page.textContent("dialog h2")) === "Nouveau réveil Yellow");
+  await page.selectOption("dialog select", "15");
+  await inDialog("Enregistrer");
+  const wset2 = JSON.parse((await calls()).filter((x) => x[0] === "wakeSet").pop()[1]);
+  check("Réveil du week-end, répétition 15 min " + JSON.stringify(wset2), wset2.hour === 9 && wset2.days.sort().join() === "1,7" && wset2.snoozeMin === 15 && wset2.label === "Week-end" && !("id" in wset2));
+  wakeText = await page.locator("#wake").textContent();
+  check("Deux réveils listés", (await page.locator("#wake .wake-row").count()) === 2 && wakeText.includes("Week-end · demain à 9 h") && wakeText.includes("répéter 15 min"));
   await page.locator("#wake").screenshot({ path: OUT + "/reveil-yellow.png" });
   await page.locator("#wake .wake-warn button").click();
   check("Autorisation plein écran demandée", (await calls()).some((x) => x[0] === "wakeAccess" && x[1] === "fullScreen"));
   await page.locator("#wake button", { hasText: "Essayer" }).click();
-  check("Essai du réveil", (await calls()).some((x) => x[0] === "wakeTest"));
-  await page.locator("#wake button.switch").click();
-  check("Réveil Yellow désactivé", JSON.parse((await calls()).filter((x) => x[0] === "wakeSet").pop()[1]).on === false && (await page.locator("#wake").textContent()).includes("désactivé") && (await page.locator("#wake button.switch").getAttribute("aria-checked")) === "false");
-  await page.locator("#wake button.switch").click();
-  await page.locator("#wake button", { hasText: "Modifier" }).click();
+  check("Essai du réveil le plus proche", (await calls()).some((x) => x[0] === "wakeTest" && x[1] === 1));
+  await page.locator("#wake button.switch").first().click();
+  const off = JSON.parse((await calls()).filter((x) => x[0] === "wakeSet").pop()[1]);
+  check("Réveil de la semaine désactivé", off.on === false && off.id === 1 && off.snoozeMin === 9 && (await page.locator("#wake").textContent()).includes("désactivé") && (await page.locator("#wake button.switch").first().getAttribute("aria-checked")) === "false" && (await page.locator("#wake button.switch").nth(1).getAttribute("aria-checked")) === "true");
+  await page.locator("#wake button.switch").first().click();
+  await page.locator("#wake button.wake-main").first().click();
   await page.fill("dialog input[type=time]", "06:40");
   await page.locator("dialog .news-source").click();
   await page.fill("dialog input[type=url]", "https://open.spotify.com/show/abc");
@@ -610,9 +637,53 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   check("Retour au journal d’Europe 1", (await calls()).some((x) => x[0] === "newsSet" && x[1] === "" && x[2] === "") && (await page.textContent("dialog h2")) === "Réveil Yellow" && (await page.textContent("dialog .news-source")).includes("Journal d’Europe 1"));
   page.once("dialog", (d) => d.accept());
   await inDialog("Supprimer");
-  check("Réveil Yellow supprimé", (await calls()).some((x) => x[0] === "wakeRemove") && (await page.locator("#wake").textContent()).includes("Programmer le réveil Yellow") && (await page.locator("#news").textContent()).includes("Journal d’Europe 1"));
+  check("Réveil de la semaine supprimé", (await calls()).some((x) => x[0] === "wakeRemove" && x[1] === 1) && (await page.locator("#wake .wake-row").count()) === 1 && (await page.locator("#wake").textContent()).includes("Week-end"));
+  await page.locator("#wake button.wake-main").first().click();
+  page.once("dialog", (d) => d.accept());
+  await inDialog("Supprimer");
+  check("Réveils Yellow supprimés", (await calls()).some((x) => x[0] === "wakeRemove" && x[1] === 2) && (await page.locator("#wake").textContent()).includes("Programmer le réveil Yellow") && (await page.locator("#news").textContent()).includes("Journal d’Europe 1"));
   await page.evaluate(() => { go("Aujourd’hui"); quick("wake"); });
   check("Raccourci de la notification : page Réveil", (await page.evaluate(() => page + "/" + sub)) === "Organiser/Réveil");
+
+  // Chrono : chronomètre (tours) et minuteur
+  await page.evaluate(() => go("Organiser"));
+  await page.locator(".tools button", { hasText: "Chrono" }).click();
+  check("Onglet Chrono", (await page.evaluate(() => page + "/" + sub)) === "Organiser/Chrono" && (await page.locator("#chrono .chrono-time").textContent()) === "00:00,00" && (await page.locator("#filter *").count()) === 0);
+  await page.locator("#chrono button", { hasText: "Démarrer" }).click();
+  await page.waitForTimeout(350);
+  await page.locator("#chrono button", { hasText: "Tour" }).click();
+  await page.waitForTimeout(250);
+  await page.locator("#chrono button", { hasText: "Tour" }).click();
+  await page.waitForTimeout(150);
+  await page.locator("#chrono button", { hasText: "Pause" }).click();
+  const sw = await page.evaluate(() => chronoState());
+  check("Chronomètre : deux tours puis pause " + JSON.stringify(sw), sw.start === 0 && sw.acc >= 700 && sw.laps.length === 2 && sw.laps[1] > sw.laps[0] && (await page.locator("#chrono .chrono-lap").count()) === 3);
+  const frozen = await page.locator("#chrono .chrono-time").textContent();
+  await page.waitForTimeout(300);
+  check("Chronomètre figé en pause " + frozen, (await page.locator("#chrono .chrono-time").textContent()) === frozen && /^00:00,[0-9]{2}$/.test(frozen));
+  await page.screenshot({ path: OUT + "/chronometre.png" });
+  await page.locator("#chrono button", { hasText: "Réinitialiser" }).click();
+  check("Chronomètre remis à zéro", (await page.evaluate(() => chronoState().acc)) === 0 && (await page.locator("#chrono .chrono-time").textContent()) === "00:00,00");
+  await page.locator("#chrono .segmented button", { hasText: "Minuteur" }).click();
+  await page.locator("#chrono button.chip", { hasText: "10 min" }).click();
+  await page.fill("#chrono label:has-text('Nom') input", "Pâtes");
+  await page.locator("#chrono button", { hasText: "Démarrer" }).click();
+  const ts = JSON.parse((await calls()).filter((x) => x[0] === "timerStart").pop()[1]);
+  const left = await page.locator("#chrono .chrono-time").textContent();
+  check("Minuteur lancé : 10 min « Pâtes » " + left, ts.ms === 600000 && ts.label === "Pâtes" && /^(10:00|9:5[0-9])$/.test(left) && (await page.locator("#chrono").textContent()).includes("Sonne à"));
+  await page.screenshot({ path: OUT + "/minuteur.png" });
+  await page.locator("#chrono button", { hasText: "Pause" }).click();
+  check("Minuteur en pause", (await calls()).some((x) => x[0] === "timerPause") && (await page.locator("#chrono").textContent()).includes("En pause"));
+  await page.locator("#chrono button", { hasText: "Reprendre" }).click();
+  await page.locator("#chrono button", { hasText: "+1 min" }).click();
+  const more = JSON.parse((await calls()).filter((x) => x[0] === "timerStart").pop()[1]);
+  check("Minuteur repris, +1 min " + more.ms, (await calls()).some((x) => x[0] === "timerResume") && more.ms > 650000 && more.ms <= 660000 && more.label === "Pâtes");
+  await page.locator("#chrono button", { hasText: "Annuler" }).click();
+  check("Minuteur annulé", (await calls()).some((x) => x[0] === "timerCancel") && (await page.locator("#chrono button", { hasText: "Démarrer" }).count()) === 1);
+  await page.screenshot({ path: OUT + "/minuteur-choix.png" });
+  await page.evaluate(() => { chronoMode = "Chronomètre"; go("Aujourd’hui"); quick("timer"); });
+  check("Raccourci de la notification : minuteur", (await page.evaluate(() => page + "/" + sub + "/" + chronoMode)) === "Organiser/Chrono/Minuteur");
+  await page.evaluate(() => go("Organiser", "Réveil"));
 
   // Météo : choix de la ville, aujourd’hui, 1 ou 2 semaines
   check("Météo à configurer", (await page.locator("#meteo").textContent()).includes("Choisir une ville"));

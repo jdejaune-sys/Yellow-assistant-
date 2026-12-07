@@ -1135,13 +1135,13 @@ public class Main extends Activity {
         }
 
         @JavascriptInterface
-        public void wakeRemove() {
-            Radio.remove(Main.this);
+        public void wakeRemove(int id) {
+            Radio.remove(Main.this, id);
         }
 
-        /** Fait sonner le réveil tout de suite (essai), sans toucher à la programmation. */
+        /** Fait sonner le réveil id tout de suite (essai), sans toucher à la programmation. */
         @JavascriptInterface
-        public void wakeTest() {
+        public void wakeTest(int id) {
             askNotifications();
             runOnUiThread(
                     () -> {
@@ -1149,12 +1149,58 @@ public class Main extends Activity {
                             startForegroundService(
                                     new Intent(Main.this, Player.class)
                                             .setAction(Player.RING)
+                                            .putExtra("id", id)
                                             .putExtra("test", true));
                             startActivity(new Intent(Main.this, Ring.class));
                         } catch (RuntimeException e) {
                             Toast.makeText(Main.this, "Essai impossible", Toast.LENGTH_SHORT).show();
                         }
                     });
+        }
+
+        // ---- Minuteur (voir Countdown) ; le chronomètre vit dans la page ---------------------
+
+        /** État du minuteur : {end, left, total, label, exact, notifications}. */
+        @JavascriptInterface
+        public String timer() {
+            try {
+                return new JSONObject(Countdown.json(Main.this))
+                        .put(
+                                "notifications",
+                                getSystemService(android.app.NotificationManager.class)
+                                        .areNotificationsEnabled())
+                        .toString();
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+
+        /** Lance le minuteur ({ms, label}) ; renvoie "" ou une erreur. */
+        @JavascriptInterface
+        public String timerStart(String json) {
+            try {
+                JSONObject o = new JSONObject(json);
+                String error = Countdown.start(Main.this, o.optLong("ms"), o.optString("label", ""));
+                if (error.isEmpty()) askNotifications();
+                return error;
+            } catch (Exception e) {
+                return "Durée invalide";
+            }
+        }
+
+        @JavascriptInterface
+        public void timerPause() {
+            Countdown.pause(Main.this);
+        }
+
+        @JavascriptInterface
+        public void timerResume() {
+            Countdown.resume(Main.this);
+        }
+
+        @JavascriptInterface
+        public void timerCancel() {
+            Countdown.cancel(Main.this);
         }
 
         /** Choisit les actualités du réveil (adresse vide : journal d'Europe 1) ; "" ou erreur. */

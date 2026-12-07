@@ -65,6 +65,7 @@ public class Reminder extends BroadcastReceiver {
                 Briefing.schedule(c);
                 Sync.schedule(c);
                 Radio.schedule(c);
+                Countdown.schedule(c);
                 Morning.schedule(c);
                 QuickAdd.refresh(c);
                 return;

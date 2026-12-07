@@ -63,6 +63,7 @@ const ICONS = {
   down: "M12 5v14 M6 13l6 6 6-6",
   tag: "M3 12V4h8l10 10-8 8z M7.5 7.5h.01",
   alarm: "M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16z M12 9v4l2.5 2 M5 3 2 6 M19 3l3 3",
+  timer: "M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16z M12 9v4 M9.5 2.5h5 M12 2.5V5 M18.5 6.5 20 5",
   refresh: "M20 11a8 8 0 1 0-2.34 5.66 M20 4v7h-7",
   back: "M15 5l-7 7 7 7",
   note: "M5 4h10l4 4v12H5z M14 4v5h5 M8 13h8 M8 17h5",
@@ -1595,18 +1596,22 @@ function newsCard() {
     "muted foot",
   );
 }
+// Réveils Yellow : plusieurs (semaine, week-end…), chacun avec ses jours, ses actualités et sa
+// durée de répétition. Android ne programme que le plus proche (Radio.java).
+const SNOOZES = [5, 9, 10, 15, 20, 30];
 function wakeCard() {
   const w = wakeInfo();
-  const c = card("Réveil Yellow · actualités", "", "alarm", "var(--orange)");
+  const list = w.alarms || [];
+  const c = card("Réveils Yellow · actualités", "", "alarm", "var(--orange)");
   c.id = "wake";
-  if (w.hour == null) {
+  if (!list.length) {
     put(
       c,
       "p",
       "Yellow sonne lui-même et, quand tu l’arrêtes, lance les actualités du jour : le journal d’Europe 1, de France Inter…",
     );
     const a = put(c, "div", "", "actions");
-    ibtn(a, "plus", "Programmer le réveil Yellow", () => wakeForm(w), "primary");
+    ibtn(a, "plus", "Programmer le réveil Yellow", () => wakeForm(null, w), "primary");
     put(
       c,
       "small",
@@ -1615,36 +1620,46 @@ function wakeCard() {
     );
     return;
   }
-  const r = put(c, "div", "", "wake-row");
-  const b = btn(r, "", () => wakeForm(w), "wake-main");
-  b.setAttribute("aria-label", "Modifier le réveil Yellow");
-  put(b, "strong", hh(pad2(w.hour) + ":" + pad2(w.minute)), "wake-time" + (w.on ? "" : " off"));
-  put(
-    b,
-    "small",
-    (w.days.length ? daysText(w.days) : "Une seule fois") +
-      (!w.on ? " · désactivé" : w.next ? " · " + when(w.next) : ""),
-    "muted",
-  );
-  const sw = btn(
-    r,
-    "",
-    () => {
-      const error = Device.wakeSet(JSON.stringify({ ...w, on: !w.on }));
-      toast(error || (w.on ? "Réveil Yellow désactivé" : "Réveil Yellow activé"));
-      render();
-    },
-    "switch" + (w.on ? " on" : ""),
-  );
-  sw.setAttribute("role", "switch");
-  sw.setAttribute("aria-checked", String(!!w.on));
-  sw.setAttribute("aria-label", "Réveil Yellow activé");
-  put(
-    c,
-    "p",
-    w.news ? "À l’arrêt : " + (w.feedName || "Journal d’Europe 1") : "À l’arrêt : sans actualités",
-    "wake-then muted",
-  );
+  for (const x of list) {
+    const r = put(c, "div", "", "wake-row");
+    const time = hh(pad2(x.hour) + ":" + pad2(x.minute));
+    const b = btn(r, "", () => wakeForm(x, w), "wake-main");
+    b.setAttribute("aria-label", "Modifier le réveil de " + time);
+    const top = put(b, "span", "", "wake-head");
+    put(top, "strong", time, "wake-time" + (x.on ? "" : " off"));
+    if (x.label) put(top, "span", x.label, "wake-label");
+    put(
+      b,
+      "small",
+      (x.days.length ? daysText(x.days) : "Une seule fois") +
+        (!x.on ? " · désactivé" : x.next ? " · " + when(x.next) : ""),
+      "muted",
+    );
+    put(
+      b,
+      "small",
+      (x.news ? "À l’arrêt : " + (w.feedName || "Journal d’Europe 1") : "Sans actualités") +
+        " · répéter " +
+        x.snoozeMin +
+        " min",
+      "wake-then muted",
+    );
+    const sw = btn(
+      r,
+      "",
+      () => {
+        const error = Device.wakeSet(JSON.stringify({ ...x, on: !x.on }));
+        toast(
+          error || (x.on ? "Réveil de " + time + " désactivé" : "Réveil de " + time + " activé"),
+        );
+        render();
+      },
+      "switch" + (x.on ? " on" : ""),
+    );
+    sw.setAttribute("role", "switch");
+    sw.setAttribute("aria-checked", String(!!x.on));
+    sw.setAttribute("aria-label", "Réveil de " + time + " activé");
+  }
   if (w.snooze > Date.now()) put(c, "p", "Réveil répété à " + hh(hour(w.snooze)) + ".", "live");
   if (w.notifications === false)
     wakeWarn(
@@ -1661,12 +1676,12 @@ function wakeCard() {
       "fullScreen",
     );
   const a = put(c, "div", "", "actions");
-  btn(a, "Modifier", () => wakeForm(w));
-  btn(a, "Essayer", () => Device.wakeTest());
+  if (list.length < 12) ibtn(a, "plus", "Ajouter un réveil", () => wakeForm(null, w));
+  btn(a, "Essayer", () => Device.wakeTest(w.nextId || list[0].id));
   put(
     c,
     "small",
-    "Il sonne même si Yellow est fermé ou le téléphone en veille." +
+    "Ils sonnent même si Yellow est fermé ou le téléphone en veille." +
       (w.battery ? "" : " Pour plus de sûreté : réglages de Yellow → Batterie → Non restreinte."),
     "muted foot",
   );
@@ -1677,22 +1692,29 @@ function wakeWarn(c, text, kind) {
   put(p, "span", text);
   btn(p, "Autoriser", () => Device.wakeAccess(kind), "text");
 }
-function wakeForm(w = wakeInfo()) {
-  const fresh = w.hour == null;
+// x : réveil à modifier, null pour en ajouter un. Un nouveau réveil après celui de la semaine
+// propose le week-end à 9 h.
+function wakeForm(x = null, w = wakeInfo()) {
+  const list = w.alarms || [];
+  const used = new Set(list.flatMap((a) => a.days || []));
+  const weekend = !x && list.length > 0 && used.has(2) && !used.has(7) && !used.has(1);
   wakeDraft = {
-    fresh,
+    id: x ? x.id : 0,
+    fresh: !x,
     on: true,
-    hour: fresh ? 7 : w.hour,
-    minute: fresh ? 0 : w.minute,
-    days: fresh ? [2, 3, 4, 5, 6] : [...(w.days || [])],
-    news: fresh ? true : !!w.news,
+    hour: x ? x.hour : weekend ? 9 : 7,
+    minute: x ? x.minute : 0,
+    days: x ? [...(x.days || [])] : weekend ? [7, 1] : [2, 3, 4, 5, 6],
+    news: x ? !!x.news : true,
+    snoozeMin: x ? x.snoozeMin || 9 : 9,
+    label: x ? x.label || "" : weekend ? "Week-end" : list.length ? "" : "Semaine",
     feedName: w.feedName || "Journal d’Europe 1",
   };
   wakeFormShow();
 }
 function wakeFormShow() {
   const d = wakeDraft;
-  const f = openBox("Réveil Yellow", true);
+  const f = openBox(d.fresh ? "Nouveau réveil Yellow" : "Réveil Yellow", true);
   const time = field(f, "Heure", pad2(d.hour) + ":" + pad2(d.minute), "time");
   const readTime = () => {
     const [h, m] = time.value.split(":").map(Number);
@@ -1702,17 +1724,31 @@ function wakeFormShow() {
     return true;
   };
   time.onchange = readTime;
-  put(f, "p", "Répéter", "muted");
+  const label = field(f, "Nom (facultatif)", d.label);
+  label.placeholder = "Semaine, Week-end, Sport…";
+  label.maxLength = 40;
+  label.oninput = () => (d.label = label.value);
+  put(f, "p", "Jours", "muted");
   dayPicker(
     f,
     d.days,
     [
       ["En semaine", [2, 3, 4, 5, 6]],
+      ["Week-end", [7, 1]],
       ["Tous les jours", [1, 2, 3, 4, 5, 6, 7]],
       ["Une seule fois", []],
     ],
     (s) => (d.days = [...s]),
   );
+  const pause = choices(
+    f,
+    "Répéter le réveil après",
+    [...new Set([...SNOOZES, d.snoozeMin])]
+      .sort((a, b) => a - b)
+      .map((m) => [String(m), m + " minutes"]),
+    String(d.snoozeMin),
+  );
+  pause.onchange = () => (d.snoozeMin = Number(pause.value));
   const news = field(f, " Lancer les actualités quand j’arrête le réveil", d.news, "checkbox");
   news.onchange = () => (d.news = news.checked);
   const src = btn(
@@ -1734,28 +1770,38 @@ function wakeFormShow() {
     "Enregistrer",
     () => {
       if (!readTime()) return time.focus();
-      const error = Device.wakeSet(
-        JSON.stringify({ on: true, hour: d.hour, minute: d.minute, days: d.days, news: d.news }),
-      );
+      const o = {
+        on: true,
+        hour: d.hour,
+        minute: d.minute,
+        days: d.days,
+        news: d.news,
+        snoozeMin: d.snoozeMin,
+        label: d.label.trim(),
+      };
+      if (d.id) o.id = d.id;
+      const error = Device.wakeSet(JSON.stringify(o));
       if (error) return toast(error);
       finish();
-      const w = wakeInfo();
-      toast(w.next ? "Réveil Yellow " + when(w.next) : "Réveil Yellow enregistré");
+      const saved = (wakeInfo().alarms || []).find(
+        (x) => (d.id ? x.id === d.id : x.hour === d.hour && x.minute === d.minute) && x.next,
+      );
+      toast(saved ? "Réveil Yellow " + when(saved.next) : "Réveil Yellow enregistré");
     },
     "primary",
   );
   if (!d.fresh)
     btn(a, "Supprimer", () => {
-      if (!confirm("Supprimer le réveil Yellow ?")) return;
-      Device.wakeRemove();
+      if (!confirm("Supprimer ce réveil Yellow ?")) return;
+      Device.wakeRemove(d.id);
       finish();
     });
   btn(a, "Annuler", closeBox, "text");
   put(
     f,
     "small",
-    "Il sonne avec la sonnerie d’alarme du téléphone ; « Répéter » le relance " +
-      "9 minutes plus tard. Le briefing « au réveil » part à son heure.",
+    "Il sonne avec la sonnerie d’alarme du téléphone ; « Répéter » le relance après la durée " +
+      "choisie. Le briefing « au réveil » part à son heure.",
     "muted",
   );
 }
@@ -3899,7 +3945,260 @@ function documents() {
     });
   }
 }
+// Chrono : chronomètre (tenu par la page : heure de départ et temps cumulé, gardés dans
+// localStorage, il continue Yellow fermé) et minuteur (tenu par Android, Countdown.java : il sonne
+// même Yellow fermé, sans compter comme prochain réveil du téléphone).
+let chronoMode = "Chronomètre",
+  chronoFrame = 0,
+  timerLate = 0;
+function chronoState() {
+  try {
+    const s = JSON.parse(localStorage.getItem("chrono") || "{}");
+    return { start: +s.start || 0, acc: +s.acc || 0, laps: Array.isArray(s.laps) ? s.laps : [] };
+  } catch {
+    return { start: 0, acc: 0, laps: [] };
+  }
+}
+function chronoSave(s) {
+  try {
+    localStorage.setItem("chrono", JSON.stringify(s));
+  } catch {
+    toast("Stockage plein : chronomètre non enregistré");
+  }
+  render();
+}
+const chronoElapsed = (s) => s.acc + (s.start ? Date.now() - s.start : 0);
+// « 02:03,45 » (centièmes) ou « 1:02:03 » ; sans centièmes, « 2:03 ».
+function clockText(ms, cents = true) {
+  ms = Math.max(0, Math.floor(ms));
+  const h = Math.floor(ms / 3600000),
+    m = Math.floor(ms / 60000) % 60,
+    s = Math.floor(ms / 1000) % 60;
+  return (
+    (h ? h + ":" + pad2(m) : cents ? pad2(m) : String(m)) +
+    ":" +
+    pad2(s) +
+    (cents ? "," + pad2(Math.floor(ms / 10) % 100) : "")
+  );
+}
+function timerInfo() {
+  try {
+    return JSON.parse(Device.timer() || "{}");
+  } catch {
+    return {};
+  }
+}
+function chronoPage() {
+  const c = card(chronoMode, "", chronoMode === "Minuteur" ? "bell" : "timer", "var(--blue)");
+  c.id = "chrono";
+  const seg = put(c, "div", "", "segmented");
+  for (const m of ["Chronomètre", "Minuteur"])
+    btn(
+      seg,
+      m,
+      () => {
+        chronoMode = m;
+        render();
+      },
+      chronoMode === m ? "active" : "",
+    );
+  cancelAnimationFrame(chronoFrame);
+  clearTimeout(timerLate);
+  if (chronoMode === "Minuteur") timerCard(c);
+  else stopwatchCard(c);
+}
+function stopwatchCard(c) {
+  const s = chronoState();
+  const t = put(c, "strong", clockText(chronoElapsed(s)), "chrono-time");
+  t.setAttribute("role", "timer");
+  const a = put(c, "div", "", "actions chrono-actions");
+  if (s.start) {
+    btn(a, "Tour", () => {
+      const x = chronoState();
+      x.laps.push(chronoElapsed(x));
+      chronoSave(x);
+    });
+    btn(
+      a,
+      "Pause",
+      () => {
+        const x = chronoState();
+        chronoSave({ ...x, acc: chronoElapsed(x), start: 0 });
+      },
+      "primary",
+    );
+  } else if (s.acc) {
+    btn(a, "Réinitialiser", () => chronoSave({ start: 0, acc: 0, laps: [] }));
+    btn(a, "Reprendre", () => chronoSave({ ...chronoState(), start: Date.now() }), "primary");
+  } else
+    ibtn(
+      a,
+      "play",
+      "Démarrer",
+      () => chronoSave({ start: Date.now(), acc: 0, laps: [] }),
+      "primary",
+    );
+  let lap = null;
+  if (s.laps.length) {
+    const box = put(c, "div", "", "chrono-laps");
+    const splits = s.laps.map((v, i) => v - (i ? s.laps[i - 1] : 0));
+    const many = splits.length > 1,
+      best = Math.min(...splits),
+      worst = Math.max(...splits);
+    const cur = put(box, "div", "", "chrono-lap");
+    put(cur, "span", "Tour " + (s.laps.length + 1));
+    lap = put(cur, "span", clockText(chronoElapsed(s) - s.laps.at(-1)));
+    put(cur, "small", "en cours", "muted");
+    for (let i = splits.length - 1; i >= 0; i--) {
+      const mark =
+        many && splits[i] === best ? " best" : many && splits[i] === worst ? " worst" : "";
+      const r = put(box, "div", "", "chrono-lap" + mark);
+      put(r, "span", "Tour " + (i + 1));
+      put(r, "span", clockText(splits[i]));
+      put(r, "small", clockText(s.laps[i]), "muted");
+    }
+  }
+  if (!s.start) return;
+  const step = () => {
+    if (!t.isConnected) return;
+    const e = chronoElapsed(s);
+    t.textContent = clockText(e);
+    if (lap) lap.textContent = clockText(e - s.laps.at(-1));
+    chronoFrame = requestAnimationFrame(step);
+  };
+  chronoFrame = requestAnimationFrame(step);
+}
+const TIMER_PRESETS = [
+  ["1 min", 1],
+  ["3 min", 3],
+  ["5 min", 5],
+  ["10 min", 10],
+  ["15 min", 15],
+  ["20 min", 20],
+  ["30 min", 30],
+  ["45 min", 45],
+  ["1 h", 60],
+];
+function timerCard(c) {
+  const t = timerInfo();
+  const now = Date.now();
+  if (t.end > now || t.left > 0) {
+    const running = t.end > now;
+    const leftNow = () => (running ? t.end - Date.now() : t.left);
+    const show = (ms) => clockText(Math.ceil(ms / 1000) * 1000, false);
+    if (t.label) put(c, "strong", t.label, "chrono-sub");
+    const el = put(c, "strong", show(leftNow()), "chrono-time");
+    el.setAttribute("role", "timer");
+    put(c, "small", running ? "Sonne à " + hh(hour(t.end)) : "En pause", "muted chrono-sub");
+    const fill = put(put(c, "div", "", "timer-bar"), "span");
+    const width = () =>
+      Math.max(0, Math.min(100, (100 * leftNow()) / (t.total || leftNow()))) + "%";
+    fill.style.width = width();
+    const a = put(c, "div", "", "actions chrono-actions");
+    btn(a, "Annuler", () => {
+      Device.timerCancel();
+      render();
+    });
+    if (running) {
+      btn(a, "+1 min", () => {
+        const error = Device.timerStart(
+          JSON.stringify({ ms: t.end - Date.now() + 60000, label: t.label || "" }),
+        );
+        if (error) toast(error);
+        render();
+      });
+      btn(
+        a,
+        "Pause",
+        () => {
+          Device.timerPause();
+          render();
+        },
+        "primary",
+      );
+      const step = () => {
+        if (!el.isConnected) return;
+        const left = leftNow();
+        if (left <= 0) {
+          el.textContent = "0:00";
+          timerLate = setTimeout(() => el.isConnected && render(), 1500);
+          return;
+        }
+        el.textContent = show(left);
+        fill.style.width = width();
+        chronoFrame = requestAnimationFrame(step);
+      };
+      chronoFrame = requestAnimationFrame(step);
+    } else
+      btn(
+        a,
+        "Reprendre",
+        () => {
+          Device.timerResume();
+          render();
+        },
+        "primary",
+      );
+  } else {
+    put(
+      c,
+      "p",
+      "Il sonne même si Yellow est fermé, avec la sonnerie d’alarme du téléphone.",
+      "muted",
+    );
+    const total = t.total > 0 ? Math.round(t.total / 1000) * 1000 : 300000;
+    const chips = put(c, "div", "", "chips");
+    const box = put(c, "div", "", "timer-fields");
+    const h = field(box, "Heures", Math.floor(total / 3600000), "number"),
+      m = field(box, "Minutes", Math.floor(total / 60000) % 60, "number"),
+      s = field(box, "Secondes", Math.floor(total / 1000) % 60, "number");
+    for (const [i, max] of [
+      [h, 23],
+      [m, 59],
+      [s, 59],
+    ])
+      Object.assign(i, { min: 0, max, inputMode: "numeric" });
+    for (const [l, min] of TIMER_PRESETS)
+      btn(
+        chips,
+        l,
+        () => {
+          h.value = Math.floor(min / 60);
+          m.value = min % 60;
+          s.value = 0;
+        },
+        "chip",
+      );
+    const label = field(c, "Nom (facultatif)", t.label || "");
+    label.placeholder = "Pâtes, lessive, sieste…";
+    label.maxLength = 40;
+    const a = put(c, "div", "", "actions");
+    ibtn(
+      a,
+      "play",
+      "Démarrer",
+      () => {
+        const ms = ((+h.value || 0) * 3600 + (+m.value || 0) * 60 + (+s.value || 0)) * 1000;
+        if (!(ms >= 1000)) return toast("Choisis une durée");
+        const error = Device.timerStart(JSON.stringify({ ms, label: label.value.trim() }));
+        if (error) return toast(error);
+        toast("Minuteur lancé : " + clockText(ms, false));
+        render();
+      },
+      "primary",
+    );
+  }
+  if (t.exact === false)
+    wakeWarn(c, "Alarmes exactes refusées : le minuteur peut sonner en retard.", "exact");
+  if (t.notifications === false)
+    wakeWarn(
+      c,
+      "Notifications de Yellow bloquées : l’écran du minuteur ne peut pas s’afficher.",
+      "notifications",
+    );
+}
 function organize() {
+  if (sub === "Chrono") return chronoPage();
   if (sub === "Note rapide") return noteEditor();
   if (sub === "Courses") return shopping();
   if (sub === "Documents") return documents();
@@ -3935,6 +4234,7 @@ function organize() {
     ["Notes", "note", "var(--accent-ink)", () => go("Organiser", "Notes")],
     ["Documents", "doc", "var(--orange)", () => go("Organiser", "Documents")],
     ["Réveil", "alarm", "var(--orange)", () => go("Organiser", "Réveil")],
+    ["Chrono", "timer", "var(--blue)", () => go("Organiser", "Chrono")],
     ["Sauvegarde", "cloud", "var(--violet)", () => go("Organiser", "Sauvegarde")],
     ["Coffre", "lock", "#475569", () => Device.vault()],
     ["Comptes", "link", "var(--pink)", () => go("Comptes")],
@@ -4058,7 +4358,10 @@ function render() {
     const k = round($("actions"), "link", "Comptes connectés", () => go("Comptes"));
     if (accts.mail.some((a) => a.error) || accts.v10.error) k.classList.add("dot");
   }
-  if (!["Activité", "Comptes"].includes(page) && sub !== "Note rapide" && sub !== "Sauvegarde") {
+  if (
+    !["Activité", "Comptes"].includes(page) &&
+    !["Note rapide", "Sauvegarde", "Chrono"].includes(sub)
+  ) {
     const seg = put($("filter"), "div", "", "segmented");
     for (const v of ["Tout", ...SPACES])
       btn(
@@ -5398,6 +5701,9 @@ function quick(kind) {
   else if (kind === "wake") {
     go("Organiser", "Réveil");
     $("wake")?.scrollIntoView();
+  } else if (kind === "timer") {
+    chronoMode = "Minuteur";
+    go("Organiser", "Chrono");
   } else go("Aujourd’hui");
 }
 $("form").onsubmit = (e) => e.preventDefault();

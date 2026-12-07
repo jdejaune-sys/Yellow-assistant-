@@ -21,8 +21,9 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
- * Écran du réveil Yellow, affiché par-dessus l'écran de verrouillage : l'heure, « Arrêter »
- * (puis les actualités si elles sont choisies) et « Répéter ». Le son vient de {@link Player}.
+ * Écran du réveil Yellow et du minuteur, affiché par-dessus l'écran de verrouillage : l'heure,
+ * « Arrêter » (puis les actualités si le réveil les lance) et, pour un réveil, « Répéter » après
+ * sa durée de répétition. Le son vient de {@link Player}.
  */
 public class Ring extends Activity {
     static final int YELLOW = 0xFFF2A900, INK = 0xFF1B1B1F;
@@ -102,17 +103,28 @@ public class Ring extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(YELLOW);
         root.setPadding(dp(28), dp(56), dp(28), dp(40));
-        text(root, "Réveil", 22, false);
+        boolean timer = Player.timer;
+        int id = Player.alarm;
+        String name = Player.label == null ? "" : Player.label;
+        text(root, timer ? "Minuteur terminé" : name.isEmpty() ? "Réveil" : name, 22, false);
         clock = text(root, Player.hm(System.currentTimeMillis()), 96, true);
         String day = new SimpleDateFormat("EEEE d MMMM", Locale.FRANCE).format(new Date());
         text(root, Character.toUpperCase(day.charAt(0)) + day.substring(1), 20, false);
-        if (Radio.prefs(this).getBoolean("news", false)) {
-            TextView next = text(root, "Puis : " + Radio.feedName(this), 18, false);
+        String then = "";
+        if (timer && !name.isEmpty()) then = name;
+        else if (!timer && Radio.news(this, id)) then = "Puis : " + Radio.feedName(this);
+        if (!then.isEmpty()) {
+            TextView next = text(root, then, 18, false);
             next.setPadding(0, dp(28), 0, 0);
         }
         root.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1f));
         pill(root, "Arrêter", true, v -> send(Player.STOP));
-        pill(root, "Répéter dans " + Radio.SNOOZE_MINUTES + " min", false, v -> send(Player.SNOOZE));
+        if (!timer)
+            pill(
+                    root,
+                    "Répéter dans " + Radio.snoozeMinutes(this, id) + " min",
+                    false,
+                    v -> send(Player.SNOOZE));
         setContentView(root);
     }
 

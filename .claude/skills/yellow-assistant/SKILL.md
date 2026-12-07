@@ -54,7 +54,9 @@ Android.
   d'Europe 1 par défaut) et un seul lecteur pour les deux déclencheurs. Le service `Player` est démarré par `PendingIntent.getForegroundService` et appelle
   `startForeground` dès `onStartCommand` (la sonnerie publie d'emblée la notification plein écran :
   une simple mise à jour n'ouvre pas l'écran du réveil). L'essai sur émulateur (`smoke.sh`) le
-  fait sonner avec `adb root`, vérifie l'écran puis touche « Arrêter ».
+  fait sonner avec `adb root`, vérifie l'écran puis touche « Arrêter », puis fait de même pour le
+  minuteur (« Minuteur terminé », sans « Répéter »). Le chronomètre vit dans la page (`localStorage`
+  `chrono` : heure de départ, temps cumulé, tours).
 - **Position** : `ACCESS_COARSE_LOCATION` seulement, pour la météo, lue Yellow ouvert
   (`Weather.locate`), arrondie à 0,01° (`Forecast.coarse`). Jamais de position précise ni en
   arrière-plan.
@@ -83,10 +85,12 @@ Android.
 | `Relay.java`, `RelayCrypto.java`, `mt5/YellowBrief.mq5` | Bilan MT5 chiffré via ntfy.sh (format `YB2`, voir ci-dessous) |
 | `Health.java`, `Scores.java`, `Privacy.java` | Lecture Health Connect (API 34+), scores Yellow, page de confidentialité exigée |
 | `News.java` | Pur (testé) : lecture d'un flux RSS (dernier épisode audio), lien Apple Podcasts, prochaine heure du réveil |
-| `Radio.java` | Réveil Yellow : réglage (préférences `wake`), `setAlarmClock`, répétition, recherche Apple Podcasts, relève du flux |
-| `Player.java` | Service de premier plan `mediaPlayback` : sonnerie (`RING`), `STOP` → actualités, `SNOOZE`, `NEWS`, `TOGGLE`, `END` |
+| `Radio.java` | Réveils Yellow : liste `alarms` (préférences `wake`, l'ancien réveil unique migré en réveil 1), seul le plus proche est programmé par `setAlarmClock` (extra `id`), répétition par réveil (`snoozeMin`), recherche Apple Podcasts, relève du flux |
+| `Alarms.java` | Pur (testé) : prochain réveil d'une liste, durée de répétition (1 à 60 min, 9 par défaut), durée lisible du minuteur |
+| `Countdown.java` | Minuteur (préférences `timer`) : `setExactAndAllowWhileIdle` vers `Player.RING` (extra `timer`), pas `setAlarmClock` pour ne pas devenir la prochaine alarme ; notification du décompte avec Pause, Reprendre, Annuler (récepteur non exporté) |
+| `Player.java` | Service de premier plan `mediaPlayback` : sonnerie (`RING`, extras `id` du réveil ou `timer`), `STOP` → actualités du réveil, `SNOOZE` (durée du réveil), `NEWS`, `TOGGLE`, `END` |
 | `WakeNews.java` | Alias « Journal du réveil » ouvert par la routine Samsung : lance `Player.NEWS` puis se ferme |
-| `Ring.java` | Écran du réveil (par-dessus le verrouillage, ouvert par la notification plein écran) |
+| `Ring.java` | Écran du réveil ou du minuteur (par-dessus le verrouillage, ouvert par la notification plein écran ; « Répéter dans N min » pour un réveil seulement) |
 | `V10.java` | Bilan MT5 lu sur la page « Trades » du tableau ClaudeV10 (connexion `/connexion`, cookie de session, lecture seule) |
 | `Sync.java` | JobService périodique (30 min) : `Mail.sync`, `Relay.poll`, `V10.poll`, `Health.refresh` ; second job (15 min, extra `mt5`) : `Sync.mt5` (YellowBrief + ClaudeV10 en parallèle, puis widget). `Sync.run(c, health)` : la santé seulement pour le briefing. La page appelle `Device.mt5Sync` à l'ouverture puis chaque minute (`mt5Now`), et `Device.healthRefresh("")` à l'ouverture si la lecture a plus de 20 min (`healthNow`) ; relève automatique silencieuse, redessin seulement si l'affichage change |
 | `Morning.java` | Lecture santé du matin (alarme `MORNING`) : réveil du jour entre 3 h et 9 h, sinon 9 h (`Scores.morningRead`, testé) ; relectures +15/+30/+60 min si la nuit manque ; reprogrammée au changement d'alarme, au démarrage et à l'ouverture. Arrière-plan : `READ_HEALTH_DATA_IN_BACKGROUND` (Android 15+) |

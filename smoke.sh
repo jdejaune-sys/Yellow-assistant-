@@ -30,6 +30,9 @@ wait_for 'Boîtes mail'
 # Courses rangées par rayon.
 adb shell am start -W -n fr.jour.assistant/.Main --es quick buy
 wait_for 'Rayons'
+# Onglet Chrono, minuteur ouvert par sa notification.
+adb shell am start -W -n fr.jour.assistant/.Main --es quick timer
+wait_for 'Secondes'
 
 # Vérifie la présence de Yellow dans le partage Android pour PDF et sélections multiples.
 for action in SEND SEND_MULTIPLE; do
@@ -82,6 +85,34 @@ if adb root >/dev/null 2>&1 && adb wait-for-device && sleep 3 && [ "$(adb shell 
     exit 1
   fi
   echo "Réveil Yellow : sonnerie, écran du réveil et arrêt vérifiés"
+  # Minuteur : sonnerie lancée comme par son alarme, écran « Minuteur terminé » sans Répéter, arrêt.
+  adb logcat -c
+  adb shell input keyevent KEYCODE_SLEEP
+  sleep 2
+  adb shell am start-foreground-service -n fr.jour.assistant/.Player -a fr.jour.assistant.RING --ez timer true --ez test true
+  wait_for 'Minuteur terminé'
+  running || { echo "Service du minuteur absent"; exit 1; }
+  xml=$(screen)
+  [[ "$xml" != *'Répéter dans'* ]] || { echo "Minuteur : Répéter ne doit pas s'afficher"; exit 1; }
+  tap_text 'Arrêter'
+  stopped=0
+  for attempt in $(seq 1 15); do
+    sleep 2
+    xml=$(screen)
+    if [[ "$xml" != *'Minuteur terminé'* ]] && ! running; then
+      stopped=1
+      break
+    fi
+  done
+  [ "$stopped" = 1 ] || { echo "Le minuteur ne s'est pas arrêté"; adb logcat -d -s AndroidRuntime:E; exit 1; }
+  adb shell am broadcast -n fr.jour.assistant/.Countdown -a fr.jour.assistant.TIMER_CANCEL >/dev/null
+  sleep 2
+  log=$(adb logcat -d || true)
+  if [[ "$log" == *'FATAL EXCEPTION'* ]]; then
+    adb logcat -d -s AndroidRuntime:E
+    exit 1
+  fi
+  echo "Minuteur : sonnerie, écran et arrêt vérifiés"
   # Lecture santé du matin déclenchée à la main (Health Connect non relié : rien n'est lu).
   adb logcat -c
   adb shell am broadcast -n fr.jour.assistant/.Morning -a fr.jour.assistant.MORNING >/dev/null

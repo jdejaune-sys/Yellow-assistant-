@@ -1194,6 +1194,77 @@ button.wake-main {
 .wake-time.off {
   color: var(--muted);
 }
+.wake-row + .wake-row {
+  border-top: 1px solid var(--line);
+  margin-top: 8px;
+  padding-top: 8px;
+}
+.wake-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.wake-label {
+  font-weight: 600;
+  color: var(--accent-ink);
+}
+
+/* Chronomètre et minuteur */
+.chrono-time {
+  display: block;
+  margin: 8px 0 4px;
+  font-size: 3.4rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.chrono-sub {
+  display: block;
+  text-align: center;
+  margin-bottom: 12px;
+}
+.chrono-actions {
+  justify-content: center;
+}
+.chrono-laps {
+  margin-top: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.chrono-lap {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 2px;
+  border-top: 1px solid var(--line);
+}
+.chrono-lap.best {
+  color: var(--green);
+}
+.chrono-lap.worst {
+  color: var(--red);
+}
+.timer-fields {
+  display: flex;
+  gap: 8px;
+}
+.timer-fields label {
+  flex: 1;
+}
+.timer-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line);
+  overflow: hidden;
+  margin-bottom: 14px;
+}
+.timer-bar span {
+  display: block;
+  height: 100%;
+  background: var(--orange);
+}
 button.switch {
   flex: none;
   position: relative;

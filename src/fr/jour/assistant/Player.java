@@ -53,6 +53,10 @@ public class Player extends Service {
     static final int IDLE = 0, RINGING = 1, LOADING = 2, PLAYING = 3, PAUSED = 4;
     /** État lu par l'écran du réveil et par la page. */
     static volatile int state = IDLE;
+    /** Ce qui sonne, lu par l'écran {@link Ring} : minuteur ou réveil (id, 0 pour un essai). */
+    static volatile boolean timer;
+    static volatile int alarm;
+    static volatile String label = "";
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private Ringtone tone;
@@ -70,9 +74,14 @@ public class Player extends Service {
             () -> {
                 stopTone();
                 Ring.close();
-                info(
-                        "Réveil non arrêté",
-                        "Le réveil de " + hm(rangAt) + " a sonné 10 minutes sans être arrêté.");
+                if (timer)
+                    info(
+                            "Minuteur non arrêté",
+                            "Le minuteur a sonné à " + hm(rangAt) + " pendant 10 minutes.");
+                else
+                    info(
+                            "Réveil non arrêté",
+                            "Le réveil de " + hm(rangAt) + " a sonné 10 minutes sans être arrêté.");
                 end();
             };
 
@@ -118,7 +127,11 @@ public class Player extends Service {
             // Démarré par startForegroundService : premier plan immédiat. La sonnerie publie
             // d'emblée la notification du réveil, seule à ouvrir l'écran plein écran.
             if (RING.equals(a)) {
-                ring(i.getBooleanExtra("snooze", false), i.getBooleanExtra("test", false));
+                ring(
+                        i.getBooleanExtra("snooze", false),
+                        i.getBooleanExtra("test", false),
+                        i.getIntExtra("id", 0),
+                        i.getBooleanExtra("timer", false));
                 return START_NOT_STICKY;
             }
             foreground();
@@ -140,17 +153,23 @@ public class Player extends Service {
 
     // ---- Sonnerie ----------------------------------------------------------------------------
 
-    private void ring(boolean snooze, boolean test) {
+    /** Sonnerie d'un réveil (id) ou du minuteur ; une sonnerie en cours garde son écran. */
+    private void ring(boolean snooze, boolean test, int id, boolean isTimer) {
         boolean again = state == RINGING;
         if (!again) {
             // Actualités en cours : retirées, pour que la notification du réveil soit nouvelle.
             if (state != IDLE) stopForeground(STOP_FOREGROUND_REMOVE);
             release();
+            timer = isTimer;
+            alarm = isTimer ? 0 : id;
+            label = isTimer ? Countdown.label(this) : Radio.label(this, id);
             state = RINGING;
             rangAt = System.currentTimeMillis();
         }
         foreground();
-        if (!test) Radio.rang(this, snooze);
+        if (isTimer) {
+            if (!test) Countdown.rang(this);
+        } else if (!test) Radio.rang(this, id, snooze);
         getSystemService(NotificationManager.class).cancel(SNOOZE_ID);
         if (again) return;
         awake();
@@ -190,20 +209,25 @@ public class Player extends Service {
         if (state == LOADING || state == PLAYING || state == PAUSED) return;
         stopTone();
         Ring.close();
+        if (timer) {
+            end();
+            return;
+        }
         Radio.cancelSnooze(this);
         getSystemService(NotificationManager.class).cancel(SNOOZE_ID);
-        if (Radio.prefs(this).getBoolean("news", false)) news(Radio.feed(this), Radio.feedName(this));
+        if (Radio.news(this, alarm)) news(Radio.feed(this), Radio.feedName(this));
         else end();
     }
 
     private void snooze() {
-        if (state != RINGING) {
-            end();
+        if (state != RINGING || timer) {
+            if (state == RINGING) stop();
+            else end();
             return;
         }
         stopTone();
         Ring.close();
-        long when = Radio.snooze(this);
+        long when = Radio.snooze(this, alarm);
         Notification n =
                 new Notification.Builder(this, CH_ALARM)
                         .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
@@ -365,8 +389,9 @@ public class Player extends Service {
 
     private Notification notification() {
         if (state == RINGING) {
-            boolean news = Radio.prefs(this).getBoolean("news", false);
+            boolean news = !timer && Radio.news(this, alarm);
             String feedName = Radio.feedName(this);
+            String name = label == null ? "" : label;
             PendingIntent screen =
                     PendingIntent.getActivity(
                             this,
@@ -376,26 +401,33 @@ public class Player extends Service {
                                             Intent.FLAG_ACTIVITY_NEW_TASK
                                                     | Intent.FLAG_ACTIVITY_NO_USER_ACTION),
                             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-            return new Notification.Builder(this, CH_ALARM)
-                    .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-                    .setContentTitle("Réveil · " + hm(rangAt))
-                    .setContentText(
-                            news
-                                    ? "Arrête-le pour écouter : " + feedName
-                                    : "Yellow Assistant")
-                    .setCategory(Notification.CATEGORY_ALARM)
-                    .setVisibility(Notification.VISIBILITY_PUBLIC)
-                    .setOngoing(true)
-                    .setFullScreenIntent(screen, true)
-                    .setContentIntent(screen)
-                    .addAction(new Notification.Action.Builder(null, "Arrêter", action(this, STOP, 7204)).build())
-                    .addAction(
-                            new Notification.Action.Builder(
-                                            null,
-                                            "Répéter · " + Radio.SNOOZE_MINUTES + " min",
-                                            action(this, SNOOZE, 7205))
-                                    .build())
-                    .build();
+            Notification.Builder b =
+                    new Notification.Builder(this, CH_ALARM)
+                            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                            .setContentTitle(
+                                    (timer ? "Minuteur terminé" : "Réveil · " + hm(rangAt))
+                                            + (name.isEmpty() ? "" : " · " + name))
+                            .setContentText(
+                                    news
+                                            ? "Arrête-le pour écouter : " + feedName
+                                            : "Yellow Assistant")
+                            .setCategory(Notification.CATEGORY_ALARM)
+                            .setVisibility(Notification.VISIBILITY_PUBLIC)
+                            .setOngoing(true)
+                            .setFullScreenIntent(screen, true)
+                            .setContentIntent(screen)
+                            .addAction(
+                                    new Notification.Action.Builder(
+                                                    null, "Arrêter", action(this, STOP, 7204))
+                                            .build());
+            if (!timer)
+                b.addAction(
+                        new Notification.Action.Builder(
+                                        null,
+                                        "Répéter · " + Radio.snoozeMinutes(this, alarm) + " min",
+                                        action(this, SNOOZE, 7205))
+                                .build());
+            return b.build();
         }
         Notification.Builder b =
                 new Notification.Builder(this, CH_NEWS)

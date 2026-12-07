@@ -16,14 +16,14 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * Réveil Yellow et actualités : réglage (préférences « wake »), programmation par
+ * Réveils Yellow et actualités : réglages (préférences « wake » : liste « alarms » de réveils
+ * {id, on, hour, minute, days, news, snoozeMin, label}), programmation du plus proche par
  * AlarmManager.setAlarmClock (sonne même téléphone en veille, affiché comme prochaine alarme),
  * recherche d'émissions et relève du dernier épisode. La sonnerie et la lecture sont dans
  * {@link Player}, l'écran du réveil dans {@link Ring}.
  */
 final class Radio {
     static final String PREFS = "wake";
-    static final int SNOOZE_MINUTES = 9;
     static final int MAX_FEED = 6 * 1024 * 1024;
     /** Actualités par défaut : le journal d'Europe 1 (flux du podcast). */
     static final String DEFAULT_FEED =
@@ -37,12 +37,97 @@ final class Radio {
         return c.getSharedPreferences(PREFS, 0);
     }
 
-    static int[] days(SharedPreferences p) {
-        String raw = p.getString("days", "");
-        if (raw.isEmpty()) return new int[0];
-        String[] parts = raw.split(",");
-        int[] out = new int[parts.length];
-        for (int i = 0; i < parts.length; i++) out[i] = Integer.parseInt(parts[i]);
+    /** Jours de l'ancien réveil unique (« 2,3,4 »), lus une fois pour la migration. */
+    private static JSONArray oldDays(SharedPreferences p) {
+        JSONArray out = new JSONArray();
+        for (String part : p.getString("days", "").split(","))
+            if (part.matches("[1-7]")) out.put(Integer.parseInt(part));
+        return out;
+    }
+
+    static int[] days(JSONObject a) {
+        JSONArray d = a.optJSONArray("days");
+        int[] out = new int[d == null ? 0 : d.length()];
+        for (int i = 0; i < out.length; i++) out[i] = d.optInt(i);
+        return out;
+    }
+
+    /** Réveils enregistrés ; l'ancien réveil unique (v0.3.20 et avant) devient le réveil 1. */
+    static synchronized JSONArray alarms(Context c) {
+        SharedPreferences p = prefs(c);
+        try {
+            if (p.contains("alarms")) return new JSONArray(p.getString("alarms", "[]"));
+            JSONArray out = new JSONArray();
+            if (p.contains("hour"))
+                out.put(
+                        new JSONObject()
+                                .put("id", 1)
+                                .put("on", p.getBoolean("on", false))
+                                .put("hour", p.getInt("hour", 7))
+                                .put("minute", p.getInt("minute", 0))
+                                .put("days", oldDays(p))
+                                .put("news", p.getBoolean("news", false))
+                                .put("snoozeMin", Alarms.SNOOZE_DEFAULT)
+                                .put("label", ""));
+            SharedPreferences.Editor e = p.edit();
+            if (p.getLong("snooze", 0) > 0 && out.length() > 0) e.putInt("snoozeId", 1);
+            e.putString("alarms", out.toString())
+                    .remove("on")
+                    .remove("hour")
+                    .remove("minute")
+                    .remove("days")
+                    .remove("news")
+                    .commit();
+            return out;
+        } catch (JSONException e) {
+            return new JSONArray();
+        }
+    }
+
+    private static void save(Context c, JSONArray list) {
+        prefs(c).edit().putString("alarms", list.toString()).commit();
+    }
+
+    /** Réveil d'identifiant id, null s'il n'existe pas (essai, réveil supprimé). */
+    static JSONObject alarm(Context c, int id) {
+        JSONArray list = alarms(c);
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject a = list.optJSONObject(i);
+            if (a != null && a.optInt("id") == id) return a;
+        }
+        return null;
+    }
+
+    /** Minutes avant la répétition du réveil id (9 par défaut). */
+    static int snoozeMinutes(Context c, int id) {
+        JSONObject a = alarm(c, id);
+        return Alarms.snooze(a == null ? 0 : a.optInt("snoozeMin"));
+    }
+
+    /** Le réveil id lance-t-il les actualités à l'arrêt ? */
+    static boolean news(Context c, int id) {
+        JSONObject a = alarm(c, id);
+        return a != null && a.optBoolean("news");
+    }
+
+    static String label(Context c, int id) {
+        JSONObject a = alarm(c, id);
+        return a == null ? "" : a.optString("label", "");
+    }
+
+    static Alarms.Alarm[] parse(JSONArray list) {
+        Alarms.Alarm[] out = new Alarms.Alarm[list.length()];
+        for (int i = 0; i < out.length; i++) {
+            JSONObject a = list.optJSONObject(i);
+            if (a != null)
+                out[i] =
+                        new Alarms.Alarm(
+                                a.optInt("id"),
+                                a.optBoolean("on"),
+                                a.optInt("hour"),
+                                a.optInt("minute"),
+                                days(a));
+        }
         return out;
     }
 
@@ -70,62 +155,112 @@ final class Radio {
         return "";
     }
 
-    /** Réglage pour la page : {on, hour, minute, days, news, feed, feedName, custom, next, snooze}. */
+    /**
+     * Réglages pour la page : {alarms: [{id, on, hour, minute, days, news, snoozeMin, label,
+     * next}], feed, feedName, custom, next, nextId, snooze, snoozeId} ; next : prochaine sonnerie,
+     * snooze : heure de la répétition en cours (0 sans répétition).
+     */
     static JSONObject json(Context c) throws JSONException {
         SharedPreferences p = prefs(c);
-        JSONArray d = new JSONArray();
-        for (int day : days(p)) d.put(day);
-        JSONObject o =
-                new JSONObject()
-                        .put("on", p.getBoolean("on", false))
-                        .put("days", d)
-                        .put("news", p.getBoolean("news", false))
-                        .put("feed", feed(c))
-                        .put("feedName", feedName(c))
-                        .put("custom", !p.getString("feed", "").isEmpty())
-                        .put("next", p.getLong("next", 0))
-                        .put("snooze", p.getLong("snooze", 0));
-        if (p.contains("hour")) o.put("hour", p.getInt("hour", 7)).put("minute", p.getInt("minute", 0));
-        return o;
+        JSONArray list = alarms(c), out = new JSONArray();
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject a = new JSONObject(list.getJSONObject(i).toString());
+            a.put("snoozeMin", Alarms.snooze(a.optInt("snoozeMin")));
+            a.put(
+                    "next",
+                    a.optBoolean("on")
+                            ? News.nextWake(now, a.optInt("hour"), a.optInt("minute"), days(a))
+                            : 0);
+            out.put(a);
+        }
+        return new JSONObject()
+                .put("alarms", out)
+                .put("feed", feed(c))
+                .put("feedName", feedName(c))
+                .put("custom", !p.getString("feed", "").isEmpty())
+                .put("next", p.getLong("next", 0))
+                .put("nextId", p.getInt("nextId", 0))
+                .put("snooze", p.getLong("snooze", 0))
+                .put("snoozeId", p.getInt("snoozeId", 0));
     }
 
-    /** Enregistre le réglage envoyé par la page et programme le réveil ; renvoie "" ou une erreur. */
-    static String set(Context c, JSONObject o) {
+    /**
+     * Ajoute (sans id) ou modifie (id) un réveil envoyé par la page et reprogramme ; renvoie ""
+     * ou une erreur.
+     */
+    static synchronized String set(Context c, JSONObject o) {
         int hour = o.optInt("hour", -1), minute = o.optInt("minute", -1);
         if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return "Heure invalide";
-        StringBuilder days = new StringBuilder();
-        JSONArray d = o.optJSONArray("days");
+        JSONArray days = new JSONArray(), d = o.optJSONArray("days");
         boolean[] seen = new boolean[8];
         for (int i = 0; d != null && i < d.length(); i++) {
             int day = d.optInt(i);
             if (day < 1 || day > 7) return "Jours invalides";
             if (seen[day]) continue;
             seen[day] = true;
-            if (days.length() > 0) days.append(',');
-            days.append(day);
+            days.put(day);
         }
-        boolean news = o.optBoolean("news", false);
-        prefs(c).edit()
-                .putBoolean("on", o.optBoolean("on", true))
-                .putInt("hour", hour)
-                .putInt("minute", minute)
-                .putString("days", days.toString())
-                .putBoolean("news", news)
-                .commit();
+        int snoozeMin = o.optInt("snoozeMin", Alarms.SNOOZE_DEFAULT);
+        if (snoozeMin < Alarms.SNOOZE_MIN || snoozeMin > Alarms.SNOOZE_MAX)
+            return "Durée de répétition invalide";
+        String label = o.optString("label", "").trim();
+        if (label.length() > 40) label = label.substring(0, 40);
+        JSONArray list = alarms(c);
+        int id = o.optInt("id", 0), index = -1, max = 0;
+        for (int i = 0; i < list.length(); i++) {
+            int x = list.optJSONObject(i) == null ? 0 : list.optJSONObject(i).optInt("id");
+            max = Math.max(max, x);
+            if (id > 0 && x == id) index = i;
+        }
+        if (id > 0 && index < 0) return "Ce réveil a été supprimé";
+        if (index < 0) {
+            if (list.length() >= Alarms.MAX) return Alarms.MAX + " réveils au plus";
+            id = max + 1;
+        }
+        boolean on = o.optBoolean("on", true);
+        try {
+            JSONObject a =
+                    new JSONObject()
+                            .put("id", id)
+                            .put("on", on)
+                            .put("hour", hour)
+                            .put("minute", minute)
+                            .put("days", days)
+                            .put("news", o.optBoolean("news", false))
+                            .put("snoozeMin", snoozeMin)
+                            .put("label", label);
+            if (index < 0) list.put(a);
+            else list.put(index, a);
+        } catch (JSONException e) {
+            return "Réglage du réveil invalide";
+        }
+        save(c, list);
+        SharedPreferences p = prefs(c);
+        if (!on && p.getInt("snoozeId", 0) == id) p.edit().remove("snooze").remove("snoozeId").commit();
         schedule(c);
         return "";
     }
 
-    /** Supprime le réveil Yellow ; les actualités choisies restent (routine Samsung). */
-    static void remove(Context c) {
+    /** Supprime un réveil (et sa répétition en cours) ; les actualités choisies restent. */
+    static synchronized void remove(Context c, int id) {
+        JSONArray list = alarms(c), out = new JSONArray();
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject a = list.optJSONObject(i);
+            if (a != null && a.optInt("id") != id) out.put(a);
+        }
+        save(c, out);
         SharedPreferences p = prefs(c);
-        String feed = p.getString("feed", ""), name = p.getString("feedName", "");
-        p.edit().clear().putString("feed", feed).putString("feedName", name).commit();
+        if (p.getInt("snoozeId", 0) == id) p.edit().remove("snooze").remove("snoozeId").commit();
         schedule(c);
     }
 
-    static PendingIntent ring(Context c, int code, boolean snooze) {
-        Intent i = new Intent(c, Player.class).setAction(Player.RING).putExtra("snooze", snooze);
+    static PendingIntent ring(Context c, int code, boolean snooze, int id) {
+        Intent i =
+                new Intent(c, Player.class)
+                        .setAction(Player.RING)
+                        .putExtra("snooze", snooze)
+                        .putExtra("id", id);
         return PendingIntent.getForegroundService(
                 c, code, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
@@ -145,22 +280,29 @@ final class Radio {
         return android.os.Build.VERSION.SDK_INT < 31 || a.canScheduleExactAlarms();
     }
 
-    /** Programme le prochain réveil (et la répétition en cours), ou les annule. */
-    static void schedule(Context c) {
+    /**
+     * Programme le réveil qui sonne le premier (une seule alarme Android, qui porte son id) et la
+     * répétition en cours, ou les annule.
+     */
+    static synchronized void schedule(Context c) {
         SharedPreferences p = prefs(c);
         AlarmManager alarms = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
-        PendingIntent main = ring(c, CODE_RING, false);
+        long now = System.currentTimeMillis();
+        JSONArray list = alarms(c);
+        long[] when = new long[1];
+        int first = Alarms.next(parse(list), now, when);
+        int id = first < 0 ? 0 : list.optJSONObject(first).optInt("id");
+        PendingIntent main = ring(c, CODE_RING, false, id);
         alarms.cancel(main);
-        long when = 0, now = System.currentTimeMillis();
-        if (p.getBoolean("on", false) && p.contains("hour"))
-            when = News.nextWake(now, p.getInt("hour", 7), p.getInt("minute", 0), days(p));
-        p.edit().putLong("next", when).commit();
+        p.edit().putLong("next", when[0]).putInt("nextId", id).commit();
         try {
-            if (when > 0) alarms.setAlarmClock(new AlarmManager.AlarmClockInfo(when, show(c)), main);
+            if (when[0] > 0)
+                alarms.setAlarmClock(new AlarmManager.AlarmClockInfo(when[0], show(c)), main);
             long snooze = p.getLong("snooze", 0);
             if (snooze > now)
                 alarms.setAlarmClock(
-                        new AlarmManager.AlarmClockInfo(snooze, show(c)), ring(c, CODE_SNOOZE, true));
+                        new AlarmManager.AlarmClockInfo(snooze, show(c)),
+                        ring(c, CODE_SNOOZE, true, p.getInt("snoozeId", 0)));
         } catch (SecurityException e) {
             // réveils exacts refusés dans les réglages : la page le signale
             p.edit().putLong("next", 0).commit();
@@ -168,24 +310,35 @@ final class Radio {
     }
 
     /** Après la sonnerie : un réveil unique se désactive, un réveil répété passe au suivant. */
-    static void rang(Context c, boolean snooze) {
-        SharedPreferences p = prefs(c);
-        SharedPreferences.Editor e = p.edit().remove("snooze");
-        if (!snooze && p.getString("days", "").isEmpty()) e.putBoolean("on", false);
-        e.commit();
+    static synchronized void rang(Context c, int id, boolean snooze) {
+        prefs(c).edit().remove("snooze").remove("snoozeId").commit();
+        if (!snooze) {
+            JSONArray list = alarms(c);
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject a = list.optJSONObject(i);
+                if (a != null && a.optInt("id") == id && days(a).length == 0)
+                    try {
+                        a.put("on", false);
+                    } catch (JSONException ignored) {
+                    }
+            }
+            save(c, list);
+        }
         schedule(c);
     }
 
-    static long snooze(Context c) {
-        long when = System.currentTimeMillis() + SNOOZE_MINUTES * 60000L;
-        prefs(c).edit().putLong("snooze", when).commit();
+    /** Répétition du réveil id, après sa durée de répétition ; renvoie l'heure de la sonnerie. */
+    static long snooze(Context c, int id) {
+        long when = System.currentTimeMillis() + snoozeMinutes(c, id) * 60000L;
+        prefs(c).edit().putLong("snooze", when).putInt("snoozeId", id).commit();
         schedule(c);
         return when;
     }
 
     static void cancelSnooze(Context c) {
-        prefs(c).edit().remove("snooze").commit();
-        ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).cancel(ring(c, CODE_SNOOZE, true));
+        prefs(c).edit().remove("snooze").remove("snoozeId").commit();
+        ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE))
+                .cancel(ring(c, CODE_SNOOZE, true, 0));
     }
 
     // ---- Relève ------------------------------------------------------------------------------
