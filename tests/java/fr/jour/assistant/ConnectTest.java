@@ -409,18 +409,29 @@ public class ConnectTest {
         }
     }
 
-    /** Widget : jour de bourse (UTC+3), PNL total comme tradingPnl() de la page, formats. */
+    /** Widget : jour de bourse (UTC+2/+3), PNL total comme mt5Totals() de la page, formats. */
     static void glance() {
         double nan = Double.NaN;
-        long fri = 1796414400L; // vendredi 4 décembre 2026, 23 h heure serveur MT5
-        check("Widget : jour de bourse en heure serveur",
-                Glance.tradingDay(fri).equals("2026-12-04") && Glance.tradingDay(1796419800L).equals("2026-12-05"));
+        long fri = 1796414400L; // vendredi 4 décembre 2026, 22 h heure serveur MT5 (UTC+2 l'hiver)
+        check("Widget : jour de bourse en heure serveur, UTC+2 l'hiver",
+                Glance.tradingDay(fri).equals("2026-12-04")
+                        && Glance.tradingDay(1796419800L).equals("2026-12-04")
+                        && Glance.tradingDay(1796423400L).equals("2026-12-05"));
+        check("Widget : jour de bourse UTC+3 l'été",
+                Glance.tradingDay(1783110600L).equals("2026-07-03")
+                        && Glance.tradingDay(1783114200L).equals("2026-07-04"));
+        check("Widget : heure d'été américaine (8 mars 7 h UTC → 1er novembre 6 h UTC)",
+                Glance.serverOffset(1772953140000L) == 2
+                        && Glance.serverOffset(1772953200000L) == 3
+                        && Glance.serverOffset(1793512740000L) == 3
+                        && Glance.serverOffset(1793512800000L) == 2);
         Glance.Pnl p = Glance.total(nan, 0, "", 120.5, fri, "USD", "", nan, false);
-        check("Widget : YellowBrief seul", p.total == 120.5 && p.cur.equals("USD"));
+        check("Widget : YellowBrief seul", p.total == 120.5 && p.cur.equals("USD") && p.t == fri);
         p = Glance.total(958, fri, "$", 1000, 1796400000L, "USD", "", nan, false);
-        check("Widget : compte commun au panier et à V10", p.total == 1000);
+        check("Widget : compte commun au panier et à V10, daté du bilan YellowBrief",
+                p.total == 1000 && p.t == 1796400000L);
         p = Glance.total(958, fri, "$", 40, 1796400000L, "$", "", nan, true);
-        check("Widget : panier seul + V10", p.total == 998);
+        check("Widget : panier seul + V10", p.total == 998 && p.t == 1796400000L);
         p = Glance.total(958, fri, "$", 40, 1796328000L, "USD", "2026-12-04", -12.5, false);
         check("Widget : bilan YellowBrief de la veille, panier saisi", p.total == 945.5 && p.cur.equals("$"));
         p = Glance.total(958, fri, "$", 40, 1796400000L, "EUR", "2026-12-03", -12.5, false);
@@ -434,6 +445,15 @@ public class ConnectTest {
         check("Widget : bilan d'un autre jour daté",
                 Glance.staleDay(fri, 1796630400000L).equals("ven.")
                         && Glance.staleDay(fri, fri * 1000L + 1800000L).isEmpty());
+        String whole = Glance.balanceText(200988.4, "$").replaceAll("[\u00a0\u202f]", " ");
+        check("Widget : solde sans centimes " + whole,
+                whole.equals("200 988 $") && Glance.balanceText(512.5, "USD").equals("512,50 USD"));
+        check("Widget : solde du bilan le plus récent, ou des deux comptes",
+                Glance.balance(200988, fri, 10250.5, fri + 60, false) == 10250.5
+                        && Glance.balance(200988, fri + 60, 10250.5, fri, false) == 200988
+                        && Glance.balance(200988, fri, 10250.5, fri, true) == 211238.5
+                        && Glance.balance(nan, 0, 10250.5, fri, false) == 10250.5
+                        && Double.isNaN(Glance.balance(nan, 0, nan, 0, false)));
         check("Widget : score saisi à la main",
                 Glance.score("84") == 84 && Glance.score(" 72/100") == 72 && Glance.score("") == -1
                         && Glance.score("140") == -1 && Glance.score(null) == -1);
@@ -442,6 +462,10 @@ public class ConnectTest {
             TimeZone.setDefault(TimeZone.getTimeZone("Europe/Paris"));
             check("Widget : prochaine alarme " + Glance.alarm(1796621400000L),
                     Glance.alarm(1796621400000L).equals("lun. 06:30") && Glance.alarm(0).isEmpty());
+            check("Widget : PNL daté s'il a plus de 20 min " + Glance.pnlLabel(fri, fri * 1000L + 1800000L),
+                    Glance.pnlLabel(fri, fri * 1000L + 300000L).equals("PNL total")
+                            && Glance.pnlLabel(fri, fri * 1000L + 1800000L).equals("PNL 21:00")
+                            && Glance.pnlLabel(fri, 1796630400000L).equals("PNL ven."));
         } finally {
             TimeZone.setDefault(saved);
         }

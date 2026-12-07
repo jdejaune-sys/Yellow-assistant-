@@ -128,9 +128,11 @@ else
   echo "adb root indisponible : essai du réveil Yellow sauté"
 fi
 
-# Widget : mise à jour (heure, prochaine alarme, bilan MT5) construite sans plantage.
+# Widget : mise à jour (heure, prochaine alarme, bilan MT5) et relève MT5 sans plantage.
 adb logcat -c
 adb shell am broadcast -a android.appwidget.action.APPWIDGET_UPDATE -n fr.jour.assistant/.QuickAdd --eia appWidgetIds 1 >/dev/null
+# Relève MT5 du widget (alarme non réveillante) : sans compte relié, elle se termine sans plantage.
+adb shell am broadcast -a fr.jour.assistant.WIDGET_TICK -n fr.jour.assistant/.QuickAdd >/dev/null
 sleep 3
 log=$(adb logcat -d || true)
 if [[ "$log" == *'FATAL EXCEPTION'* ]]; then

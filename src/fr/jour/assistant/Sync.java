@@ -46,38 +46,66 @@ public class Sync extends JobService {
         }
     }
 
+    private static final java.util.concurrent.locks.ReentrantLock MT5_LOCK =
+            new java.util.concurrent.locks.ReentrantLock();
+    private static volatile long mt5Done;
+
+    /** Relève MT5 de la page ou de la relève de fond (40 s d'attente au plus). */
+    static boolean mt5(Context c) {
+        return mt5(c, 40000, 40000);
+    }
+
     /**
      * Relève le bilan MT5 seul, sans attendre les mails : YellowBrief et le tableau ClaudeV10 en
-     * parallèle (40 s au plus), puis le widget. true si un bilan plus récent est arrivé.
+     * parallèle, et le widget est redessiné dès qu'une source répond. L'appelant attend une relève
+     * déjà en cours lockMs au plus, puis les réponses joinMs au plus ; une relève terminée il y a
+     * moins de 15 s n'est pas refaite. true si un bilan plus récent est arrivé.
      */
-    static boolean mt5(Context c) {
-        final boolean[] fresh = new boolean[2];
-        Thread relay =
-                new Thread(
-                        () -> {
-                            try {
-                                fresh[0] = Relay.poll(c);
-                            } catch (Exception ignored) {
-                            }
-                        });
-        Thread v10 =
-                new Thread(
-                        () -> {
-                            try {
-                                fresh[1] = V10.poll(c);
-                            } catch (RuntimeException ignored) {
-                            }
-                        });
-        relay.start();
-        v10.start();
+    static boolean mt5(Context c, long lockMs, long joinMs) {
         try {
-            long until = System.currentTimeMillis() + 40000;
-            relay.join(40000);
-            v10.join(Math.max(1, until - System.currentTimeMillis()));
-        } catch (InterruptedException ignored) {
+            if (!MT5_LOCK.tryLock(lockMs, java.util.concurrent.TimeUnit.MILLISECONDS)) return false;
+        } catch (InterruptedException e) {
+            return false;
         }
-        QuickAdd.refresh(c);
-        return fresh[0] || fresh[1];
+        try {
+            if (System.currentTimeMillis() - mt5Done < 15000) {
+                QuickAdd.refresh(c);
+                return false;
+            }
+            final boolean[] fresh = new boolean[2];
+            Thread relay =
+                    new Thread(
+                            () -> {
+                                try {
+                                    fresh[0] = Relay.poll(c);
+                                } catch (Exception ignored) {
+                                }
+                                if (fresh[0]) QuickAdd.refresh(c);
+                            });
+            Thread v10 =
+                    new Thread(
+                            () -> {
+                                try {
+                                    fresh[1] = V10.poll(c);
+                                } catch (RuntimeException ignored) {
+                                }
+                                // Réponse arrivée après l'attente : le widget est tout de même mis à jour.
+                                if (fresh[1]) QuickAdd.refresh(c);
+                            });
+            relay.start();
+            v10.start();
+            try {
+                long until = System.currentTimeMillis() + joinMs;
+                relay.join(joinMs);
+                v10.join(Math.max(1, until - System.currentTimeMillis()));
+            } catch (InterruptedException ignored) {
+            }
+            mt5Done = System.currentTimeMillis();
+            QuickAdd.refresh(c);
+            return fresh[0] || fresh[1];
+        } finally {
+            MT5_LOCK.unlock();
+        }
     }
 
     /** Relève tout (la santé si health) ; chaque source échoue indépendamment des autres. */

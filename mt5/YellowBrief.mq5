@@ -1,5 +1,5 @@
 #property strict
-#property version     "2.00"
+#property version     "2.10"
 #property description "Yellow Assistant : bilan du compte envoyé automatiquement et chiffré vers le téléphone."
 #property description "Lecture seule : aucun ordre n'est passé, aucun identifiant n'est transmis."
 
@@ -10,7 +10,7 @@
 // 3. Coller dans CodeJumelage le code affiché par Yellow (Comptes > MT5).
 
 input string CodeJumelage      = "";    // Code de jumelage (Yellow > Comptes > MT5)
-input int    IntervalleMinutes = 30;    // Fréquence d'envoi (minutes)
+input int    IntervalleMinutes = 10;    // Fréquence d'envoi (minutes)
 input bool   NotificationMT5   = false; // Envoyer aussi le bilan YAB1 en notification MetaQuotes
 
 const string RELAIS = "https://ntfy.sh/";
@@ -18,7 +18,14 @@ uchar  g_enc[];
 uchar  g_mac[];
 string g_sujet = "";
 ulong  g_compteur = 0;
-datetime g_dernier = 0;
+datetime g_dernier = 0;   // dernier envoi réussi (heure locale)
+bool   g_attente = false; // opération à transmettre
+datetime g_jour = 0;      // jour serveur du compteur d'envois
+int    g_envois = 0;      // envois du jour serveur
+
+// ntfy.sh accepte 250 messages par jour et par adresse IP : au-delà de BUDGET envois dans la
+// journée, seul un bilan toutes les 30 minutes part encore.
+const int BUDGET = 180;
 
 // ---- Primitives -------------------------------------------------------------------------
 
@@ -167,17 +174,11 @@ string Nettoyer(string s)
    return s;
 }
 
-bool ResultatDuJour(double &realise)
+// Résultat net clôturé (profit, swap, commissions, frais) depuis debut, heure serveur.
+bool ResultatDepuis(const datetime debut, const datetime fin, double &realise)
 {
    realise = 0;
-   datetime fin = TimeTradeServer();
-   MqlDateTime jour = {};
-   if(!TimeToStruct(fin, jour))
-      return false;
-   jour.hour = 0;
-   jour.min = 0;
-   jour.sec = 0;
-   if(!HistorySelect(StructToTime(jour), fin))
+   if(!HistorySelect(debut, fin))
       return false;
    for(int i = 0; i < HistoryDealsTotal(); i++)
    {
@@ -193,19 +194,46 @@ bool ResultatDuJour(double &realise)
    return true;
 }
 
+// Minuit (heure serveur) du jour de t.
+datetime Minuit(const datetime t)
+{
+   MqlDateTime j = {};
+   TimeToStruct(t, j);
+   j.hour = 0;
+   j.min = 0;
+   j.sec = 0;
+   return StructToTime(j);
+}
+
+// Résultat du jour et de la semaine (depuis lundi 0 h), heure serveur comme le tableau ClaudeV10.
+bool Resultats(double &jour, double &semaine)
+{
+   datetime fin = TimeTradeServer();
+   datetime minuit = Minuit(fin);
+   MqlDateTime j = {};
+   TimeToStruct(fin, j);
+   datetime lundi = minuit - (long)((j.day_of_week + 6) % 7) * 86400;
+   // Marge d'une heure : une clôture datée un peu après l'heure serveur estimée reste comptée.
+   return ResultatDepuis(minuit, fin + 3600, jour) && ResultatDepuis(lundi, fin + 3600, semaine);
+}
+
 bool Publier()
 {
    if(!TerminalInfoInteger(TERMINAL_CONNECTED))
       return false;
-   double realise;
-   if(!ResultatDuJour(realise))
+   double realise, semaine;
+   if(!Resultats(realise, semaine))
       return false;
+   // Décalage de l'heure serveur sur UTC, arrondi au quart d'heure (jour de bourse côté Yellow).
+   long decalage = (long)MathRound(((long)TimeTradeServer() - (long)TimeGMT()) / 900.0) * 900;
    string devise = AccountInfoString(ACCOUNT_CURRENCY);
    string json = "{\"v\":2,\"t\":" + IntegerToString((long)TimeGMT())
+                 + ",\"off\":" + IntegerToString(decalage)
                  + ",\"cur\":\"" + Nettoyer(devise) + "\""
                  + ",\"bal\":" + DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2)
                  + ",\"eq\":" + DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2)
                  + ",\"day\":" + DoubleToString(realise, 2)
+                 + ",\"week\":" + DoubleToString(semaine, 2)
                  + ",\"open\":" + DoubleToString(AccountInfoDouble(ACCOUNT_PROFIT), 2)
                  + ",\"pos\":" + IntegerToString(PositionsTotal())
                  + ",\"broker\":\"" + Nettoyer(AccountInfoString(ACCOUNT_COMPANY)) + "\"}";
@@ -262,6 +290,8 @@ bool Publier()
       return false;
    }
    g_dernier = TimeLocal();
+   g_attente = false;
+   g_envois++;
 
    if(NotificationMT5 && TerminalInfoInteger(TERMINAL_NOTIFICATIONS_ENABLED))
    {
@@ -297,8 +327,10 @@ int OnInit()
       return INIT_FAILED;
    g_sujet = "yellow-" + StringSubstr(Hex(s), 0, 32);
    MathSrand((uint)GetTickCount());
-   if(!EventSetTimer(IntervalleMinutes * 60))
+   // Vérification chaque minute : bilan après une opération, et à la fréquence choisie.
+   if(!EventSetTimer(60))
       return INIT_FAILED;
+   g_jour = Minuit(TimeTradeServer());
    if(Publier())
       Print("YellowBrief : bilan envoyé à Yellow.");
    return INIT_SUCCEEDED;
@@ -306,14 +338,26 @@ int OnInit()
 
 void OnTimer()
 {
-   Publier();
+   datetime jour = Minuit(TimeTradeServer());
+   if(jour != g_jour)
+   {
+      g_jour = jour;
+      g_envois = 0;
+      g_attente = true; // nouveau jour : résultat du jour remis à zéro
+   }
+   long ecoule = (long)(TimeLocal() - g_dernier);
+   long periode = IntervalleMinutes * 60;
+   if(g_envois >= BUDGET && periode < 1800)
+      periode = 1800;
+   // Une opération part dans la minute (au plus un envoi par minute), le reste à la fréquence choisie.
+   if((g_attente && g_envois < BUDGET && ecoule >= 60) || ecoule >= periode)
+      Publier();
 }
 
-// Après une opération, un nouveau bilan part au plus toutes les 5 minutes.
+// Une opération (ouverture, clôture) est transmise au prochain passage du minuteur.
 void OnTrade()
 {
-   if(TimeLocal() - g_dernier >= 300)
-      Publier();
+   g_attente = true;
 }
 
 void OnDeinit(const int raison)

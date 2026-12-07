@@ -1,5 +1,6 @@
 package fr.jour.assistant;
 
+import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
@@ -30,6 +31,9 @@ public class QuickAdd extends AppWidgetProvider {
     /** Couleurs lisibles sur le fond d'écran (texte blanc ombré). */
     static final int GREEN = 0xFF8CF5A5, RED = 0xFFFF9C94, LABEL = 0xD9FFFFFF;
     static final long RECENT_MS = 36 * 3600 * 1000L;
+    /** Relève MT5 du widget, téléphone allumé : 15 minutes après la dernière mise à jour. */
+    static final String TICK = "fr.jour.assistant.WIDGET_TICK";
+    static final long TICK_MS = 15 * 60 * 1000L;
 
     private static int id(Context c, String name) {
         return c.getResources().getIdentifier(name, "id", c.getPackageName());
@@ -52,10 +56,53 @@ public class QuickAdd extends AppWidgetProvider {
         try {
             AppWidgetManager manager = AppWidgetManager.getInstance(c);
             int[] ids = manager.getAppWidgetIds(new ComponentName(c, QuickAdd.class));
-            if (ids != null && ids.length > 0) manager.updateAppWidget(ids, views(c));
+            if (ids != null && ids.length > 0) {
+                manager.updateAppWidget(ids, views(c));
+                tick(c);
+            }
         } catch (RuntimeException ignored) {
             // widget indisponible : il sera redessiné à la prochaine mise à jour
         }
+    }
+
+    /**
+     * Prochaine relève du widget. Alarme non réveillante : elle part à l'heure quand le téléphone
+     * sert, sinon dès qu'il se rallume, pour que le widget soit à jour quand on le regarde (la
+     * relève de fond de 15 minutes peut être retardée par l'économie d'énergie).
+     */
+    static void tick(Context c) {
+        try {
+            if (!V10.configured(c) && !Relay.paired(c)) return;
+            AlarmManager am = c.getSystemService(AlarmManager.class);
+            PendingIntent pi =
+                    PendingIntent.getBroadcast(
+                            c,
+                            7500,
+                            new Intent(c, QuickAdd.class).setAction(TICK),
+                            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            if (am != null) am.set(AlarmManager.RTC, System.currentTimeMillis() + TICK_MS, pi);
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    @Override
+    public void onReceive(Context c, Intent intent) {
+        if (!TICK.equals(intent.getAction())) {
+            super.onReceive(c, intent);
+            return;
+        }
+        Context app = c.getApplicationContext();
+        PendingResult done = goAsync();
+        new Thread(
+                        () -> {
+                            try {
+                                // Une relève déjà en cours mettra le widget à jour elle-même.
+                                Sync.mt5(app, 0, 30000);
+                            } finally {
+                                done.finish();
+                            }
+                        })
+                .start();
     }
 
     /** PNL du panier saisi dans la page et choix « compte du panier uniquement ». */
@@ -150,18 +197,25 @@ public class QuickAdd extends AppWidgetProvider {
         boolean useV10 = V10.configured(c);
         JSONObject v10 = useV10 ? report(V10.last(c)) : null;
         JSONObject relay = report(Relay.last(c));
-        JSONObject main = useV10 ? v10 : relay;
+        JSONObject main = v10 != null ? v10 : relay;
         int balance = id(c, "glance_balance"), line = id(c, "glance_pnl");
         v.setViewVisibility(id(c, "glance_mt5"), main == null && sc[0] < 0 && sc[1] < 0 ? View.GONE : View.VISIBLE);
         v.setViewVisibility(balance, main == null ? View.GONE : View.VISIBLE);
         v.setViewVisibility(line, main == null ? View.GONE : View.VISIBLE);
         if (main == null) return v;
-        String cur = main.optString("cur");
-        String bal = main.optString("balText");
-        if (bal.isEmpty() && main.has("bal")) bal = Glance.money(main.optDouble("bal"), cur);
-        if (bal.isEmpty()) bal = main.optString("eqText", "–");
+        boolean separate = p.getBoolean("separate", false);
+        double bal =
+                Glance.balance(
+                        v10 == null ? Double.NaN : v10.optDouble("bal", Double.NaN),
+                        v10 == null ? 0 : v10.optLong("t"),
+                        relay == null ? Double.NaN : relay.optDouble("bal", Double.NaN),
+                        relay == null ? 0 : relay.optLong("t"),
+                        separate);
+        String text;
+        if (!Double.isNaN(bal)) text = Glance.balanceText(bal, main.optString("cur"));
+        else text = main.optString("balText", main.optString("eqText", "–"));
         SpannableStringBuilder b = new SpannableStringBuilder();
-        part(b, "MT5  ", bal, 0);
+        part(b, "MT5  ", text.isEmpty() ? "–" : text, 0);
         v.setTextViewText(balance, b);
 
         double basket;
@@ -180,10 +234,10 @@ public class QuickAdd extends AppWidgetProvider {
                         relay == null ? "" : relay.optString("cur"),
                         p.getString("basketDate", ""),
                         basket,
-                        p.getBoolean("separate", false));
-        String stale = Glance.staleDay(main.optLong("t"), System.currentTimeMillis());
+                        separate);
         b = new SpannableStringBuilder();
-        String label = "PNL total" + (stale.isEmpty() ? "" : " " + stale) + "  ";
+        String label =
+                Glance.pnlLabel(pnl.t > 0 ? pnl.t : main.optLong("t"), System.currentTimeMillis()) + "  ";
         if (Double.isNaN(pnl.total)) part(b, label, v10 != null ? "panier ?" : "–", 0);
         else
             part(b, label, Glance.signed(pnl.total, pnl.cur), pnl.total < 0 ? RED : pnl.total > 0 ? GREEN : 0);

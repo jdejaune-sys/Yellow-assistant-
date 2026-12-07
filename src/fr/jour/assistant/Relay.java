@@ -57,7 +57,23 @@ final class Relay {
     }
 
     /** Relève les messages du relais ; true si un bilan plus récent a été reçu. */
-    static synchronized boolean poll(Context c) throws Exception {
+    static boolean poll(Context c) throws Exception {
+        try {
+            return fetch(c);
+        } catch (Exception e) {
+            prefs(c).edit()
+                    .putLong("checked", System.currentTimeMillis())
+                    .putString(
+                            "error",
+                            e instanceof java.io.IOException
+                                    ? "Relais ntfy.sh injoignable"
+                                    : e.getMessage() == null ? "Relève impossible" : e.getMessage())
+                    .commit();
+            throw e;
+        }
+    }
+
+    private static synchronized boolean fetch(Context c) throws Exception {
         byte[] secret = secret(c);
         if (secret == null) return false;
         SharedPreferences p = prefs(c);
@@ -72,7 +88,8 @@ final class Relay {
         if (code != 200) throw new Exception("Relais indisponible (" + code + ")");
         JSONObject best = null;
         String lastId = null;
-        long newest = p.getLong("time", 0);
+        // Un bilan daté dans le futur (horloge du VPS déréglée) ne doit pas bloquer les suivants.
+        long newest = Math.min(p.getLong("time", 0), System.currentTimeMillis() + 3600000L);
         try (BufferedReader in =
                 new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
             String line;
@@ -103,7 +120,7 @@ final class Relay {
         }
         SharedPreferences.Editor edit = p.edit();
         if (lastId != null && lastId.matches("[A-Za-z0-9]{1,32}")) edit.putString("since", lastId);
-        edit.putLong("checked", System.currentTimeMillis());
+        edit.putLong("checked", System.currentTimeMillis()).putString("error", "");
         if (best != null) {
             best.put("received", System.currentTimeMillis());
             edit.putString("report", best.toString()).putLong("time", newest);
@@ -135,5 +152,10 @@ final class Relay {
 
     static long checked(Context c) {
         return prefs(c).getLong("checked", 0);
+    }
+
+    /** Erreur de la dernière relève ("" si elle a réussi). */
+    static String error(Context c) {
+        return prefs(c).getString("error", "");
     }
 }

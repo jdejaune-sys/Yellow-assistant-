@@ -1391,30 +1391,49 @@ public class Main extends Activity {
 
         // ---- Comptes reliés -------------------------------------------------------------
 
-        /** État de chaque connexion. Aucun mot de passe ni jeton n'est renvoyé. */
+        /**
+         * État de chaque connexion. Aucun mot de passe ni jeton n'est renvoyé. Chaque partie échoue
+         * seule : une erreur de la santé ne doit pas masquer MT5 (et bloquer sa relève).
+         */
         @JavascriptInterface
         public String accounts() {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("mail", Mail.accounts(Main.this));
+            } catch (Exception ignored) {
+            }
             try {
                 String report = Relay.last(Main.this);
-                return new JSONObject()
-                        .put("mail", Mail.accounts(Main.this))
-                        .put(
-                                "relay",
-                                new JSONObject()
-                                        .put("paired", Relay.paired(Main.this))
-                                        .put("checked", Relay.checked(Main.this))
-                                        .put("report", report == null ? JSONObject.NULL : new JSONObject(report)))
-                        .put("v10", V10.status(Main.this))
-                        .put("health", Health.status(Main.this))
-                        .put(
-                                "calendar",
-                                checkSelfPermission(Manifest.permission.READ_CALENDAR)
-                                        == PackageManager.PERMISSION_GRANTED)
-                        .put("claude", Secrets.has(Main.this, "claude"))
-                        .toString();
-            } catch (Exception e) {
-                return "{}";
+                o.put(
+                        "relay",
+                        new JSONObject()
+                                .put("paired", Relay.paired(Main.this))
+                                .put("checked", Relay.checked(Main.this))
+                                .put("error", Relay.error(Main.this))
+                                .put("report", report == null ? JSONObject.NULL : new JSONObject(report)));
+            } catch (Exception ignored) {
             }
+            try {
+                o.put("v10", V10.status(Main.this));
+            } catch (Exception ignored) {
+            }
+            try {
+                o.put("health", Health.status(Main.this));
+            } catch (Exception ignored) {
+            }
+            try {
+                o.put(
+                        "calendar",
+                        checkSelfPermission(Manifest.permission.READ_CALENDAR)
+                                == PackageManager.PERMISSION_GRANTED);
+                o.put("claude", Secrets.has(Main.this, "claude"));
+                o.put(
+                        "background",
+                        getSystemService(android.os.PowerManager.class)
+                                .isIgnoringBatteryOptimizations(getPackageName()));
+            } catch (Exception ignored) {
+            }
+            return o.toString();
         }
 
         /** Vérifie puis enregistre une boîte IMAP ; la page reçoit mailAdded(token, erreur). */
