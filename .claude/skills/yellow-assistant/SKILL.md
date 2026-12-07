@@ -99,8 +99,9 @@ La règle de répétition existe en double (`nextOccurrence` en JS, `Reminder.ne
 modification doit être faite des deux côtés. De même pour le PNL total du compte (`mt5Totals`
 en JS, `Glance.total` en Java pour le widget) : d'abord `acctDay`/`acctWeek` et
 `basketDay`/`basketWeek`, lus par `V10.parse` dans les tuiles « Compte du jour » et « Hors V10 du
-jour » du tableau ClaudeV10 (fichier `yellow_brief.txt` écrit par YellowBrief 2.20 dans
-MQL5\Files), sinon le bilan YellowBrief reçu par ntfy. Plus de PNL du panier saisi à la main ;
+jour » du tableau ClaudeV10 (solde du compte relevé par le tableau dans le heartbeat V10 :
+solde − solde à minuit serveur, aucun EA de plus ; `acctTracked`/`acctNote` quand la tuile vaut
+« — »), sinon, sans tableau, le bilan YellowBrief reçu par ntfy. Plus de PNL du panier saisi à la main ;
 la page n'envoie au widget que `separate` et les scores manuels (`Device.widgetSet`). L'heure du
 widget est dimensionnée en code (`Glance.clockSize`, options du widget) pour que les deux
 colonnes se centrent l'une sur l'autre. Thèmes de couleur : classes `theme-wake`, `theme-mt5`,

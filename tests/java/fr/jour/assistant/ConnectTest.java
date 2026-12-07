@@ -298,15 +298,21 @@ public class ConnectTest {
         check("V10 variante : sans position ouverte", num(p, "pos") == 0 && num(p, "open") == 0 && !p.containsKey("dayLive"));
         check("V10 variante : pause et entité HTML", "spread trop large".equals(p.get("pause")) && "Broker & Co".equals(p.get("broker")));
         check("V10 : autre page refusée", V10.parse("<html><form class=\"connexion\"></form></html>") == null);
-        check("V10 : sans YellowBrief, pas de compte entier", !r.containsKey("acctDay") && !r.containsKey("basketDay") && !r.containsKey("ybAge"));
+        check("V10 : tableau sans suivi du solde, pas de compte entier", !r.containsKey("acctDay") && !r.containsKey("basketDay") && !r.containsKey("acctTracked"));
 
-        // Tableau mis à jour, avec le bilan YellowBrief (compte entier) : page rendue par le tableau.
+        // Tableau qui suit le solde du compte (compte entier) : page rendue par le tableau.
         Map<String, Object> y = V10.parse(fixture("v10_trades_compte.html"));
-        check("V10 + YellowBrief : V10 inchangé " + y.get("day") + " / " + y.get("week"), num(y, "day") == 958 && num(y, "week") == 4251);
-        check("V10 + YellowBrief : compte entier " + y.get("acctDay") + " / " + y.get("acctWeek"), num(y, "acctDay") == 1180 && num(y, "acctWeek") == 4600);
-        check("V10 + YellowBrief : hors V10 (panier) " + y.get("basketDay") + " / " + y.get("basketWeek"), num(y, "basketDay") == 222 && num(y, "basketWeek") == 350);
-        check("V10 + YellowBrief : âge du bilan " + y.get("ybAge"), "il y a 0 min".equals(y.get("ybAge")));
-        check("V10 + YellowBrief : heartbeat toujours lu " + y.get("hbAge"), "il y a 5 min".equals(y.get("hbAge")) && num(y, "pos") == 2);
+        check("V10 + solde suivi : V10 inchangé " + y.get("day") + " / " + y.get("week"), num(y, "day") == 958 && num(y, "week") == 4251);
+        check("V10 + solde suivi : compte entier " + y.get("acctDay") + " / " + y.get("acctWeek"), num(y, "acctDay") == 1180 && num(y, "acctWeek") == 4600);
+        check("V10 + solde suivi : hors V10 (panier) " + y.get("basketDay") + " / " + y.get("basketWeek"), num(y, "basketDay") == 222 && num(y, "basketWeek") == 350);
+        check("V10 + solde suivi : pas de note quand les chiffres sont là", Boolean.TRUE.equals(y.get("acctTracked")) && !y.containsKey("acctNote"));
+        check("V10 + solde suivi : heartbeat toujours lu " + y.get("hbAge"), "il y a 5 min".equals(y.get("hbAge")) && num(y, "pos") == 2);
+        // Suivi commencé dans la journée : tuiles « — », chiffres à partir de minuit (serveur).
+        Map<String, Object> s0 = V10.parse(fixture("v10_trades_suivi.html"));
+        check("V10 + suivi du jour : rien d'inventé, note lue " + s0.get("acctNote"),
+                !s0.containsKey("acctDay") && !s0.containsKey("acctWeek") && !s0.containsKey("basketDay")
+                        && Boolean.TRUE.equals(s0.get("acctTracked")) && "solde suivi depuis 09/10 18:00".equals(s0.get("acctNote"))
+                        && num(s0, "day") == 958);
 
         check("V10 : nombres", V10.number("+1 205 $") == 1205 && V10.number("−42 $") == -42 && V10.number("0,31 %") == 0.31 && Double.isNaN(V10.number("—")));
         check("V10 : adresse Tailscale complétée", V10.normalize(" 100.101.102.103:8765 ").equals("http://100.101.102.103:8765"));

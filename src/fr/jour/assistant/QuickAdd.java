@@ -25,7 +25,7 @@ import org.json.JSONObject;
  * Widget d'écran d'accueil, sur fond transparent : l'heure, la date et la prochaine alarme, le
  * solde MT5, le PNL total clôturé du jour et les scores de sommeil et d'énergie, puis l'ajout
  * rapide (tâche, dictée, courses, note). Mis à jour par la relève de fond, la lecture de la
- * santé, le changement d'alarme et la page (compte YellowBrief, scores saisis à la main).
+ * santé, le changement d'alarme et la page (compte YellowBrief sans tableau, scores saisis à la main).
  */
 public class QuickAdd extends AppWidgetProvider {
     static final String[] ACTIONS = {"task", "voice", "buy", "note"};

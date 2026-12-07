@@ -583,6 +583,16 @@ h2 button.chip.ts.alert {
   gap: 8px;
   margin-top: 8px;
 }
+.recap-hint button {
+  flex: none;
+  white-space: nowrap;
+}
+/* Commande à copier dans un assistant : sur sa propre ligne */
+.steps li > code {
+  display: block;
+  margin: 6px 0 2px;
+  overflow-wrap: anywhere;
+}
 
 /* Mails */
 .avatar {

@@ -1221,7 +1221,7 @@ function tradingWeek(t) {
 }
 const cents = (v) => Math.round(v * 100) / 100;
 // Résultats clôturés du jour et de la semaine : total, panier et Claude V10 (undefined : inconnu).
-// D’abord le compte entier affiché par le tableau ClaudeV10 (bilan YellowBrief lu sur le VPS :
+// D’abord le compte entier affiché par le tableau ClaudeV10 (solde du compte suivi par le tableau :
 // panier = « Hors V10 »), sinon le bilan YellowBrief reçu par ntfy, qui lit le compte entier
 // (panier = compte − Claude V10) ou, si separate, le compte du panier seul (total = panier +
 // Claude V10). Le PNL total du jour suit la même règle que Glance.total (widget).
@@ -1284,19 +1284,23 @@ function mt5Recap(c, v10, relay) {
     }
   }
   if (!v10) return t;
-  if (t.day.total == null) {
+  const hint = (text, action) => {
     const n = put(c, "div", "", "recap-hint");
-    put(
-      n,
-      "small",
-      accts.relay.paired
-        ? "PNL total et panier en attente du bilan YellowBrief du jour."
-        : "PNL total et panier : YellowBrief 2.20 sur MetaTrader 5, lu par le tableau ClaudeV10.",
-      "muted",
-    );
-    btn(n, "Installer", ybWizard, "text");
-  } else if (t.week.total == null)
-    put(c, "small", "Semaine du panier : installe YellowBrief 2.20 sur MetaTrader 5.", "muted");
+    put(n, "small", text, "muted");
+    if (action) btn(n, "Comment", action, "text");
+  };
+  // Le tableau suit le solde du compte : PNL total = solde − solde à minuit (heure serveur).
+  if (t.day.total == null) {
+    if (!v10.acctTracked)
+      hint(
+        "PNL total et panier : mets à jour le tableau ClaudeV10, il suivra le solde.",
+        acctWizard,
+      );
+    else if (/^solde suivi depuis/.test(v10.acctNote || ""))
+      hint("PNL total et panier dès minuit, heure serveur (" + v10.acctNote + ").");
+    else hint("PNL total du jour inconnu : le tableau ne suivait pas le solde à minuit.");
+  } else if (t.week.total == null && v10.acctTracked)
+    hint("PNL total de la semaine dès lundi 0 h, heure serveur.");
   return t;
 }
 // Positions en cours (latent) et équité du compte.
@@ -4700,8 +4704,8 @@ function mt5Now() {
   mt5Token = "m" + now;
   Device.mt5Sync(mt5Token);
 }
-// Ce que montrent la tuile et la carte MT5 (l’heure de relève mise à part) : bilan principal et
-// bilan YellowBrief, qui porte le PNL total du compte.
+// Ce que montrent la tuile et la carte MT5 (l’heure de relève mise à part) : bilan principal et,
+// sans tableau, bilan YellowBrief reçu par ntfy.
 function mt5Shown() {
   const r = db.metrics.MT5?.auto;
   const y = accts.relay?.report;
@@ -4710,7 +4714,7 @@ function mt5Shown() {
   return JSON.stringify([
     ...(r ? [r.pos, r.open, r.openText, r.day, r.dayText, r.bal, r.balText, r.eq, r.eqText] : []),
     ...(r ? [r.week, r.weekText, r.dayLiveText, r.gainDay, r.dd, r.pause, hbLate(r.hbAge)] : []),
-    ...(r ? [r.acctDay, r.acctWeek, r.basketDay, r.basketWeek, r.ybAge] : []),
+    ...(r ? [r.acctDay, r.acctWeek, r.basketDay, r.basketWeek, r.acctTracked, r.acctNote] : []),
     ...(y ? [y.t, y.day, y.week, y.bal, y.eq, y.open, y.pos] : []),
     late(r, 3 * 3600000),
     late(y, 45 * 60000),
@@ -4722,8 +4726,8 @@ function mt5Shown() {
 function mt5Age() {
   const r = db.metrics.MT5?.auto;
   if (!r) return "";
-  if (r.src === "v10" && Number.isFinite(r.acctDay))
-    return "Mis à jour " + ago(r.t * 1000) + (r.ybAge ? " · YellowBrief " + r.ybAge : "");
+  if (r.src === "v10" && (r.acctTracked || Number.isFinite(r.acctDay)))
+    return "Mis à jour " + ago(r.t * 1000);
   const y = r.src === "v10" ? accts.relay?.report : null;
   if (!y) return "Mis à jour " + ago(r.t * 1000);
   return "Claude V10 relevé " + ago(r.t * 1000) + " · YellowBrief " + ago(y.t * 1000);
@@ -4857,32 +4861,32 @@ function accountsPage() {
       save();
       render();
     });
-    // YellowBrief : compte entier (PNL total et panier), lu par le tableau ou reçu par ntfy.
-    const onTable = Number.isFinite(v.report?.acctDay);
+    // Compte entier (PNL total et panier) : solde du compte suivi par le tableau lui-même.
+    const tracked = !!v.report?.acctTracked;
+    const relayOk = accts.relay.paired && rep && !accts.relay.error;
     const y = put(m, "div", "", "acct");
-    avatar(y, "YB", "#2f7bf6");
+    avatar(y, "Σ", "#2f7bf6");
     const yt = put(y, "div", "", "grow");
-    put(yt, "strong", "YellowBrief (compte entier)");
+    put(yt, "strong", "PNL total et panier");
     put(
       yt,
       "small",
-      onTable
-        ? "Lu par le tableau ClaudeV10" + (v.report.ybAge ? " · bilan " + v.report.ybAge : "")
-        : accts.relay.paired && accts.relay.error
-          ? accts.relay.error
-          : accts.relay.paired && rep
-            ? "Relais ntfy · dernier bilan " +
-              ago(rep.t * 1000) +
-              (rep.broker ? " · " + rep.broker : "") +
-              (rep.week == null ? " · semaine : installe la version 2.20" : "")
-            : "Pas encore vu sur le tableau : PNL total et panier indisponibles",
-      onTable || (accts.relay.paired && rep && !accts.relay.error) ? "muted" : "bad",
+      tracked
+        ? "Solde du compte suivi par le tableau" +
+            (v.report.acctNote ? " · " + v.report.acctNote : "")
+        : relayOk
+          ? "Relais ntfy YellowBrief · dernier bilan " + ago(rep.t * 1000)
+          : v.report
+            ? "Tableau à mettre à jour : il suivra le solde du compte"
+            : "En attente de la première relève du tableau",
+      tracked || relayOk || !v.report ? "muted" : "bad",
     );
     const a = put(m, "div", "", "actions");
     btn(a, "Modifier l’adresse ou le mot de passe", v10Wizard, "text");
-    if (!onTable) btn(a, "Installer YellowBrief", ybWizard);
-    if (accts.relay.paired) btn(a, "Code YellowBrief", mt5Wizard, "text");
-    if (accts.relay.paired) {
+    if (v.report && !tracked) btn(a, "Mettre à jour le tableau", acctWizard);
+    // Ancien relais YellowBrief (ntfy) : inutile dès que le tableau suit le solde.
+    if (accts.relay.paired && !tracked) btn(a, "Code YellowBrief", mt5Wizard, "text");
+    if (accts.relay.paired && !tracked) {
       const mode = choices(
         m,
         "Compte lu par YellowBrief",
@@ -5679,38 +5683,26 @@ function v10Ready(t, error) {
 }
 const YB_URL =
   "https://github.com/jdejaune-sys/Yellow-assistant-/raw/claude/v0.2.0/mt5/YellowBrief.mq5";
-// YellowBrief à côté de Claude V10 : il écrit le bilan du compte entier dans MQL5\Files, le
-// tableau ClaudeV10 l’affiche et Yellow le reprend par Tailscale (ni code, ni WebRequest).
-function ybWizard() {
+const TABLE_UPDATE =
+  "nssm stop ClaudeV10Tableau ; cd C:\\ClaudeV10Tableau ; git pull ; nssm start ClaudeV10Tableau";
+// PNL total et panier avec Claude V10 : le tableau relève lui-même le solde du compte dans le
+// heartbeat de l’EA V10 et Yellow le lit par Tailscale. Rien à installer dans MetaTrader 5.
+function acctWizard() {
   const f = openBox("PNL total et panier");
   put(
     f,
     "p",
-    "YellowBrief, un petit Expert Advisor en lecture seule, calcule chaque minute le résultat du compte entier. Le tableau ClaudeV10 l’affiche (Compte du jour, Hors V10 du jour) et Yellow en déduit le panier.",
+    "Le tableau ClaudeV10 suit le solde du compte, qu’il lit déjà dans le heartbeat de Claude V10 : PNL total = solde − solde à minuit (heure serveur), panier = PNL total − Claude V10. Rien à installer dans MetaTrader 5.",
     "muted",
   );
   const steps = put(f, "ol", "", "steps");
-  const s1 = put(
-    steps,
-    "li",
-    "Sur le VPS, dans le MetaTrader 5 de Claude V10 : Fichier → Ouvrir le dossier des données → MQL5 → Experts, enregistre YellowBrief.mq5 puis compile-le dans MetaEditor.",
-  );
-  btn(s1, "Télécharger YellowBrief.mq5", () => Device.openLink(YB_URL), "text");
+  const s1 = put(steps, "li", "Mets à jour le tableau ClaudeV10 (PowerShell sur le VPS) :");
+  put(s1, "code", TABLE_UPDATE);
+  btn(s1, "Copier", () => Device.copy(TABLE_UPDATE), "text");
   put(
     steps,
     "li",
-    "Glisse YellowBrief sur un seul graphique (n’importe quel symbole) et valide sans rien remplir : ni code, ni WebRequest.",
-  );
-  const s3 = put(steps, "li", "Mets à jour le tableau ClaudeV10 (PowerShell sur le VPS) :");
-  put(
-    s3,
-    "code",
-    "nssm stop ClaudeV10Tableau ; cd C:\\ClaudeV10Tableau ; git pull ; nssm start ClaudeV10Tableau",
-  );
-  put(
-    steps,
-    "li",
-    "Dans la minute, la carte MT5 affiche le PNL total du compte et celui du panier.",
+    "Le PNL total du jour arrive après le prochain minuit (heure serveur), celui de la semaine après le prochain lundi 0 h.",
   );
   const a = put(f, "div", "", "actions");
   btn(

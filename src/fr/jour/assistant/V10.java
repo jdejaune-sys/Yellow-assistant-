@@ -265,7 +265,6 @@ final class V10 {
     private static final Pattern INFO =
             Pattern.compile("<p class=\"discret petit\">([0-9/]+ [0-9:]+) \\(heure serveur\\)(?: · ([^<·]*))?");
     private static final Pattern PAUSE = Pattern.compile("<p class=\"alerte\">Pause : ([^<]*)</p>");
-    private static final Pattern YB_AGE = Pattern.compile("<span class=\"puce[^\"]*\">YellowBrief ([^<]*)</span>");
 
     static String tile(String html, String label, boolean note) {
         Matcher m = Pattern.compile(
@@ -369,11 +368,16 @@ final class V10 {
         }
         Matcher pause = PAUSE.matcher(html);
         if (pause.find()) r.put("pause", text(pause.group(1)));
-        // Compte entier (bilan YellowBrief lu par le tableau) et part hors V10 : le panier.
+        // Compte entier (solde suivi par le tableau : solde − solde à minuit, heure serveur) et part
+        // hors V10 : le panier. Tuile présente mais « — » : suivi commencé ou interrompu à minuit,
+        // la note dit pourquoi (« solde suivi depuis 07/12 14:05 »).
+        if (tile(html, "Compte du jour", false) != null) {
+            r.put("acctTracked", true);
+            String note = tile(html, "Compte du jour", true);
+            if (note != null && !note.startsWith("semaine ")) r.put("acctNote", note);
+        }
         weekTile(r, html, "Compte du jour", "acctDay", "acctWeek");
         weekTile(r, html, "Hors V10 du jour", "basketDay", "basketWeek");
-        Matcher yb = YB_AGE.matcher(html);
-        if (yb.find()) r.put("ybAge", text(yb.group(1)));
         return r;
     }
 
