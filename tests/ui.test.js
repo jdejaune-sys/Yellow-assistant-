@@ -57,7 +57,7 @@ window.Device = {
   printNote: rec("printNote"), backup: rec("backup"), restore: rec("restore"),
   restoredData: () => { const r = window.__restore; window.__restore = null; return r; },
   // Comptes connectés (état simulé dans window.mock)
-  accounts: () => JSON.stringify({ mail: mock.accounts, relay: { paired: mock.paired, checked: 0, report: mock.report }, v10: mock.v10, health: { available: true, granted: mock.granted, total: 7, android: mock.android || 34, background: !!mock.background }, calendar: true, claude: claudeKey }),
+  accounts: () => JSON.stringify({ mail: mock.accounts, relay: { paired: mock.paired, checked: 0, report: mock.report }, v10: mock.v10, health: { available: true, granted: mock.granted, total: 7, android: mock.android || 34, background: !!mock.background, morning: mock.granted ? new Date(new Date().setHours(30, 30, 0, 0)).getTime() : 0 }, calendar: true, claude: claudeKey }),
   mailAdd: (provider, email, password, host, port, space, token) => {
     window.calls.push(["mailAdd", provider, email, password, host, port, space]);
     setTimeout(() => {
@@ -485,6 +485,7 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   check("Santé : autorisation redemandée", (await calls()).filter((x) => x[0] === "healthAsk").length >= 2);
   await page.evaluate(() => { mock.background = true; render(); });
   check("Santé : arrière-plan autorisé, plus d’alerte", !(await page.locator("#sante").textContent()).includes("arrière-plan non autorisée"));
+  check("Santé : prochaine lecture du matin annoncée", (await page.locator("#sante").textContent()).includes("Prochaine lecture du matin demain à 6 h 30 (au réveil, sinon à 9 h)"));
   await page.screenshot({ path: OUT + "/accueil-relie.png", fullPage: true });
 
   // Briefing

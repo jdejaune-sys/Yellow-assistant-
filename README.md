@@ -16,7 +16,7 @@ Le HTTP non chiffré n’est autorisé que pour lire le tableau ClaudeV10 sur le
 
 ## Comptes connectés
 
-Le bouton 🔗 en haut de l’accueil ouvre « Comptes ». C’est là que se relient les sources relevées automatiquement : environ toutes les 30 minutes quand le réseau est disponible, et à chaque ouverture de l’application. Le bilan MT5 est relevé à part, sans attendre les mails : toutes les 15 minutes en arrière-plan (le plus court permis par Android), à l’ouverture puis chaque minute tant que Yellow est à l’écran. Les données de santé aussi : toutes les 15 minutes en arrière-plan (Android 15 ou plus, avec l’autorisation « lecture en arrière-plan » de Health Connect, demandée avec les autres), à l’ouverture puis toutes les 5 minutes Yellow à l’écran.
+Le bouton 🔗 en haut de l’accueil ouvre « Comptes ». C’est là que se relient les sources relevées automatiquement : environ toutes les 30 minutes quand le réseau est disponible, et à chaque ouverture de l’application. Le bilan MT5 est relevé à part, sans attendre les mails : toutes les 15 minutes en arrière-plan (le plus court permis par Android), à l’ouverture puis chaque minute tant que Yellow est à l’écran. Les données de santé sont lues une fois le matin, à l’heure du réveil du téléphone (alarme de l’Horloge ou réveil Yellow entre 3 h et 9 h), sinon à 9 h ; si la nuit n’est pas encore arrivée dans Health Connect, Yellow relit 15, 30 puis 60 minutes plus tard. En arrière-plan, il faut Android 15 ou plus et l’autorisation « lecture en arrière-plan » de Health Connect (demandée avec les autres). Elles sont aussi relues à l’ouverture de Yellow (si la dernière lecture a plus de 20 minutes) et avant le briefing.
 
 ### Boîtes mail
 

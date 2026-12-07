@@ -82,6 +82,17 @@ if adb root >/dev/null 2>&1 && adb wait-for-device && sleep 3 && [ "$(adb shell 
     exit 1
   fi
   echo "Réveil Yellow : sonnerie, écran du réveil et arrêt vérifiés"
+  # Lecture santé du matin déclenchée à la main (Health Connect non relié : rien n'est lu).
+  adb logcat -c
+  adb shell am broadcast -n fr.jour.assistant/.Morning -a fr.jour.assistant.MORNING >/dev/null
+  sleep 3
+  log=$(adb logcat -d || true)
+  if [[ "$log" == *'FATAL EXCEPTION'* ]]; then
+    adb logcat -d -s AndroidRuntime:E
+    echo "Lecture du matin : plantage"
+    exit 1
+  fi
+  echo "Lecture du matin : déclenchement vérifié"
 else
   echo "adb root indisponible : essai du réveil Yellow sauté"
 fi

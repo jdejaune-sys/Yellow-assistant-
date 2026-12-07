@@ -161,6 +161,8 @@
             </intent-filter>
         </receiver>
 
+        <receiver android:name=".Morning" android:exported="false" />
+
         <receiver android:name=".Briefing" android:exported="false">
             <intent-filter>
                 <action android:name="android.app.action.NEXT_ALARM_CLOCK_CHANGED" />

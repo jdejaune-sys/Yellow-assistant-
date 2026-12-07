@@ -88,7 +88,8 @@ Android.
 | `WakeNews.java` | Alias « Journal du réveil » ouvert par la routine Samsung : lance `Player.NEWS` puis se ferme |
 | `Ring.java` | Écran du réveil (par-dessus le verrouillage, ouvert par la notification plein écran) |
 | `V10.java` | Bilan MT5 lu sur la page « Trades » du tableau ClaudeV10 (connexion `/connexion`, cookie de session, lecture seule) |
-| `Sync.java` | JobService périodique (30 min) : `Mail.sync`, `Relay.poll`, `V10.poll`, `Health.refresh` ; second job (15 min, extra `mt5`) : `Sync.quick` = `Sync.mt5` (YellowBrief + ClaudeV10 en parallèle, puis widget) + `Health.refresh` (arrière-plan : `READ_HEALTH_DATA_IN_BACKGROUND`, Android 15+). La page appelle `Device.mt5Sync` à l'ouverture puis chaque minute (`mt5Now`) et `Device.healthRefresh("")` toutes les 5 minutes (`healthNow`) ; relève automatique silencieuse, redessin seulement si l'affichage change |
+| `Sync.java` | JobService périodique (30 min) : `Mail.sync`, `Relay.poll`, `V10.poll`, `Health.refresh` ; second job (15 min, extra `mt5`) : `Sync.mt5` (YellowBrief + ClaudeV10 en parallèle, puis widget). `Sync.run(c, health)` : la santé seulement pour le briefing. La page appelle `Device.mt5Sync` à l'ouverture puis chaque minute (`mt5Now`), et `Device.healthRefresh("")` à l'ouverture si la lecture a plus de 20 min (`healthNow`) ; relève automatique silencieuse, redessin seulement si l'affichage change |
+| `Morning.java` | Lecture santé du matin (alarme `MORNING`) : réveil du jour entre 3 h et 9 h, sinon 9 h (`Scores.morningRead`, testé) ; relectures +15/+30/+60 min si la nuit manque ; reprogrammée au changement d'alarme, au démarrage et à l'ouverture. Arrière-plan : `READ_HEALTH_DATA_IN_BACKGROUND` (Android 15+) |
 
 La règle de répétition existe en double (`nextOccurrence` en JS, `Reminder.next` en Java) : toute
 modification doit être faite des deux côtés. De même pour le PNL total (`tradingPnl` en JS,

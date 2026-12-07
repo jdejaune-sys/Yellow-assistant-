@@ -140,7 +140,7 @@ public class Briefing extends BroadcastReceiver {
 
     /** Relève tout (mails, MT5, santé) en attendant au plus maxMs. */
     static void refresh(Context app, long maxMs) {
-        Thread sync = new Thread(() -> Sync.run(app));
+        Thread sync = new Thread(() -> Sync.run(app, true));
         sync.start();
         try {
             sync.join(maxMs);
@@ -154,6 +154,7 @@ public class Briefing extends BroadcastReceiver {
         Context app = c.getApplicationContext();
         if (AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED.equals(action)) {
             QuickAdd.refresh(app);
+            Morning.schedule(app);
             if (wake(app)) schedule(app);
             return;
         }

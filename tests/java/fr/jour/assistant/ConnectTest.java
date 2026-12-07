@@ -348,6 +348,28 @@ public class ConnectTest {
                 Routine.scheduled(new int[] {2, 3, 4, 5, 6}, 2) && !Routine.scheduled(new int[] {2, 3, 4, 5, 6}, 1));
         news();
         glance();
+        morning();
+    }
+
+    /** Lecture santé du matin : au réveil entre 3 h et 9 h, sinon 9 h, une fois par jour. */
+    static void morning() {
+        TimeZone saved = TimeZone.getDefault();
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Europe/Paris"));
+            long sun22 = 1796590800000L, mon0630 = 1796621400000L, mon09 = 1796630400000L;
+            long mon07 = 1796623200000L, tue0630 = 1796707800000L;
+            check("Matin : à l'heure du réveil", Scores.morningRead(sun22, mon0630, "") == mon0630);
+            check("Matin : réveil après 9 h, lecture à 9 h", Scores.morningRead(sun22, 1796632200000L, "") == mon09);
+            check("Matin : sans réveil, 9 h", Scores.morningRead(sun22, 0, "") == mon09);
+            check("Matin : réveil de nuit (avant 3 h) ignoré",
+                    Scores.morningRead(1796605200000L, 1796607000000L, "") == mon09);
+            check("Matin : réveil passé, pas encore lu, 9 h", Scores.morningRead(mon07, tue0630, "") == mon09);
+            check("Matin : déjà lu, réveil du lendemain", Scores.morningRead(mon07, tue0630, "20261207") == tue0630);
+            check("Matin : après 9 h, lendemain 9 h sans réveil",
+                    Scores.morningRead(mon09 + 60000L, 0, "") == mon09 + 24 * 3600 * 1000L);
+        } finally {
+            TimeZone.setDefault(saved);
+        }
     }
 
     /** Widget : jour de bourse (UTC+3), PNL total comme tradingPnl() de la page, formats. */

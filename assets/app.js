@@ -1121,12 +1121,19 @@ function healthCard() {
     put(r, "span", name + " · " + minutes + " min");
     put(r, "small", shortTime(start));
   }
+  if (st.morning)
+    put(
+      c,
+      "small",
+      "Prochaine lecture du matin " + when(st.morning) + " (au réveil, sinon à 9 h)",
+      "muted",
+    );
   if (st.android >= 35 && st.background === false) {
     const w = put(c, "div", "", "warn wake-warn");
     put(
       w,
       "span",
-      "Lecture en arrière-plan non autorisée : les scores ne se mettent à jour que Yellow ouvert.",
+      "Lecture en arrière-plan non autorisée : les scores du matin ne seront lus qu’à l’ouverture de Yellow.",
     );
     btn(w, "Autoriser", healthConnect, "text");
   }
@@ -4351,6 +4358,7 @@ function syncNow(quiet) {
   lastSync = Date.now();
   syncToken = String(Date.now());
   Device.sync(syncToken);
+  if (!quiet) healthNow(0);
   if (!quiet) {
     toast("Relève en cours…");
     render();
@@ -5477,13 +5485,11 @@ function refresh() {
   if ((a.mail.length || a.relay.paired || a.v10.configured) && Date.now() - lastSync > 5 * 60000)
     syncNow(true);
   if (Date.now() - lastMt5 > 30000) mt5Now();
-  healthNow(2 * 60000);
+  healthNow(20 * 60000);
 }
-// Yellow à l’écran : bilan MT5 chaque minute, santé toutes les 5 minutes.
+// Yellow à l’écran : bilan MT5 chaque minute (la santé est lue le matin et à l’ouverture).
 setInterval(() => {
-  if (document.hidden) return;
-  if (Date.now() - lastMt5 >= 60000) mt5Now();
-  healthNow(5 * 60000);
+  if (!document.hidden && Date.now() - lastMt5 >= 60000) mt5Now();
 }, 15000);
 setTimeout(refresh, 300);
 window.addEventListener("focus", refresh);

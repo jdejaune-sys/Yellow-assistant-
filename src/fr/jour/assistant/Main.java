@@ -173,6 +173,7 @@ public class Main extends Activity {
         web.addJavascriptInterface(new Bridge(), "Device");
         web.loadUrl(ORIGIN + "/index.html");
         Sync.schedule(this);
+        Morning.schedule(this);
     }
 
     static String mime(String path) {
@@ -393,7 +394,10 @@ public class Main extends Activity {
             if (grants.length > 0 && grants[0] == PackageManager.PERMISSION_GRANTED) startVoice(voiceNote);
             else js("toast('Autorise le microphone pour enregistrer une note vocale')");
         }
-        if (request == REQ_HEALTH) refreshHealth("ask");
+        if (request == REQ_HEALTH) {
+            refreshHealth("ask");
+            Morning.schedule(this);
+        }
         if (request == REQ_LOCATION && locateToken != null) {
             String token = locateToken;
             locateToken = null;
@@ -1430,7 +1434,7 @@ public class Main extends Activity {
         public void sync(String token) {
             new Thread(
                             () -> {
-                                Sync.run(Main.this);
+                                Sync.run(Main.this, false);
                                 js("synced(" + quote(token) + ")");
                             })
                     .start();

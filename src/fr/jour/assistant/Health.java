@@ -93,6 +93,7 @@ final class Health {
             s.put("available", ok).put("granted", count).put("total", request().length - 1);
             s.put("android", Build.VERSION.SDK_INT);
             s.put("background", ok && granted(c, BACKGROUND));
+            s.put("morning", Morning.next(c));
         } catch (Exception ignored) {
         }
         return s;

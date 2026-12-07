@@ -1,5 +1,9 @@
 package fr.jour.assistant;
 
+import java.text.SimpleDateFormat;
+import java.util.Calendar;
+import java.util.Locale;
+
 /**
  * Scores Yellow calculés à partir des données Health Connect. Ce ne sont pas les scores de
  * Samsung Health (non partagés par Samsung) : la méthode est simple et affichée dans l'application.
@@ -68,5 +72,34 @@ final class Scores {
         if (score >= 70) return "Bon";
         if (score >= 55) return "Correct";
         return "À surveiller";
+    }
+
+    /**
+     * Heure de la lecture santé du matin après now : le réveil du jour s'il sonne entre 3 h et
+     * 9 h, sinon 9 h. alarm : prochaine alarme du téléphone (0 : aucune) ; done : jour (yyyyMMdd)
+     * déjà lu, sauté.
+     */
+    static long morningRead(long now, long alarm, String done) {
+        SimpleDateFormat f = new SimpleDateFormat("yyyyMMdd", Locale.ROOT);
+        Calendar d = Calendar.getInstance();
+        d.setTimeInMillis(now);
+        for (int i = 0; i < 3; i++) {
+            Calendar nine = (Calendar) d.clone();
+            nine.set(Calendar.HOUR_OF_DAY, 9);
+            nine.set(Calendar.MINUTE, 0);
+            nine.set(Calendar.SECOND, 0);
+            nine.set(Calendar.MILLISECOND, 0);
+            Calendar three = (Calendar) nine.clone();
+            three.set(Calendar.HOUR_OF_DAY, 3);
+            if (!f.format(nine.getTime()).equals(done)) {
+                long t =
+                        alarm >= three.getTimeInMillis() && alarm <= nine.getTimeInMillis()
+                                ? alarm
+                                : nine.getTimeInMillis();
+                if (t > now) return t;
+            }
+            d.add(Calendar.DATE, 1);
+        }
+        return now + 24 * 3600 * 1000L;
     }
 }
