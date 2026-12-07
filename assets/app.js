@@ -1121,12 +1121,17 @@ function healthCard() {
     put(r, "span", name + " · " + minutes + " min");
     put(r, "small", shortTime(start));
   }
-  const foot = put(
-    c,
-    "small",
-    "Scores calculés par Yellow à partir de Health Connect (pas ceux de Samsung) · " + ago(h.read),
-    "muted",
-  );
+  if (st.android >= 35 && st.background === false) {
+    const w = put(c, "div", "", "warn wake-warn");
+    put(
+      w,
+      "span",
+      "Lecture en arrière-plan non autorisée : les scores ne se mettent à jour que Yellow ouvert.",
+    );
+    btn(w, "Autoriser", healthConnect, "text");
+  }
+  const foot = put(c, "small", healthAge(h), "muted");
+  foot.id = "health-age";
   foot.classList.add("foot");
   if (h.missing?.length) {
     const r = put(c, "div", "", "actions");
@@ -4326,16 +4331,18 @@ function pull() {
   } catch {}
   if (changed) save();
   else syncWidget();
-  // Données de santé de plus de 20 minutes : nouvelle lecture (au premier plan).
-  const st = accounts().health;
-  if (
-    st.granted &&
-    Date.now() - healthAsked > 20 * 60000 &&
-    (!healthData || Date.now() - healthData.read > 20 * 60000)
-  ) {
-    healthAsked = Date.now();
-    Device.healthRefresh("");
-  }
+}
+// Santé : nouvelle lecture de Health Connect si la dernière a plus de maxAge (Yellow à l’écran).
+function healthNow(maxAge) {
+  const now = Date.now();
+  if (!accts.health?.granted || now - healthAsked < 60000) return;
+  if (healthData && now - healthData.read < maxAge) return;
+  healthAsked = now;
+  Device.healthRefresh("");
+}
+// Ce que montre la carte Santé (l’heure de lecture mise à part).
+function healthShown() {
+  return healthData ? JSON.stringify({ ...healthData, read: 0 }) : "";
 }
 function syncNow(quiet) {
   if (syncing) return;
@@ -4403,11 +4410,29 @@ function synced(t) {
   else if (!syncQuiet) toast("Relève terminée");
 }
 function healthReady(t, error) {
-  if (error) toast(error);
+  // Relève automatique (t vide) : silencieuse, et la page n’est redessinée que si les données
+  // affichées changent (jamais pendant une saisie ni volet ouvert).
+  if (error && t) toast(error);
+  const before = healthShown();
   try {
     healthData = JSON.parse(Device.health() || "null");
   } catch {}
-  if (!$("dialog").open) render();
+  if (t) {
+    if (!$("dialog").open) render();
+    return;
+  }
+  if (healthShown() === before) {
+    if ($("health-age") && healthData) $("health-age").textContent = healthAge(healthData);
+    return;
+  }
+  const el = document.activeElement;
+  const typing = el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
+  if (page === "Aujourd’hui" && !$("dialog").open && !typing) render();
+}
+function healthAge(h) {
+  return (
+    "Scores calculés par Yellow à partir de Health Connect (pas ceux de Samsung) · " + ago(h.read)
+  );
 }
 function accountsPage() {
   const c = card("Boîtes mail", "", "mail", "var(--blue)");
@@ -5452,9 +5477,13 @@ function refresh() {
   if ((a.mail.length || a.relay.paired || a.v10.configured) && Date.now() - lastSync > 5 * 60000)
     syncNow(true);
   if (Date.now() - lastMt5 > 30000) mt5Now();
+  healthNow(2 * 60000);
 }
+// Yellow à l’écran : bilan MT5 chaque minute, santé toutes les 5 minutes.
 setInterval(() => {
-  if (!document.hidden && Date.now() - lastMt5 >= 60000) mt5Now();
+  if (document.hidden) return;
+  if (Date.now() - lastMt5 >= 60000) mt5Now();
+  healthNow(5 * 60000);
 }, 15000);
 setTimeout(refresh, 300);
 window.addEventListener("focus", refresh);

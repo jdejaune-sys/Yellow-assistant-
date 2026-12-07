@@ -64,6 +64,13 @@ final class Health {
         return Build.VERSION.SDK_INT >= 34 && c.getSystemService(HealthConnectManager.class) != null;
     }
 
+    /** Health Connect présent et au moins une donnée autorisée. */
+    static boolean connected(Context c) {
+        if (!available(c)) return false;
+        for (String p : PERMISSIONS) if (granted(c, p)) return true;
+        return false;
+    }
+
     static boolean granted(Context c, String permission) {
         return c.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
     }
@@ -85,6 +92,7 @@ final class Health {
             if (ok) for (String p : PERMISSIONS) if (granted(c, p)) count++;
             s.put("available", ok).put("granted", count).put("total", request().length - 1);
             s.put("android", Build.VERSION.SDK_INT);
+            s.put("background", ok && granted(c, BACKGROUND));
         } catch (Exception ignored) {
         }
         return s;

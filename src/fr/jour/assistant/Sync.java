@@ -10,8 +10,9 @@ import android.os.PersistableBundle;
 
 /**
  * Relève périodique en arrière-plan (réseau disponible) : tout (boîtes mail, bilan MT5, santé,
- * météo) environ toutes les 30 minutes, et le bilan MT5 seul toutes les 15 minutes (le plus
- * court permis par Android) pour les positions en cours et le widget.
+ * météo) environ toutes les 30 minutes, et le bilan MT5 et la santé toutes les 15 minutes (le
+ * plus court permis par Android) pour les positions, les scores et le widget. La santé n'est
+ * lue en arrière-plan qu'avec l'autorisation Health Connect correspondante (Android 15+).
  */
 public class Sync extends JobService {
     static final int JOB = 4207, JOB_MT5 = 4208;
@@ -79,6 +80,29 @@ public class Sync extends JobService {
         return fresh[0] || fresh[1];
     }
 
+    /** Relève rapide : bilan MT5 et santé en parallèle (40 s au plus pour la santé). */
+    static void quick(Context c) {
+        Thread health = null;
+        if (Health.connected(c)) {
+            health =
+                    new Thread(
+                            () -> {
+                                try {
+                                    Health.refresh(c);
+                                } catch (Exception ignored) {
+                                    // lecture en arrière-plan refusée : elle se fera à l'ouverture
+                                }
+                            });
+            health.start();
+        }
+        mt5(c);
+        if (health != null)
+            try {
+                health.join(40000);
+            } catch (InterruptedException ignored) {
+            }
+    }
+
     /** Relève tout ; chaque source échoue indépendamment des autres. */
     static synchronized void run(Context c) {
         try {
@@ -98,7 +122,7 @@ public class Sync extends JobService {
         } catch (RuntimeException ignored) {
         }
         try {
-            if (Health.available(c)) Health.refresh(c);
+            if (Health.connected(c)) Health.refresh(c);
         } catch (Exception ignored) {
             // lecture en arrière-plan refusée : les données seront lues à l'ouverture
         }
@@ -111,7 +135,7 @@ public class Sync extends JobService {
         boolean onlyMt5 = params.getExtras().getBoolean("mt5", false);
         new Thread(
                         () -> {
-                            if (onlyMt5) mt5(c);
+                            if (onlyMt5) quick(c);
                             else run(c);
                             jobFinished(params, false);
                         })

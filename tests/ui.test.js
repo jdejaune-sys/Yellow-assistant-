@@ -57,7 +57,7 @@ window.Device = {
   printNote: rec("printNote"), backup: rec("backup"), restore: rec("restore"),
   restoredData: () => { const r = window.__restore; window.__restore = null; return r; },
   // Comptes connectés (état simulé dans window.mock)
-  accounts: () => JSON.stringify({ mail: mock.accounts, relay: { paired: mock.paired, checked: 0, report: mock.report }, v10: mock.v10, health: { available: true, granted: mock.granted, total: 7, android: 34 }, calendar: true, claude: claudeKey }),
+  accounts: () => JSON.stringify({ mail: mock.accounts, relay: { paired: mock.paired, checked: 0, report: mock.report }, v10: mock.v10, health: { available: true, granted: mock.granted, total: 7, android: mock.android || 34, background: !!mock.background }, calendar: true, claude: claudeKey }),
   mailAdd: (provider, email, password, host, port, space, token) => {
     window.calls.push(["mailAdd", provider, email, password, host, port, space]);
     setTimeout(() => {
@@ -84,7 +84,7 @@ window.Device = {
   widgetSet: rec("widgetSet"),
   mt5Sync: (t) => { window.calls.push(["mt5Sync"]); if (mock.v10.configured && mock.v10next) { mock.v10.report = mock.v10next; mock.v10next = null; } setTimeout(() => mt5Synced(t), 20); },
   share: rec("share"), copy: rec("copy"), openLink: rec("openLink"), healthSettings: rec("healthSettings"),
-  healthAsk: () => { window.calls.push(["healthAsk"]); mock.granted = 7; mock.health = mock.sample; setTimeout(() => healthReady("", ""), 20); },
+  healthAsk: () => { window.calls.push(["healthAsk"]); mock.granted = 7; mock.health = { ...mock.sample }; setTimeout(() => healthReady("", ""), 20); },
   health: () => JSON.stringify(mock.health),
   healthRefresh: (t) => { window.calls.push(["healthRefresh", t]); setTimeout(() => healthReady(t, ""), 20); },
   // Réveil Yellow et actualités
@@ -473,6 +473,18 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   check("Autorisation Health Connect demandée", (await calls()).some((x) => x[0] === "healthAsk"));
   const sante = (await page.locator("#sante").textContent()).replace(/\s/g, " ");
   check("Scores et mesures affichés", sante.includes("84") && sante.includes("7 h 32") && sante.includes("6 240") && sante.includes("pas ceux de Samsung"));
+  await page.evaluate(() => { mock.health = { ...mock.sample, read: Date.now(), scores: { ...mock.sample.scores, sleep: 91 } }; healthAsked = 0; healthData.read = 0; healthNow(5 * 60000); });
+  await page.waitForTimeout(200);
+  check("Santé : relue automatiquement, score mis à jour", (await calls()).some((x) => x[0] === "healthRefresh" && x[1] === "") && (await page.locator("#sante").textContent()).includes("91") && (await page.textContent("#health-age")).includes("à l’instant"));
+  await page.evaluate(() => { healthAsked = 0; healthData.read = 0; healthNow(5 * 60000); });
+  await page.waitForTimeout(200);
+  check("Santé : relue sans changement, carte gardée", (await calls()).filter((x) => x[0] === "healthRefresh").length >= 2 && (await page.locator("#sante").textContent()).includes("91"));
+  await page.evaluate(() => { mock.android = 35; render(); });
+  check("Santé : arrière-plan non autorisé signalé", (await page.locator("#sante").textContent()).includes("arrière-plan non autorisée"));
+  await page.locator("#sante .wake-warn button", { hasText: "Autoriser" }).click();
+  check("Santé : autorisation redemandée", (await calls()).filter((x) => x[0] === "healthAsk").length >= 2);
+  await page.evaluate(() => { mock.background = true; render(); });
+  check("Santé : arrière-plan autorisé, plus d’alerte", !(await page.locator("#sante").textContent()).includes("arrière-plan non autorisée"));
   await page.screenshot({ path: OUT + "/accueil-relie.png", fullPage: true });
 
   // Briefing

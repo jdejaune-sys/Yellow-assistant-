@@ -393,7 +393,7 @@ public class Main extends Activity {
             if (grants.length > 0 && grants[0] == PackageManager.PERMISSION_GRANTED) startVoice(voiceNote);
             else js("toast('Autorise le microphone pour enregistrer une note vocale')");
         }
-        if (request == REQ_HEALTH) refreshHealth("");
+        if (request == REQ_HEALTH) refreshHealth("ask");
         if (request == REQ_LOCATION && locateToken != null) {
             String token = locateToken;
             locateToken = null;

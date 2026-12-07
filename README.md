@@ -8,7 +8,7 @@ Les notes regroupent les notes de texte, les listes à cocher et les post-it. Un
 
 ## Installation
 
-Télécharger depuis le téléphone le fichier `releases/Yellow-Assistant-v0.3.19.apk`, puis l’ouvrir. Android demande d’autoriser l’installation depuis le navigateur. Play Protect peut afficher « Appli inconnue » et proposer une analyse : choisir « Plus de détails » puis « Installer quand même ». La mise à jour depuis une version précédente conserve les données.
+Télécharger depuis le téléphone le fichier `releases/Yellow-Assistant-v0.3.20.apk`, puis l’ouvrir. Android demande d’autoriser l’installation depuis le navigateur. Play Protect peut afficher « Appli inconnue » et proposer une analyse : choisir « Plus de détails » puis « Installer quand même ». La mise à jour depuis une version précédente conserve les données.
 
 L’application ne déclare volontairement aucune permission d’accès aux SMS, aux notifications des autres applications ou à l’accessibilité. Play Protect bloque l’installation hors Play Store des applications qui en déclarent, ce qui arrivait à la version 0.1.0.
 
@@ -16,7 +16,7 @@ Le HTTP non chiffré n’est autorisé que pour lire le tableau ClaudeV10 sur le
 
 ## Comptes connectés
 
-Le bouton 🔗 en haut de l’accueil ouvre « Comptes ». C’est là que se relient les sources relevées automatiquement : environ toutes les 30 minutes quand le réseau est disponible, et à chaque ouverture de l’application. Le bilan MT5 est relevé à part, sans attendre les mails : toutes les 15 minutes en arrière-plan (le plus court permis par Android), à l’ouverture puis chaque minute tant que Yellow est à l’écran.
+Le bouton 🔗 en haut de l’accueil ouvre « Comptes ». C’est là que se relient les sources relevées automatiquement : environ toutes les 30 minutes quand le réseau est disponible, et à chaque ouverture de l’application. Le bilan MT5 est relevé à part, sans attendre les mails : toutes les 15 minutes en arrière-plan (le plus court permis par Android), à l’ouverture puis chaque minute tant que Yellow est à l’écran. Les données de santé aussi : toutes les 15 minutes en arrière-plan (Android 15 ou plus, avec l’autorisation « lecture en arrière-plan » de Health Connect, demandée avec les autres), à l’ouverture puis toutes les 5 minutes Yellow à l’écran.
 
 ### Boîtes mail
 
