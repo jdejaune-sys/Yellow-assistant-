@@ -265,6 +265,7 @@ final class V10 {
     private static final Pattern INFO =
             Pattern.compile("<p class=\"discret petit\">([0-9/]+ [0-9:]+) \\(heure serveur\\)(?: · ([^<·]*))?");
     private static final Pattern PAUSE = Pattern.compile("<p class=\"alerte\">Pause : ([^<]*)</p>");
+    private static final Pattern YB_AGE = Pattern.compile("<span class=\"puce[^\"]*\">YellowBrief ([^<]*)</span>");
 
     static String tile(String html, String label, boolean note) {
         Matcher m = Pattern.compile(
@@ -296,6 +297,15 @@ final class V10 {
 
     static void put(Map<String, Object> r, String key, double v) {
         if (!Double.isNaN(v)) r.put(key, v);
+    }
+
+    /** Tuile « montant du jour » dont la note est « semaine montant ». */
+    static void weekTile(Map<String, Object> r, String html, String label, String day, String week) {
+        String v = tile(html, label, false);
+        if (v == null) return;
+        put(r, day, number(v));
+        String note = tile(html, label, true);
+        if (note != null && note.startsWith("semaine ")) put(r, week, number(note.substring(8)));
     }
 
     /**
@@ -359,6 +369,11 @@ final class V10 {
         }
         Matcher pause = PAUSE.matcher(html);
         if (pause.find()) r.put("pause", text(pause.group(1)));
+        // Compte entier (bilan YellowBrief lu par le tableau) et part hors V10 : le panier.
+        weekTile(r, html, "Compte du jour", "acctDay", "acctWeek");
+        weekTile(r, html, "Hors V10 du jour", "basketDay", "basketWeek");
+        Matcher yb = YB_AGE.matcher(html);
+        if (yb.find()) r.put("ybAge", text(yb.group(1)));
         return r;
     }
 

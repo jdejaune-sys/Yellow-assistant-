@@ -9,11 +9,13 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
+import android.os.Bundle;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.RelativeSizeSpan;
 import android.text.style.StyleSpan;
+import android.util.TypedValue;
 import android.view.View;
 import android.widget.RemoteViews;
 import org.json.JSONArray;
@@ -23,7 +25,7 @@ import org.json.JSONObject;
  * Widget d'écran d'accueil, sur fond transparent : l'heure, la date et la prochaine alarme, le
  * solde MT5, le PNL total clôturé du jour et les scores de sommeil et d'énergie, puis l'ajout
  * rapide (tâche, dictée, courses, note). Mis à jour par la relève de fond, la lecture de la
- * santé, le changement d'alarme et la page (PNL du panier, scores saisis à la main).
+ * santé, le changement d'alarme et la page (compte YellowBrief, scores saisis à la main).
  */
 public class QuickAdd extends AppWidgetProvider {
     static final String[] ACTIONS = {"task", "voice", "buy", "note"};
@@ -57,7 +59,7 @@ public class QuickAdd extends AppWidgetProvider {
             AppWidgetManager manager = AppWidgetManager.getInstance(c);
             int[] ids = manager.getAppWidgetIds(new ComponentName(c, QuickAdd.class));
             if (ids != null && ids.length > 0) {
-                manager.updateAppWidget(ids, views(c));
+                update(c, manager, ids);
                 tick(c);
             }
         } catch (RuntimeException ignored) {
@@ -105,23 +107,19 @@ public class QuickAdd extends AppWidgetProvider {
                 .start();
     }
 
-    /** PNL du panier saisi dans la page et choix « compte du panier uniquement ». */
+    /** Choix « compte du panier uniquement » (YellowBrief par ntfy) et scores saisis à la main. */
     static void settings(Context c, String json) {
         SharedPreferences.Editor e = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit();
+        // Le PNL du panier saisi à la main n'existe plus.
+        e.remove("basketDate").remove("basket");
         try {
             JSONObject o = new JSONObject(json);
-            JSONObject b = o.optJSONObject("basket");
-            String date = b == null ? "" : b.optString("date");
-            double amount = b == null ? Double.NaN : b.optDouble("amount", Double.NaN);
-            if (!date.matches("\\d{4}-\\d{2}-\\d{2}") || Double.isNaN(amount) || Double.isInfinite(amount))
-                e.remove("basketDate").remove("basket");
-            else e.putString("basketDate", date).putString("basket", Double.toString(amount));
             e.putBoolean("separate", o.optBoolean("separate"));
             JSONArray m = o.optJSONArray("manual");
             if (m == null) e.remove("manual");
             else e.putString("manual", m.toString());
         } catch (Exception ignored) {
-            e.remove("basketDate").remove("basket").remove("separate").remove("manual");
+            e.remove("separate").remove("manual");
         }
         e.apply();
         refresh(c);
@@ -218,35 +216,50 @@ public class QuickAdd extends AppWidgetProvider {
         part(b, "MT5  ", text.isEmpty() ? "–" : text, 0);
         v.setTextViewText(balance, b);
 
-        double basket;
-        try {
-            basket = Double.parseDouble(p.getString("basket", "NaN"));
-        } catch (NumberFormatException e) {
-            basket = Double.NaN;
-        }
         Glance.Pnl pnl =
                 Glance.total(
                         v10 == null ? Double.NaN : v10.optDouble("day", Double.NaN),
                         v10 == null ? 0 : v10.optLong("t"),
                         v10 == null ? "" : v10.optString("cur"),
+                        v10 == null ? Double.NaN : v10.optDouble("acctDay", Double.NaN),
                         relay == null ? Double.NaN : relay.optDouble("day", Double.NaN),
                         relay == null ? 0 : relay.optLong("t"),
                         relay == null ? "" : relay.optString("cur"),
-                        p.getString("basketDate", ""),
-                        basket,
                         separate);
         b = new SpannableStringBuilder();
         String label =
                 Glance.pnlLabel(pnl.t > 0 ? pnl.t : main.optLong("t"), System.currentTimeMillis()) + "  ";
-        if (Double.isNaN(pnl.total)) part(b, label, v10 != null ? "panier ?" : "–", 0);
+        if (Double.isNaN(pnl.total)) part(b, label, "–", 0);
         else
             part(b, label, Glance.signed(pnl.total, pnl.cur), pnl.total < 0 ? RED : pnl.total > 0 ? GREEN : 0);
         v.setTextViewText(line, b);
         return v;
     }
 
+    /** Chaque widget avec une heure à sa taille (la page est la même pour tous). */
+    static void update(Context c, AppWidgetManager manager, int[] ids) {
+        int clock = id(c, "glance_clock");
+        for (int w : ids) {
+            RemoteViews v = views(c);
+            Bundle o = manager.getAppWidgetOptions(w);
+            float size =
+                    o == null
+                            ? Glance.clockSize(0, 0)
+                            : Glance.clockSize(
+                                    o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH),
+                                    o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT));
+            v.setTextViewTextSize(clock, TypedValue.COMPLEX_UNIT_DIP, size);
+            manager.updateAppWidget(w, v);
+        }
+    }
+
     @Override
     public void onUpdate(Context c, AppWidgetManager manager, int[] ids) {
-        manager.updateAppWidget(ids, views(c));
+        update(c, manager, ids);
+    }
+
+    @Override
+    public void onAppWidgetOptionsChanged(Context c, AppWidgetManager manager, int id, Bundle options) {
+        update(c, manager, new int[] {id});
     }
 }

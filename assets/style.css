@@ -16,6 +16,15 @@
   --pink: #ec4f7c;
   --orange: #f2711c;
   --violet: #7c5cff;
+  /* Fonds légers par thème : Réveil jaune, MT5 bleu, Santé vert, Mails orange. */
+  --wake-bg: #fff6d9;
+  --wake-deep: #f6e7b8;
+  --mt5-bg: #e9f1ff;
+  --mt5-deep: #d2e2fb;
+  --health-bg: #e6f5eb;
+  --health-deep: #cbe8d5;
+  --mail-bg: #fff0e2;
+  --mail-deep: #f9dcc0;
   --radius: 26px;
   color-scheme: light;
 }
@@ -26,12 +35,18 @@
 html {
   background: var(--bg);
 }
-/* Onglet Réveil : fond jaune léger (les cartes restent blanches). */
+/* Pages à thème (les cartes restent blanches) : Réveil en jaune léger, Mails en orange léger. */
 html.wake-tab {
-  --bg: #fff6d9;
+  --bg: var(--wake-bg);
 }
 html.wake-tab .segmented {
-  background: #f6e7b8;
+  background: var(--wake-deep);
+}
+html.mail-tab {
+  --bg: var(--mail-bg);
+}
+html.mail-tab .segmented {
+  background: var(--mail-deep);
 }
 body {
   margin: 0;
@@ -134,6 +149,40 @@ section {
 }
 section.hero {
   background: linear-gradient(140deg, #fff6dc, #ffffff 70%);
+}
+/* Cartes et tuiles à thème : fond léger ; les blocs internes (chiffres, champs) passent en blanc
+   translucide. Sur une page déjà teintée du même thème, la carte reste blanche. */
+.theme-wake {
+  --tint: var(--wake-bg);
+  --tint-deep: var(--wake-deep);
+}
+.theme-mt5 {
+  --tint: var(--mt5-bg);
+  --tint-deep: var(--mt5-deep);
+}
+.theme-health {
+  --tint: var(--health-bg);
+  --tint-deep: var(--health-deep);
+}
+.theme-mail {
+  --tint: var(--mail-bg);
+  --tint-deep: var(--mail-deep);
+}
+section[class*="theme-"],
+.tile[class*="theme-"],
+.tool[class*="theme-"] {
+  background: var(--tint);
+  --field: rgba(255, 255, 255, 0.72);
+  --line: var(--tint-deep);
+}
+section[class*="theme-"] .segmented {
+  background: var(--tint-deep);
+}
+html.wake-tab section.theme-wake,
+html.mail-tab section.theme-mail {
+  background: var(--card);
+  --field: #f1f1f5;
+  --line: #ececf1;
 }
 section.sun,
 .entry.sun {
@@ -506,6 +555,33 @@ button.chip.active {
   background: var(--ink);
   border-color: var(--ink);
   color: white;
+}
+/* Raccourci Tailscale dans le titre de la carte MT5 */
+h2 button.chip.ts {
+  margin: 0 0 0 auto;
+  min-height: 32px;
+  padding: 4px 12px 4px 9px;
+  gap: 5px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid var(--tint-deep, var(--line));
+}
+h2 button.chip.ts .icon {
+  width: 15px;
+  height: 15px;
+}
+h2 button.chip.ts.alert {
+  background: #fff1e7;
+  border-color: #f6c6a2;
+  color: #a24a0b;
+}
+.recap-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
 }
 
 /* Mails */

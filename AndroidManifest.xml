@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="fr.jour.assistant"
-    android:versionCode="30"
-    android:versionName="0.3.23">
+    android:versionCode="31"
+    android:versionName="0.3.24">
 
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
 
@@ -53,6 +53,8 @@
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
         <package android:name="com.google.android.apps.walletnfcrel" />
         <package android:name="com.lidl.eci.lidlplus" />
+        <!-- Tailscale : relance de la connexion au tableau ClaudeV10 (carte MT5). -->
+        <package android:name="com.tailscale.ipn" />
     </queries>
 
     <!-- usesCleartextTraffic : le tableau ClaudeV10 n'est servi qu'en HTTP, sur le réseau privé

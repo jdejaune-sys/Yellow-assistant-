@@ -298,6 +298,15 @@ public class ConnectTest {
         check("V10 variante : sans position ouverte", num(p, "pos") == 0 && num(p, "open") == 0 && !p.containsKey("dayLive"));
         check("V10 variante : pause et entité HTML", "spread trop large".equals(p.get("pause")) && "Broker & Co".equals(p.get("broker")));
         check("V10 : autre page refusée", V10.parse("<html><form class=\"connexion\"></form></html>") == null);
+        check("V10 : sans YellowBrief, pas de compte entier", !r.containsKey("acctDay") && !r.containsKey("basketDay") && !r.containsKey("ybAge"));
+
+        // Tableau mis à jour, avec le bilan YellowBrief (compte entier) : page rendue par le tableau.
+        Map<String, Object> y = V10.parse(fixture("v10_trades_compte.html"));
+        check("V10 + YellowBrief : V10 inchangé " + y.get("day") + " / " + y.get("week"), num(y, "day") == 958 && num(y, "week") == 4251);
+        check("V10 + YellowBrief : compte entier " + y.get("acctDay") + " / " + y.get("acctWeek"), num(y, "acctDay") == 1180 && num(y, "acctWeek") == 4600);
+        check("V10 + YellowBrief : hors V10 (panier) " + y.get("basketDay") + " / " + y.get("basketWeek"), num(y, "basketDay") == 222 && num(y, "basketWeek") == 350);
+        check("V10 + YellowBrief : âge du bilan " + y.get("ybAge"), "il y a 0 min".equals(y.get("ybAge")));
+        check("V10 + YellowBrief : heartbeat toujours lu " + y.get("hbAge"), "il y a 5 min".equals(y.get("hbAge")) && num(y, "pos") == 2);
 
         check("V10 : nombres", V10.number("+1 205 $") == 1205 && V10.number("−42 $") == -42 && V10.number("0,31 %") == 0.31 && Double.isNaN(V10.number("—")));
         check("V10 : adresse Tailscale complétée", V10.normalize(" 100.101.102.103:8765 ").equals("http://100.101.102.103:8765"));
@@ -425,19 +434,26 @@ public class ConnectTest {
                         && Glance.serverOffset(1772953200000L) == 3
                         && Glance.serverOffset(1793512740000L) == 3
                         && Glance.serverOffset(1793512800000L) == 2);
-        Glance.Pnl p = Glance.total(nan, 0, "", 120.5, fri, "USD", "", nan, false);
+        Glance.Pnl p = Glance.total(nan, 0, "", nan, 120.5, fri, "USD", false);
         check("Widget : YellowBrief seul", p.total == 120.5 && p.cur.equals("USD") && p.t == fri);
-        p = Glance.total(958, fri, "$", 1000, 1796400000L, "USD", "", nan, false);
+        p = Glance.total(958, fri, "$", 1180.4, 1000, 1796400000L, "USD", false);
+        check("Widget : PNL total du compte lu sur le tableau, avant le relais", p.total == 1180.4 && p.cur.equals("$") && p.t == fri);
+        p = Glance.total(958, fri, "$", nan, 1000, 1796400000L, "USD", false);
         check("Widget : compte commun au panier et à V10, daté du bilan YellowBrief",
                 p.total == 1000 && p.t == 1796400000L);
-        p = Glance.total(958, fri, "$", 40, 1796400000L, "$", "", nan, true);
+        p = Glance.total(958, fri, "$", nan, 40, 1796400000L, "$", true);
         check("Widget : panier seul + V10", p.total == 998 && p.t == 1796400000L);
-        p = Glance.total(958, fri, "$", 40, 1796328000L, "USD", "2026-12-04", -12.5, false);
-        check("Widget : bilan YellowBrief de la veille, panier saisi", p.total == 945.5 && p.cur.equals("$"));
-        p = Glance.total(958, fri, "$", 40, 1796400000L, "EUR", "2026-12-03", -12.5, false);
-        check("Widget : en attente du panier", Double.isNaN(p.total));
-        p = Glance.total(nan, 0, "", nan, 0, "", "", nan, false);
+        p = Glance.total(958, fri, "$", nan, 40, 1796328000L, "USD", false);
+        check("Widget : bilan YellowBrief de la veille, total inconnu (pas le seul V10)", Double.isNaN(p.total) && p.cur.equals("$"));
+        p = Glance.total(958, fri, "$", nan, 40, 1796400000L, "EUR", false);
+        check("Widget : autre devise, total inconnu", Double.isNaN(p.total));
+        p = Glance.total(nan, 0, "", nan, nan, 0, "", false);
         check("Widget : aucun bilan", Double.isNaN(p.total));
+        check("Widget : heure à la taille du widget " + Glance.clockSize(340, 160) + " / " + Glance.clockSize(250, 100) + " / " + Glance.clockSize(400, 400),
+                Glance.clockSize(0, 0) == 56f
+                        && Glance.clockSize(340, 160) > 55 && Glance.clockSize(340, 160) < 66
+                        && Glance.clockSize(250, 100) == 28f
+                        && Glance.clockSize(400, 400) == 72f);
         String m = Glance.money(200988, "$").replaceAll("[\u00a0\u202f]", " ");
         String n = Glance.signed(-12, "$").replaceAll("[\u00a0\u202f]", " ");
         check("Widget : montants à la française " + m + " / " + n,

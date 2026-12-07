@@ -77,6 +77,8 @@ public class Main extends Activity {
     static final String DOC_ID = "[a-f0-9-]{36}";
 
     WebView web;
+    /** Yellow à l'écran (relance de Tailscale par son activité d'automatisation). */
+    volatile boolean resumed;
     ValueCallback<Uri[]> chooser;
     boolean ready;
     Uri sharedBackup;
@@ -665,6 +667,16 @@ public class Main extends Activity {
             if (playbackDialog != null) playbackDialog.dismiss(); else player.release();
             js("toast('Lecture du message impossible')");
         }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        resumed = true;
+    }
+
+    @Override protected void onPause() {
+        resumed = false;
+        super.onPause();
     }
 
     @Override protected void onStop() {
@@ -1263,6 +1275,14 @@ public class Main extends Activity {
             runOnUiThread(() -> getWindow().setStatusBarColor(color));
         }
 
+        /** Raccourci de la carte MT5 : « ok », ou « absent » si Tailscale n'est pas installé. */
+        @JavascriptInterface
+        public String tailscaleRestart() {
+            if (!Tailscale.installed(Main.this)) return "absent";
+            runOnUiThread(() -> Tailscale.restart(Main.this, () -> resumed));
+            return "ok";
+        }
+
         @JavascriptInterface
         public void briefingNow() {
             askNotifications();
@@ -1469,7 +1489,7 @@ public class Main extends Activity {
             Relay.reset(Main.this);
         }
 
-        /** Widget : PNL du panier et compte lu par YellowBrief ({basket, separate}), puis mise à jour. */
+        /** Widget : compte lu par YellowBrief ({separate, manual}), puis mise à jour. */
         @JavascriptInterface
         public void widgetSet(String json) {
             QuickAdd.settings(Main.this, json);

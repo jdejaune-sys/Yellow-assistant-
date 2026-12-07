@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Widget transparent : heure (adaptée à la hauteur), date et prochaine alarme, solde MT5, PNL
-     total et scores de santé, puis l'ajout rapide. Texte blanc ombré pour rester lisible sur le
-     fond d'écran. -->
+<!-- Widget transparent : heure (taille calculée par QuickAdd selon la taille du widget), date et
+     prochaine alarme, à droite le solde MT5, le PNL total du compte et les scores de santé, centrés
+     en hauteur sur la colonne de gauche, puis l'ajout rapide. Texte blanc ombré pour rester lisible
+     sur le fond d'écran. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -18,29 +19,25 @@
         <LinearLayout
             android:id="@+id/glance_time"
             android:layout_width="0dp"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
             android:layout_weight="1.15"
             android:gravity="center_vertical"
             android:orientation="vertical">
             <TextClock
                 android:id="@+id/glance_clock"
                 android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1"
-                android:autoSizeMaxTextSize="72sp"
-                android:autoSizeMinTextSize="30sp"
-                android:autoSizeStepGranularity="2sp"
-                android:autoSizeTextType="uniform"
+                android:layout_height="wrap_content"
                 android:fontFamily="sans-serif-light"
                 android:format12Hour="HH:mm"
                 android:format24Hour="HH:mm"
-                android:gravity="start|bottom"
+                android:gravity="start"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-            android:shadowColor="#B3000000"
-            android:shadowDy="1"
-            android:shadowRadius="5"
-                android:textColor="#FFFFFFFF" />
+                android:shadowColor="#B3000000"
+                android:shadowDy="1"
+                android:shadowRadius="5"
+                android:textColor="#FFFFFFFF"
+                android:textSize="56dp" />
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -84,6 +81,7 @@
             android:id="@+id/glance_mt5"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_gravity="center_vertical"
             android:layout_marginStart="10dp"
             android:layout_weight="1"
             android:gravity="end"

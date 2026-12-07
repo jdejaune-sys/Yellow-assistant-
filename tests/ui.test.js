@@ -34,6 +34,7 @@ window.Device = {
   briefingSet: (h, m, wake) => { window.calls.push(["briefingSet", h, m, wake]); briefing = h < 0 ? "" : String(h).padStart(2,"0") + ":" + String(m).padStart(2,"0"); mock.wake = wake; },
   briefingInfo: () => JSON.stringify({ time: briefing, wake: !!mock.wake, next: briefing ? Date.now() + 8 * 3600000 : 0, alarm: mock.alarm }),
   statusColor: rec("statusColor"), paste: () => mock.clip || "",
+  tailscaleRestart: () => { window.calls.push(["tailscaleRestart"]); return mock.tailscale || "ok"; },
   weather: () => JSON.stringify(mock.weather || {}),
   weatherSearch: (name, token) => { window.calls.push(["weatherSearch", name]); setTimeout(() => weatherFound(token, JSON.stringify(/^ly/i.test(name) ? [{ name: "Lyon", detail: "Rhône, Auvergne-Rhône-Alpes, France", lat: 45.7578, lon: 4.8351 }, { name: "Lyons-la-Forêt", detail: "Eure, Normandie, France", lat: 49.4, lon: 1.47 }] : []), ""), 20); },
   weatherSet: (name, lat, lon, token) => { window.calls.push(["weatherSet", name, lat, lon]); mock.weather = forecast(name, lat, lon); setTimeout(() => weatherReady(token, ""), 20); },
@@ -275,6 +276,7 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   check("Serveur deviné", (await page.evaluate(() => { mailWizard(); wiz.data.email = "moi@exemple.org"; wiz.data.provider = "other"; wiz.at = 1; wizShow(); return document.querySelector("dialog input").value; })) === "imap.exemple.org");
   await page.evaluate(() => closeBox());
   await page.evaluate(() => go("Mails"));
+  check("Mails : fond orange léger et barre d’état assortie", (await page.evaluate(() => document.documentElement.classList.contains("mail-tab") && getComputedStyle(document.body).backgroundColor)) === "rgb(255, 240, 226)" && (await calls()).filter((x) => x[0] === "statusColor").pop()[1] === "#fff0e2");
   const imp = await page.locator("section", { hasText: "Importants" }).textContent();
   const promo = await page.locator("section", { hasText: "Promotions" }).textContent();
   check("Facture en important, soldes en promotions", imp.includes("Facture de novembre") && promo.includes("Soldes"));
@@ -438,9 +440,10 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
     const t = Math.floor(Date.now() / 1000);
     const v = { t, cur: "$", day: 958, week: 4251 };
     const y = { t: t - 60, cur: "USD", day: 1500, week: 5000 };
-    return [mt5Totals(v, y, null, false), mt5Totals(v, { ...y, day: 40, week: 100 }, null, true), mt5Totals(v, { ...y, week: undefined }, null, false), mt5Totals(v, { ...y, t: t - 86400 * 7 }, { date: tradingDay(t), amount: -12.5 }, false)].map((o) => JSON.stringify(o));
+    const acct = { ...v, acctDay: 1180.4, acctWeek: 4600.25, basketDay: 222, basketWeek: 350 };
+    return [mt5Totals(v, y, false), mt5Totals(v, { ...y, day: 40, week: 100 }, true), mt5Totals(v, { ...y, week: undefined }, false), mt5Totals(v, { ...y, t: t - 86400 * 7 }, false), mt5Totals(acct, y, false), mt5Totals({ ...v, acctDay: 1000 }, null, false)].map((o) => JSON.stringify(o));
   });
-  check("Totaux : compte commun, panier seul, ancien EA, panier saisi " + totals.join(" "), totals[0] === '{"day":{"v10":958,"basket":542,"total":1500},"week":{"v10":4251,"basket":749,"total":5000},"cur":"$"}' && totals[1] === '{"day":{"v10":958,"basket":40,"total":998},"week":{"v10":4251,"basket":100,"total":4351},"cur":"$"}' && totals[2] === '{"day":{"v10":958,"basket":542,"total":1500},"week":{"v10":4251},"cur":"$"}' && totals[3] === '{"day":{"v10":958,"basket":-12.5,"total":945.5,"manual":true},"week":{"v10":4251},"cur":"$"}');
+  check("Totaux : compte commun, panier seul, ancien EA, bilan ancien, tableau prioritaire " + totals.join(" "), totals[0] === '{"day":{"v10":958,"basket":542,"total":1500},"week":{"v10":4251,"basket":749,"total":5000},"cur":"$"}' && totals[1] === '{"day":{"v10":958,"basket":40,"total":998},"week":{"v10":4251,"basket":100,"total":4351},"cur":"$"}' && totals[2] === '{"day":{"v10":958,"basket":542,"total":1500},"week":{"v10":4251},"cur":"$"}' && totals[3] === '{"day":{"v10":958},"week":{"v10":4251},"cur":"$"}' && totals[4] === '{"day":{"v10":958,"total":1180.4,"basket":222},"week":{"v10":4251,"total":4600.25,"basket":350},"cur":"$"}' && totals[5] === '{"day":{"v10":958,"total":1000,"basket":42},"week":{"v10":4251},"cur":"$"}');
 
   // MT5 par le tableau ClaudeV10
   await page.evaluate(() => mt5Link());
@@ -478,11 +481,21 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   await page.locator("#mt5").screenshot({ path: OUT + "/mt5-v10.png" });
   await page.locator("#mt5 button", { hasText: "Masquer le détail" }).click();
   check("Widget : bilan MT5 signalé", JSON.parse((await calls()).filter((x) => x[0] === "widgetSet").pop()[1]).t === (await page.evaluate(() => db.metrics.MT5.time)));
-  await page.locator("#mt5 button", { hasText: "Renseigner le PNL du panier" }).click();
-  await page.fill("dialog input", "-12,5");
-  await inDialog("Enregistrer");
+  check("Panier : plus de saisie à la main, installation de YellowBrief proposée", (await page.locator("#mt5 button", { hasText: "PNL du panier" }).count()) === 0 && (await page.locator("#mt5 .recap-hint button", { hasText: "Installer" }).count()) === 1);
+  await page.locator("#mt5 .recap-hint button", { hasText: "Installer" }).click();
+  const ybw = (await page.textContent("dialog")).replace(/\s/g, " ");
+  check("YellowBrief pour le tableau : sans code ni WebRequest, mise à jour du tableau", ybw.includes("ni code, ni WebRequest") && ybw.includes("git pull") && (await page.locator("dialog button", { hasText: "Télécharger YellowBrief.mq5" }).count()) === 1);
+  await page.screenshot({ path: OUT + "/yellowbrief-tableau.png" });
+  await page.evaluate(() => closeBox());
   const wid = JSON.parse((await calls()).filter((x) => x[0] === "widgetSet").pop()[1]);
-  check("Widget : PNL du panier transmis " + JSON.stringify(wid), wid.basket.amount === -12.5 && /^\d{4}-\d{2}-\d{2}$/.test(wid.basket.date) && wid.separate === false && (await page.locator("#mt5").textContent()).includes("+945,50 $"));
+  check("Widget : plus de PNL du panier transmis " + JSON.stringify(wid), !("basket" in wid) && wid.separate === false);
+  check("Tailscale : raccourci dans le titre de la carte MT5", (await page.locator("#mt5 h2 button.ts").count()) === 1 && (await page.getAttribute("#mt5 h2 button.ts", "aria-label")) === "Relancer la connexion Tailscale");
+  await page.locator("#mt5 h2 button.ts").click();
+  check("Tailscale : relance demandée, bouton en cours", (await calls()).some((x) => x[0] === "tailscaleRestart") && (await page.locator("#mt5 h2 button.ts.spin").count()) === 1 && (await page.textContent("#status")).includes("Relance de Tailscale"));
+  await page.evaluate(() => { tsBusy = false; mock.tailscale = "absent"; render(); });
+  await page.locator("#mt5 h2 button.ts").click();
+  check("Tailscale absent signalé", (await page.textContent("#status")).includes("pas installé"));
+  await page.evaluate(() => { mock.tailscale = ""; });
   // YellowBrief sur le même compte que Claude V10 : total du compte, panier = compte − V10.
   await page.evaluate(() => { mock.report = { v: 2, t: Math.floor(Date.now() / 1000) - 60, cur: "USD", bal: 200990, eq: 201240, day: 1500, week: 5000, open: 247, pos: 2, broker: "Démo" }; render(); });
   const common = (await page.locator("#mt5 table.recap").textContent()).replace(/\s/g, " ");
@@ -490,7 +503,7 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   await page.locator("#mt5").screenshot({ path: OUT + "/mt5-recap.png" });
   await page.evaluate(() => { mock.report = { ...mock.report, week: undefined, t: Math.floor(Date.now() / 1000) - 3600 }; render(); });
   const oldEA = (await page.locator("#mt5").textContent()).replace(/\s/g, " ");
-  check("Ancien YellowBrief : semaine du panier à installer, bilan en retard signalé", oldEA.includes("installe YellowBrief 2.10") && oldEA.includes("Aucun bilan YellowBrief depuis 1 h") && oldEA.includes("Panier+542,00 $–"));
+  check("Ancien YellowBrief : semaine du panier à installer, bilan en retard signalé", oldEA.includes("installe YellowBrief 2.20") && oldEA.includes("Aucun bilan YellowBrief depuis 1 h") && oldEA.includes("Panier+542,00 $–"));
   await page.evaluate(() => { mock.report = { ...mock.report, week: 5000, t: Math.floor(Date.now() / 1000) - 60 }; render(); });
   await page.evaluate(() => { mock.v10next = { ...mock.v10report(), t: Math.floor(Date.now() / 1000) + 5, pos: 3, openText: "+310 $", open: 310 }; lastMt5 = 0; mt5Syncing = false; mt5Now(); });
   await page.waitForTimeout(200);
@@ -499,8 +512,17 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   await page.evaluate(() => { lastMt5 = 0; mt5Now(); });
   await page.waitForTimeout(200);
   check("MT5 : relève sans changement, page gardée", (await page.locator(".tile", { hasText: "MT5" }).textContent()).includes("3 pos."));
+  // Tableau mis à jour avec YellowBrief 2.20 : compte entier et panier lus sur le tableau, avant ntfy.
+  await page.evaluate(() => { mock.v10next = { ...mock.v10report(), t: Math.floor(Date.now() / 1000) + 8, pos: 3, openText: "+310 $", open: 310, acctDay: 1180, acctWeek: 4600, basketDay: 222, basketWeek: 350, ybAge: "il y a 0 min" }; lastMt5 = 0; mt5Syncing = false; mt5Now(); });
+  await page.waitForTimeout(200);
+  const onTable = (await page.locator("#mt5 table.recap").textContent()).replace(/\s/g, " ");
+  check("Tableau + YellowBrief : PNL total et panier lus sur le tableau " + onTable, onTable.includes("Total+1 180,00 $+4 600,00 $Panier+222,00 $+350,00 $Claude V10+958,00 $+4 251,00 $") && (await page.textContent("#mt5-age")).includes("YellowBrief il y a 0 min") && (await page.locator("#mt5 .recap-hint").count()) === 0);
+  await page.locator("#mt5").screenshot({ path: OUT + "/mt5-compte.png" });
+  const themes = await page.evaluate(() => ["mail", "health", "mt5"].map((k) => document.querySelectorAll(".tile.theme-" + k).length).join("") + " " + getComputedStyle($("mt5")).backgroundColor + " " + getComputedStyle($("sante")).backgroundColor + " " + getComputedStyle(document.querySelector(".tile.theme-mail")).backgroundColor);
+  check("Couleurs : tuiles et cartes Mails orange, Santé vert, MT5 bleu " + themes, themes === "111 rgb(233, 241, 255) rgb(230, 245, 235) rgb(255, 240, 226)");
   await page.evaluate(() => go("Comptes"));
-  check("Comptes : tableau relié", (await page.locator("section", { hasText: "MetaTrader 5" }).textContent()).includes("http://100.101.102.103:8765"));
+  const acctMt5 = (await page.locator("section", { hasText: "MetaTrader 5" }).textContent()).replace(/\s/g, " ");
+  check("Comptes : tableau relié, YellowBrief lu par le tableau " + acctMt5.slice(0, 160), acctMt5.includes("http://100.101.102.103:8765") && acctMt5.includes("YellowBrief (compte entier)Lu par le tableau ClaudeV10 · bilan il y a 0 min") && !acctMt5.includes("Installer YellowBrief"));
   await page.evaluate(() => go("Aujourd’hui"));
 
   // Santé : Health Connect puis scores Yellow

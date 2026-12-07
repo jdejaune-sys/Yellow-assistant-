@@ -150,7 +150,7 @@ function meter(p, ratio, color) {
 }
 // Tuile de l’accueil.
 function tile(p, o) {
-  const t = btn(p, "", o.onclick, "tile");
+  const t = btn(p, "", o.onclick, ("tile " + (o.theme ? "theme-" + o.theme : "")).trim());
   const top = put(t, "span", "", "tile-top");
   badge(top, o.icon, o.color);
   put(top, "span", o.title, "tile-title");
@@ -239,13 +239,12 @@ let page = "Aujourd’hui",
   token = "",
   filterAccount = "Tous",
   noteId = 0;
-// Widget : PNL du panier (saisi ici), compte lu par YellowBrief et scores de santé saisis à la
-// main [sommeil, énergie, date], envoyés quand ils changent.
+// Widget : compte lu par YellowBrief (ntfy) et scores de santé saisis à la main [sommeil,
+// énergie, date], envoyés quand ils changent.
 let widgetSent = "";
 function syncWidget() {
   const health = db.metrics?.["Samsung Health"];
   const s = JSON.stringify({
-    basket: db.basketPnl || null,
     separate: !!db.relayBasket,
     t: db.metrics?.MT5?.time || 0,
     manual: health ? [health.values?.[0] || "", health.values?.[1] || "", health.time || 0] : null,
@@ -901,7 +900,8 @@ function home() {
   const imp = fresh.filter((x) => x.important).length;
   tile(grid, {
     icon: "mail",
-    color: "var(--blue)",
+    color: "var(--orange)",
+    theme: "mail",
     title: "Mails",
     value: accts.mail.length ? String(fresh.length) : "Relier",
     sub: accts.mail.length
@@ -934,7 +934,8 @@ function home() {
   const sleepScore = h?.scores?.sleep ?? -1;
   tile(grid, {
     icon: "heart",
-    color: "var(--pink)",
+    color: "var(--green)",
+    theme: "health",
     title: "Santé",
     value: h
       ? sleepScore >= 0
@@ -955,7 +956,8 @@ function home() {
   const s = mt5Tile(m);
   const t = tile(grid, {
     icon: "trend",
-    color: "var(--green)",
+    color: "var(--blue)",
+    theme: "mt5",
     title: "MT5 · solde",
     value: s.value,
     sub: s.sub,
@@ -991,7 +993,7 @@ function healthConnect() {
 function healthCard() {
   const st = accts.health;
   const h = healthData;
-  const c = card("Santé", "", "heart", "var(--pink)");
+  const c = card("Santé", "theme-health", "heart", "var(--green)");
   c.id = "sante";
   if (!st.available || !st.granted) {
     const manual = db.metrics["Samsung Health"];
@@ -1219,10 +1221,11 @@ function tradingWeek(t) {
 }
 const cents = (v) => Math.round(v * 100) / 100;
 // Résultats clôturés du jour et de la semaine : total, panier et Claude V10 (undefined : inconnu).
-// YellowBrief lit le compte entier (panier = compte − Claude V10) ou, si separate, le compte du
-// panier seul (total = panier + Claude V10). Sans bilan YellowBrief du jour, le panier saisi à la
-// main. Le PNL total du jour suit la même règle que Glance.total (widget).
-function mt5Totals(v10, relay, basket, separate) {
+// D’abord le compte entier affiché par le tableau ClaudeV10 (bilan YellowBrief lu sur le VPS :
+// panier = « Hors V10 »), sinon le bilan YellowBrief reçu par ntfy, qui lit le compte entier
+// (panier = compte − Claude V10) ou, si separate, le compte du panier seul (total = panier +
+// Claude V10). Le PNL total du jour suit la même règle que Glance.total (widget).
+function mt5Totals(v10, relay, separate) {
   const ok = (x, k) => !!x && Number.isFinite(x[k]) && x.t > 0;
   const out = { day: {}, week: {}, cur: v10 ? v10.cur || "$" : relay?.cur || "" };
   if (!v10) {
@@ -1231,24 +1234,19 @@ function mt5Totals(v10, relay, basket, separate) {
     return out;
   }
   const usd = ["USD", "$"].includes(relay?.cur);
-  for (const [k, period] of [
-    ["day", tradingDay],
-    ["week", tradingWeek],
+  for (const [k, period, acct, rest] of [
+    ["day", tradingDay, "acctDay", "basketDay"],
+    ["week", tradingWeek, "acctWeek", "basketWeek"],
   ]) {
     if (!ok(v10, k)) continue;
     const o = out[k];
     o.v10 = v10[k];
-    if (usd && ok(relay, k) && period(relay.t) === period(v10.t)) {
+    if (Number.isFinite(v10[acct])) {
+      o.total = v10[acct];
+      o.basket = Number.isFinite(v10[rest]) ? v10[rest] : cents(v10[acct] - v10[k]);
+    } else if (usd && ok(relay, k) && period(relay.t) === period(v10.t)) {
       o.basket = separate ? relay[k] : cents(relay[k] - v10[k]);
       o.total = separate ? cents(relay[k] + v10[k]) : relay[k];
-    } else if (
-      k === "day" &&
-      basket?.date === tradingDay(v10.t) &&
-      Number.isFinite(basket.amount)
-    ) {
-      o.basket = basket.amount;
-      o.total = cents(basket.amount + v10.day);
-      o.manual = true;
     }
   }
   return out;
@@ -1261,32 +1259,10 @@ function mt5Balance(v10, relay, separate) {
     return separate ? v10.bal + relay.bal : relay.t > v10.t ? relay.bal : v10.bal;
   return ok(v10) ? v10.bal : ok(relay) ? relay.bal : null;
 }
-function basketForm(r) {
-  const f = openBox("PNL clôturé du panier");
-  const date = tradingDay(r.t);
-  const input = field(
-    f,
-    "Résultat net en dollars · " + date,
-    db.basketPnl?.date === date ? db.basketPnl.amount : "",
-  );
-  input.inputMode = "decimal";
-  btn(
-    f,
-    "Enregistrer",
-    () => {
-      const value = input.value.trim().replace(",", ".");
-      if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value) || !Number.isFinite(Number(value)))
-        return toast("Saisis le gain ou la perte du panier");
-      db.basketPnl = { date, amount: Number(value) };
-      finish();
-    },
-    "primary",
-  );
-}
 // Récapitulatif : solde total, puis gains et pertes clôturés du jour et de la semaine (total,
 // panier et Claude V10 si le tableau est relié).
 function mt5Recap(c, v10, relay) {
-  const t = mt5Totals(v10, relay, db.basketPnl, db.relayBasket);
+  const t = mt5Totals(v10, relay, db.relayBasket);
   const bal = mt5Balance(v10, relay, db.relayBasket);
   const head = put(c, "div", "", "recap-bal");
   put(head, "small", "Solde total");
@@ -1309,18 +1285,18 @@ function mt5Recap(c, v10, relay) {
   }
   if (!v10) return t;
   if (t.day.total == null) {
+    const n = put(c, "div", "", "recap-hint");
     put(
-      c,
+      n,
       "small",
       accts.relay.paired
-        ? "PNL du panier en attente du bilan YellowBrief du jour."
-        : "Relie YellowBrief (Comptes connectés) pour le PNL du panier, ou saisis-le.",
+        ? "PNL total et panier en attente du bilan YellowBrief du jour."
+        : "PNL total et panier : YellowBrief 2.20 sur MetaTrader 5, lu par le tableau ClaudeV10.",
       "muted",
     );
-    btn(c, "Renseigner le PNL du panier", () => basketForm(v10));
-  } else if (t.day.manual) btn(c, "Modifier le PNL du panier", () => basketForm(v10), "text");
-  if (relay && t.day.total != null && !t.day.manual && t.week.total == null)
-    put(c, "small", "Semaine du panier : installe YellowBrief 2.10 sur MetaTrader 5.", "muted");
+    btn(n, "Installer", ybWizard, "text");
+  } else if (t.week.total == null)
+    put(c, "small", "Semaine du panier : installe YellowBrief 2.20 sur MetaTrader 5.", "muted");
   return t;
 }
 // Positions en cours (latent) et équité du compte.
@@ -1387,10 +1363,47 @@ function v10Card(c, r) {
     "muted foot",
   );
 }
+// Raccourci de la carte MT5 : relance de Tailscale, seul chemin vers le tableau ClaudeV10.
+let tsBusy = false,
+  tsCheck = false;
+function tailscaleChip(c) {
+  const lost = /Tailscale|injoignable/.test(accts.v10?.error || "");
+  const b = ibtn(
+    c.querySelector("h2"),
+    "refresh",
+    "Tailscale",
+    tailscaleRestart,
+    "chip ts" + (tsBusy ? " spin" : "") + (lost ? " alert" : ""),
+  );
+  b.setAttribute("aria-label", "Relancer la connexion Tailscale");
+  b.title = "Relancer la connexion Tailscale";
+}
+function tailscaleRestart() {
+  if (tsBusy) return;
+  let r = "";
+  try {
+    r = Device.tailscaleRestart?.() || "";
+  } catch {}
+  if (r === "absent") return toast("Tailscale n’est pas installé sur ce téléphone");
+  if (r !== "ok") return toast("Relance de Tailscale impossible");
+  tsBusy = true;
+  toast("Relance de Tailscale…");
+  render();
+  // Déconnexion puis reconnexion (environ 3 s), puis nouvelle relève du tableau.
+  setTimeout(() => {
+    tsBusy = false;
+    tsCheck = true;
+    lastMt5 = 0;
+    mt5Syncing = false;
+    mt5Now();
+    if (!$("dialog").open) render();
+  }, 9000);
+}
 function mt5Card() {
   const m = db.metrics.MT5;
-  const c = card("MetaTrader 5", "", "trend", "var(--green)");
+  const c = card("MetaTrader 5", "theme-mt5", "trend", "var(--blue)");
   c.id = "mt5";
+  if (accts.v10?.configured) tailscaleChip(c);
   const r = m?.auto;
   if (r && r.src === "v10") return v10Card(c, r);
   if (r) {
@@ -1450,7 +1463,7 @@ function when(t) {
   return d.toLocaleDateString("fr-FR", { weekday: "long" }) + " à " + at;
 }
 function briefingCard(p) {
-  const c = p || card("Briefing du matin", "", "bell", "var(--accent-ink)");
+  const c = p || card("Briefing du matin", "theme-wake", "bell", "var(--accent-ink)");
   const info = briefingInfo();
   const time = info.time ?? Device.briefingTime();
   if (!time)
@@ -2559,7 +2572,7 @@ function morningCard() {
   const h = new Date().getHours(),
     list = todayPodcasts();
   if (h < 4 || h >= 12 || !list.length) return;
-  const c = card("Routine du matin", "", "headphones", "var(--green)");
+  const c = card("Routine du matin", "theme-wake", "headphones", "var(--accent-ink)");
   for (const p of list) podRow(c, p);
 }
 function podcastForm(p, shared) {
@@ -2789,7 +2802,7 @@ function agenda() {
 function mails() {
   const kind = sub ? "message" : "mail";
   if (!accts.mail.length && !sub) {
-    const e = card("Relie ta boîte mail", "hero", "mail", "var(--blue)");
+    const e = card("Relie ta boîte mail", "hero", "mail", "var(--orange)");
     put(
       e,
       "p",
@@ -4221,17 +4234,17 @@ function organize() {
   }
   const h = card("Mes outils", "", "list", "var(--blue)");
   const g = put(h, "div", "", "tools");
-  for (const [l, ic, color, fn] of [
+  for (const [l, ic, color, fn, theme] of [
     ["Courses", "cart", "var(--green)", () => go("Organiser", "Courses")],
     ["Notes", "note", "var(--accent-ink)", () => go("Organiser", "Notes")],
     ["Documents", "doc", "var(--orange)", () => go("Organiser", "Documents")],
-    ["Réveil", "alarm", "var(--orange)", () => go("Organiser", "Réveil")],
+    ["Réveil", "alarm", "var(--accent-ink)", () => go("Organiser", "Réveil"), "wake"],
     ["Chrono", "timer", "var(--blue)", () => go("Organiser", "Chrono")],
     ["Sauvegarde", "cloud", "var(--violet)", () => go("Organiser", "Sauvegarde")],
     ["Coffre", "lock", "#475569", () => Device.vault()],
     ["Comptes", "link", "var(--pink)", () => go("Comptes")],
   ]) {
-    const t = btn(g, "", fn, "tool");
+    const t = btn(g, "", fn, theme ? "tool theme-" + theme : "tool");
     badge(t, ic, color);
     put(t, "span", l);
   }
@@ -4323,16 +4336,21 @@ const QUOTES = [
   "Chaque journée offre une occasion d’apprendre.",
   "Garde de la place pour les bonnes surprises.",
 ];
+// Fonds légers par thème (mêmes valeurs que --wake-bg, --mail-bg… dans style.css).
+const THEME_BG = { wake: "#fff6d9", mt5: "#e9f1ff", health: "#e6f5eb", mail: "#fff0e2" };
 function render() {
   advanceRepeats();
   accts = accounts();
   $("root").replaceChildren();
-  // Onglet Réveil : fond jaune léger, barre d’état assortie.
-  const wakeTab = sub === "Réveil";
-  if (document.documentElement.classList.contains("wake-tab") !== wakeTab) {
-    document.documentElement.classList.toggle("wake-tab", wakeTab);
+  // Pages à thème : Réveil sur fond jaune léger, Mails sur fond orange léger, barre d’état assortie.
+  const theme = sub === "Réveil" ? "wake" : page === "Mails" ? "mail" : "";
+  const html = document.documentElement;
+  if (html.dataset.theme !== theme) {
+    html.dataset.theme = theme;
+    html.classList.toggle("wake-tab", theme === "wake");
+    html.classList.toggle("mail-tab", theme === "mail");
     try {
-      Device.statusColor?.(wakeTab ? "#fff6d9" : "#f4f4f6");
+      Device.statusColor?.(THEME_BG[theme] || "#f4f4f6");
     } catch {}
   }
   $("filter").replaceChildren();
@@ -4692,6 +4710,7 @@ function mt5Shown() {
   return JSON.stringify([
     ...(r ? [r.pos, r.open, r.openText, r.day, r.dayText, r.bal, r.balText, r.eq, r.eqText] : []),
     ...(r ? [r.week, r.weekText, r.dayLiveText, r.gainDay, r.dd, r.pause, hbLate(r.hbAge)] : []),
+    ...(r ? [r.acctDay, r.acctWeek, r.basketDay, r.basketWeek, r.ybAge] : []),
     ...(y ? [y.t, y.day, y.week, y.bal, y.eq, y.open, y.pos] : []),
     late(r, 3 * 3600000),
     late(y, 45 * 60000),
@@ -4703,6 +4722,8 @@ function mt5Shown() {
 function mt5Age() {
   const r = db.metrics.MT5?.auto;
   if (!r) return "";
+  if (r.src === "v10" && Number.isFinite(r.acctDay))
+    return "Mis à jour " + ago(r.t * 1000) + (r.ybAge ? " · YellowBrief " + r.ybAge : "");
   const y = r.src === "v10" ? accts.relay?.report : null;
   if (!y) return "Mis à jour " + ago(r.t * 1000);
   return "Claude V10 relevé " + ago(r.t * 1000) + " · YellowBrief " + ago(y.t * 1000);
@@ -4713,6 +4734,14 @@ function mt5Synced(t) {
   const before = mt5Shown();
   pull();
   accts = accounts();
+  if (tsCheck) {
+    tsCheck = false;
+    toast(
+      accts.v10?.error
+        ? "Tableau toujours injoignable : ouvre Tailscale pour vérifier"
+        : "Tableau ClaudeV10 joignable",
+    );
+  }
   if (mt5Shown() === before) {
     if ($("mt5-age")) $("mt5-age").textContent = mt5Age();
     return;
@@ -4757,7 +4786,7 @@ function healthAge(h) {
   );
 }
 function accountsPage() {
-  const c = card("Boîtes mail", "", "mail", "var(--blue)");
+  const c = card("Boîtes mail", "theme-mail", "mail", "var(--orange)");
   for (const a of accts.mail) {
     const r = put(c, "div", "", "acct");
     avatar(r, a.label, (PROVIDERS.find((p) => p[0] === a.provider) || [])[2]);
@@ -4803,7 +4832,7 @@ function accountsPage() {
     "muted foot",
   );
 
-  const m = card("MetaTrader 5", "", "trend", "var(--green)");
+  const m = card("MetaTrader 5", "theme-mt5", "trend", "var(--blue)");
   const v = accts.v10;
   const rep = accts.relay.report;
   if (v.configured) {
@@ -4828,28 +4857,31 @@ function accountsPage() {
       save();
       render();
     });
-    if (accts.relay.paired) {
-      const y = put(m, "div", "", "acct");
-      avatar(y, "YB", "#2f7bf6");
-      const yt = put(y, "div", "", "grow");
-      put(yt, "strong", "YellowBrief (panier)");
-      put(
-        yt,
-        "small",
-        accts.relay.error
+    // YellowBrief : compte entier (PNL total et panier), lu par le tableau ou reçu par ntfy.
+    const onTable = Number.isFinite(v.report?.acctDay);
+    const y = put(m, "div", "", "acct");
+    avatar(y, "YB", "#2f7bf6");
+    const yt = put(y, "div", "", "grow");
+    put(yt, "strong", "YellowBrief (compte entier)");
+    put(
+      yt,
+      "small",
+      onTable
+        ? "Lu par le tableau ClaudeV10" + (v.report.ybAge ? " · bilan " + v.report.ybAge : "")
+        : accts.relay.paired && accts.relay.error
           ? accts.relay.error
-          : rep
-            ? "Dernier bilan " +
+          : accts.relay.paired && rep
+            ? "Relais ntfy · dernier bilan " +
               ago(rep.t * 1000) +
               (rep.broker ? " · " + rep.broker : "") +
-              (rep.week == null ? " · semaine : installe la version 2.10" : "")
-            : "En attente du premier bilan de l’EA",
-        accts.relay.error ? "bad" : "muted",
-      );
-    }
+              (rep.week == null ? " · semaine : installe la version 2.20" : "")
+            : "Pas encore vu sur le tableau : PNL total et panier indisponibles",
+      onTable || (accts.relay.paired && rep && !accts.relay.error) ? "muted" : "bad",
+    );
     const a = put(m, "div", "", "actions");
     btn(a, "Modifier l’adresse ou le mot de passe", v10Wizard, "text");
-    btn(a, accts.relay.paired ? "Code YellowBrief" : "Relier YellowBrief pour le total", mt5Wizard);
+    if (!onTable) btn(a, "Installer YellowBrief", ybWizard);
+    if (accts.relay.paired) btn(a, "Code YellowBrief", mt5Wizard, "text");
     if (accts.relay.paired) {
       const mode = choices(
         m,
@@ -4895,7 +4927,7 @@ function accountsPage() {
     btn(w, "Réglages", () => Device.wakeAccess("battery"), "text");
   }
 
-  const s = card("Samsung Health", "", "heart", "var(--pink)");
+  const s = card("Samsung Health", "theme-health", "heart", "var(--green)");
   const hs = accts.health;
   put(
     s,
@@ -5645,6 +5677,55 @@ function v10Ready(t, error) {
   render();
   toast("Tableau ClaudeV10 relié : bilan MT5 importé");
 }
+const YB_URL =
+  "https://github.com/jdejaune-sys/Yellow-assistant-/raw/claude/v0.2.0/mt5/YellowBrief.mq5";
+// YellowBrief à côté de Claude V10 : il écrit le bilan du compte entier dans MQL5\Files, le
+// tableau ClaudeV10 l’affiche et Yellow le reprend par Tailscale (ni code, ni WebRequest).
+function ybWizard() {
+  const f = openBox("PNL total et panier");
+  put(
+    f,
+    "p",
+    "YellowBrief, un petit Expert Advisor en lecture seule, calcule chaque minute le résultat du compte entier. Le tableau ClaudeV10 l’affiche (Compte du jour, Hors V10 du jour) et Yellow en déduit le panier.",
+    "muted",
+  );
+  const steps = put(f, "ol", "", "steps");
+  const s1 = put(
+    steps,
+    "li",
+    "Sur le VPS, dans le MetaTrader 5 de Claude V10 : Fichier → Ouvrir le dossier des données → MQL5 → Experts, enregistre YellowBrief.mq5 puis compile-le dans MetaEditor.",
+  );
+  btn(s1, "Télécharger YellowBrief.mq5", () => Device.openLink(YB_URL), "text");
+  put(
+    steps,
+    "li",
+    "Glisse YellowBrief sur un seul graphique (n’importe quel symbole) et valide sans rien remplir : ni code, ni WebRequest.",
+  );
+  const s3 = put(steps, "li", "Mets à jour le tableau ClaudeV10 (PowerShell sur le VPS) :");
+  put(
+    s3,
+    "code",
+    "nssm stop ClaudeV10Tableau ; cd C:\\ClaudeV10Tableau ; git pull ; nssm start ClaudeV10Tableau",
+  );
+  put(
+    steps,
+    "li",
+    "Dans la minute, la carte MT5 affiche le PNL total du compte et celui du panier.",
+  );
+  const a = put(f, "div", "", "actions");
+  btn(
+    a,
+    "Vérifier maintenant",
+    () => {
+      closeBox();
+      lastMt5 = 0;
+      mt5Syncing = false;
+      mt5Now();
+      toast("Relève du tableau…");
+    },
+    "primary",
+  );
+}
 function mt5Wizard() {
   const code = Device.relayCode();
   if (!code) return toast("Création du code impossible");
@@ -5671,15 +5752,7 @@ function mt5Wizard() {
     "li",
     "Sur le PC ou le VPS où tourne MetaTrader 5, enregistre YellowBrief.mq5 dans Fichier → Ouvrir le dossier des données → MQL5 → Experts, puis compile-le dans MetaEditor.",
   );
-  btn(
-    s1,
-    "Télécharger YellowBrief.mq5",
-    () =>
-      Device.openLink(
-        "https://github.com/jdejaune-sys/Yellow-assistant-/raw/claude/v0.2.0/mt5/YellowBrief.mq5",
-      ),
-    "text",
-  );
+  btn(s1, "Télécharger YellowBrief.mq5", () => Device.openLink(YB_URL), "text");
   put(
     steps,
     "li",

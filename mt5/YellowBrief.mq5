@@ -1,16 +1,22 @@
 #property strict
-#property version     "2.10"
-#property description "Yellow Assistant : bilan du compte envoyé automatiquement et chiffré vers le téléphone."
+#property version     "2.20"
+#property description "Yellow Assistant : bilan du compte entier pour le tableau ClaudeV10 et le téléphone."
 #property description "Lecture seule : aucun ordre n'est passé, aucun identifiant n'est transmis."
 
-// Installation :
-// 1. Outils > Options > Expert Advisors : cocher « Autoriser WebRequest pour les URL listées »
+// Installation (même terminal que Claude V10) :
+// 1. Copier ce fichier dans MQL5\Experts, le compiler dans MetaEditor.
+// 2. Le glisser sur un seul graphique du compte (n'importe quel symbole).
+// Chaque minute, il écrit yellow_brief.txt dans MQL5\Files : le tableau ClaudeV10 le lit et
+// Yellow reprend « Compte du jour » et « Hors V10 du jour » (le panier) par Tailscale.
+//
+// Facultatif, sans tableau ClaudeV10 : envoi chiffré par le relais ntfy.sh.
+// a. Outils > Options > Expert Advisors : cocher « Autoriser WebRequest pour les URL listées »
 //    et ajouter https://ntfy.sh
-// 2. Glisser YellowBrief sur un seul graphique du compte à suivre.
-// 3. Coller dans CodeJumelage le code affiché par Yellow (Comptes > MT5).
+// b. Coller dans CodeJumelage le code affiché par Yellow (Comptes > MT5).
 
-input string CodeJumelage      = "";    // Code de jumelage (Yellow > Comptes > MT5)
-input int    IntervalleMinutes = 10;    // Fréquence d'envoi (minutes)
+input string CodeJumelage      = "";    // Code de jumelage ntfy (facultatif : Yellow > Comptes > MT5)
+input int    IntervalleMinutes = 10;    // Fréquence d'envoi par ntfy (minutes)
+input bool   FichierTableau    = true;  // Écrire le bilan pour le tableau ClaudeV10 (MQL5\Files)
 input bool   NotificationMT5   = false; // Envoyer aussi le bilan YAB1 en notification MetaQuotes
 
 const string RELAIS = "https://ntfy.sh/";
@@ -26,6 +32,11 @@ int    g_envois = 0;      // envois du jour serveur
 // ntfy.sh accepte 250 messages par jour et par adresse IP : au-delà de BUDGET envois dans la
 // journée, seul un bilan toutes les 30 minutes part encore.
 const int BUDGET = 180;
+
+// Bilan lu par le tableau ClaudeV10 (même format que claude_v10_heartbeat.txt).
+const string FICHIER = "yellow_brief.txt";
+const string FICHIER_TMP = "yellow_brief.tmp";
+bool   g_erreurFichier = false; // erreur d'écriture déjà signalée dans le journal
 
 // ---- Primitives -------------------------------------------------------------------------
 
@@ -217,9 +228,53 @@ bool Resultats(double &jour, double &semaine)
    return ResultatDepuis(minuit, fin + 3600, jour) && ResultatDepuis(lundi, fin + 3600, semaine);
 }
 
-bool Publier()
+// Bilan du compte entier pour le tableau ClaudeV10, écrit dans un fichier temporaire puis renommé :
+// le tableau ne lit jamais un fichier à moitié écrit. Rien n'est écrit sans connexion au serveur,
+// pour que le tableau voie le bilan vieillir.
+bool EcrireFichier()
 {
    if(!TerminalInfoInteger(TERMINAL_CONNECTED))
+      return false;
+   double jour, semaine;
+   if(!Resultats(jour, semaine))
+      return false;
+   string texte = TimeToString(TimeTradeServer(), TIME_DATE | TIME_SECONDS) + " | "
+                  + Nettoyer(AccountInfoString(ACCOUNT_COMPANY)) + "\r\n"
+                  + "source=YellowBrief 2.20\r\n"
+                  + "currency=" + Nettoyer(AccountInfoString(ACCOUNT_CURRENCY)) + "\r\n"
+                  + "balance=" + DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2) + "\r\n"
+                  + "equity=" + DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2) + "\r\n"
+                  + "day=" + DoubleToString(jour, 2) + "\r\n"
+                  + "week=" + DoubleToString(semaine, 2) + "\r\n"
+                  + "open=" + DoubleToString(AccountInfoDouble(ACCOUNT_PROFIT), 2) + "\r\n"
+                  + "pos_open=" + IntegerToString(PositionsTotal()) + "\r\n";
+   ResetLastError();
+   int h = FileOpen(FICHIER_TMP, FILE_WRITE | FILE_TXT | FILE_ANSI);
+   if(h == INVALID_HANDLE)
+   {
+      if(!g_erreurFichier)
+         Print("YellowBrief : écriture de ", FICHIER, " impossible, erreur ", GetLastError());
+      g_erreurFichier = true;
+      return false;
+   }
+   FileWriteString(h, texte);
+   FileClose(h);
+   if(!FileMove(FICHIER_TMP, 0, FICHIER, FILE_REWRITE))
+   {
+      if(!g_erreurFichier)
+         Print("YellowBrief : remplacement de ", FICHIER, " impossible, erreur ", GetLastError());
+      g_erreurFichier = true;
+      return false;
+   }
+   if(g_erreurFichier)
+      Print("YellowBrief : ", FICHIER, " de nouveau à jour.");
+   g_erreurFichier = false;
+   return true;
+}
+
+bool Publier()
+{
+   if(g_sujet == "" || !TerminalInfoInteger(TERMINAL_CONNECTED))
       return false;
    double realise, semaine;
    if(!Resultats(realise, semaine))
@@ -311,26 +366,40 @@ int OnInit()
       Print("YellowBrief : choisis un intervalle entre 5 et 1440 minutes.");
       return INIT_PARAMETERS_INCORRECT;
    }
-   if(!AutoTest())
+   g_sujet = "";
+   string code = CodeJumelage;
+   StringTrimLeft(code);
+   StringTrimRight(code);
+   if(code != "")
    {
-      Print("YellowBrief : chiffrement de ce terminal incompatible, envoi désactivé.");
-      return INIT_FAILED;
+      if(!AutoTest())
+      {
+         Print("YellowBrief : chiffrement de ce terminal incompatible, envoi ntfy désactivé.");
+         return INIT_FAILED;
+      }
+      uchar secret[];
+      if(!Base32(code, secret))
+      {
+         Print("YellowBrief : code de jumelage invalide. Recopie celui affiché dans Yellow > Comptes > MT5.");
+         return INIT_PARAMETERS_INCORRECT;
+      }
+      uchar s[];
+      if(!Deriver("yellow-enc", secret, g_enc) || !Deriver("yellow-mac", secret, g_mac) || !Deriver("yellow-topic", secret, s))
+         return INIT_FAILED;
+      g_sujet = "yellow-" + StringSubstr(Hex(s), 0, 32);
    }
-   uchar secret[];
-   if(!Base32(CodeJumelage, secret))
+   else if(!FichierTableau)
    {
-      Print("YellowBrief : code de jumelage invalide. Recopie celui affiché dans Yellow > Comptes > MT5.");
+      Print("YellowBrief : rien à faire. Active FichierTableau ou colle un code de jumelage.");
       return INIT_PARAMETERS_INCORRECT;
    }
-   uchar s[];
-   if(!Deriver("yellow-enc", secret, g_enc) || !Deriver("yellow-mac", secret, g_mac) || !Deriver("yellow-topic", secret, s))
-      return INIT_FAILED;
-   g_sujet = "yellow-" + StringSubstr(Hex(s), 0, 32);
    MathSrand((uint)GetTickCount());
-   // Vérification chaque minute : bilan après une opération, et à la fréquence choisie.
+   // Chaque minute : bilan pour le tableau, et envoi ntfy après une opération ou à la fréquence choisie.
    if(!EventSetTimer(60))
       return INIT_FAILED;
    g_jour = Minuit(TimeTradeServer());
+   if(FichierTableau && EcrireFichier())
+      Print("YellowBrief : bilan écrit pour le tableau ClaudeV10 (MQL5\\Files\\", FICHIER, ").");
    if(Publier())
       Print("YellowBrief : bilan envoyé à Yellow.");
    return INIT_SUCCEEDED;
@@ -338,6 +407,10 @@ int OnInit()
 
 void OnTimer()
 {
+   if(FichierTableau)
+      EcrireFichier();
+   if(g_sujet == "")
+      return;
    datetime jour = Minuit(TimeTradeServer());
    if(jour != g_jour)
    {

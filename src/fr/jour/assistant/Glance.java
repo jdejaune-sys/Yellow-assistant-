@@ -8,7 +8,7 @@ import java.util.TimeZone;
 /**
  * Textes du widget : prochaine alarme, solde MT5 et PNL total clôturé du jour, sans dépendance
  * Android ni org.json (testés hors appareil par ConnectTest). Le PNL total suit la même règle que
- * tradingPnl() dans app.js : toute modification doit être faite des deux côtés.
+ * mt5Totals() dans app.js : toute modification doit être faite des deux côtés.
  */
 final class Glance {
     private Glance() {}
@@ -72,24 +72,24 @@ final class Glance {
     }
 
     /**
-     * PNL total clôturé du jour. Avec ClaudeV10 : YellowBrief du même jour (compte commun, ou
-     * panier seul + V10 si separate), sinon le PNL du panier saisi pour ce jour + V10. Sans
-     * ClaudeV10 : le résultat du jour de YellowBrief. day : NaN si absent ; t en secondes, 0 si
-     * absent.
+     * PNL total clôturé du jour, sur le compte entier. Avec ClaudeV10 : le « Compte du jour » du
+     * tableau (acctDay, bilan YellowBrief lu sur le VPS), sinon YellowBrief reçu par ntfy le même
+     * jour (compte commun, ou panier seul + V10 si separate). Sans ClaudeV10 : le résultat du jour
+     * de YellowBrief. day : NaN si absent ; t en secondes, 0 si absent.
      */
     static Pnl total(
             double v10Day,
             long v10T,
             String v10Cur,
+            double acctDay,
             double relayDay,
             long relayT,
             String relayCur,
-            String basketDate,
-            double basket,
             boolean separate) {
         boolean relay = valid(relayDay, relayT);
         if (!valid(v10Day, v10T))
             return relay ? new Pnl(relayDay, relayCur, relayT) : new Pnl(Double.NaN, relayCur, 0);
+        if (!Double.isNaN(acctDay) && !Double.isInfinite(acctDay)) return new Pnl(acctDay, v10Cur, v10T);
         String day = tradingDay(v10T);
         if (relay
                 && tradingDay(relayT).equals(day)
@@ -97,9 +97,22 @@ final class Glance {
             return separate
                     ? new Pnl(relayDay + v10Day, relayCur, Math.min(relayT, v10T))
                     : new Pnl(relayDay, relayCur, relayT);
-        if (day.equals(basketDate) && !Double.isNaN(basket) && !Double.isInfinite(basket))
-            return new Pnl(basket + v10Day, v10Cur, v10T);
         return new Pnl(Double.NaN, v10Cur, v10T);
+    }
+
+    /**
+     * Taille de l'heure du widget (dp) : la plus grande qui tient dans la colonne de gauche, pour
+     * un widget de widthDp × heightDp (0 : inconnu). La colonne de gauche n'a ainsi pas de vide
+     * au-dessus de l'heure et la colonne de droite se centre sur elle.
+     */
+    static float clockSize(int widthDp, int heightDp) {
+        if (widthDp <= 0 || heightDp <= 0) return 56f;
+        float row = heightDp - 8 - 38; // marges et rangée d'ajout rapide
+        float byHeight = (row - 22) / 1.18f; // ligne date et alarme sous l'heure
+        float left = (widthDp - 8 - 16 - 10) * 1.15f / 2.15f;
+        float byWidth = left / 2.65f; // « 00:00 » en sans-serif-light
+        float size = Math.max(28f, Math.min(72f, Math.min(byHeight, byWidth)));
+        return Math.round(size * 2) / 2f;
     }
 
     /** Montant à la française (10 234,50 $), comme money() dans app.js. */

@@ -79,7 +79,7 @@ Android.
 | `Weather.java`, `Forecast.java` | Météo Open-Meteo de la ville choisie (prefs `weather`, relève ≤ 1/h dans `Sync`, ligne du briefing) ; `Forecast` = adresses et libellés purs, testés par `ConnectTest` |
 | `Backup.java` | Fichier `.yab` : PBKDF2 + AES-256-GCM par blocs, contenu ZIP |
 | `QuickAdd.java`, `res/layout/widget.xml` | Widget transparent : heure, prochaine alarme, solde MT5 + PNL total, scores sommeil / énergie, ajout rapide ; raccourcis dans `res/xml/shortcuts.xml` |
-| `Glance.java` | Pur (testé) : textes du widget, PNL total (règle de `tradingPnl()` dans `app.js`) |
+| `Glance.java` | Pur (testé) : textes du widget, PNL total du compte (règle de `mt5Totals()` dans `app.js`), taille de l'heure |
 | `Vault.java` | Coffre d'identifiants (Keystore avec authentification), non sauvegardé |
 | `Mail.java`, `Imap.java`, `Mime.java` | Comptes mail (prefs `mail`), relève IMAP, boîte `files/mailbox.json` (300 derniers) |
 | `OAuth.java` | Connexion Outlook : code d'autorisation + PKCE, redirection `fr.jour.assistant://oauth` |
@@ -96,9 +96,18 @@ Android.
 | `Morning.java` | Lecture santé du matin (alarme `MORNING`) : réveil du jour entre 3 h et 9 h, sinon 9 h (`Scores.morningRead`, testé) ; relectures +15/+30/+60 min si la nuit manque ; reprogrammée au changement d'alarme, au démarrage et à l'ouverture. Arrière-plan : `READ_HEALTH_DATA_IN_BACKGROUND` (Android 15+) |
 
 La règle de répétition existe en double (`nextOccurrence` en JS, `Reminder.next` en Java) : toute
-modification doit être faite des deux côtés. De même pour le PNL total (`tradingPnl` en JS,
-`Glance.total` en Java pour le widget) ; la page envoie le PNL du panier au widget
-(`Device.widgetSet`). Les actions rapides passent par l'extra `quick`
+modification doit être faite des deux côtés. De même pour le PNL total du compte (`mt5Totals`
+en JS, `Glance.total` en Java pour le widget) : d'abord `acctDay`/`acctWeek` et
+`basketDay`/`basketWeek`, lus par `V10.parse` dans les tuiles « Compte du jour » et « Hors V10 du
+jour » du tableau ClaudeV10 (fichier `yellow_brief.txt` écrit par YellowBrief 2.20 dans
+MQL5\Files), sinon le bilan YellowBrief reçu par ntfy. Plus de PNL du panier saisi à la main ;
+la page n'envoie au widget que `separate` et les scores manuels (`Device.widgetSet`). L'heure du
+widget est dimensionnée en code (`Glance.clockSize`, options du widget) pour que les deux
+colonnes se centrent l'une sur l'autre. Thèmes de couleur : classes `theme-wake`, `theme-mt5`,
+`theme-health`, `theme-mail` (cartes, tuiles, outils) et `html.wake-tab` / `html.mail-tab`
+(pages), valeurs dans `THEME_BG` (app.js) et `--wake-bg`… (style.css). Relance de Tailscale :
+`Tailscale.java` (activité `AutomationActivity`, sinon récepteur `IPNReceiver`, paquet
+`com.tailscale.ipn` déclaré dans `<queries>`). Les actions rapides passent par l'extra `quick`
 (`task`, `voice`, `buy`, `note`, `accounts`, `home`) reçu par `quick()` dans `app.js`.
 
 Côté page, `pull()` importe les mails relevés (`Device.mails(db.mailSeq)`, dédoublonnés par
