@@ -169,7 +169,11 @@ public class Player extends Service {
         foreground();
         if (isTimer) {
             if (!test) Countdown.rang(this);
-        } else if (!test) Radio.rang(this, id, snooze);
+        } else if (!test) {
+            Radio.rang(this, id, snooze);
+            // Briefing du matin au réveil Yellow (une fois par jour).
+            Briefing.atWake(this);
+        }
         getSystemService(NotificationManager.class).cancel(SNOOZE_ID);
         if (again) return;
         awake();

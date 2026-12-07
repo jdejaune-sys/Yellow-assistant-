@@ -26,8 +26,8 @@ import org.json.JSONObject;
 
 /**
  * Briefing du matin : une notification quotidienne avec les rendez-vous du jour, les priorités,
- * les nouveaux mails, le bilan MT5 et la santé. Il part à heure fixe, ou au réveil : à l'heure de
- * la prochaine alarme du téléphone (application Horloge), avec l'heure fixe en secours. Une
+ * les nouveaux mails, le bilan MT5 et la santé. Il part au réveil Yellow : quand le réveil du
+ * matin sonne ({@link Player}), et l'heure enregistrée sert de secours les jours sans réveil. Une
  * relève complète a lieu 20 minutes avant, puis au moment du briefing.
  */
 public class Briefing extends BroadcastReceiver {
@@ -38,25 +38,45 @@ public class Briefing extends BroadcastReceiver {
     static final long PRESYNC_BEFORE = 20 * 60 * 1000L;
     static final long ALARM_HORIZON = 26 * 3600 * 1000L;
 
-    /** Enregistre l'heure du briefing (hour < 0 : désactivé), le mode réveil, et le programme. */
+    /**
+     * Enregistre l'heure de secours du briefing (hour < 0 : désactivé) et le programme. Le briefing
+     * part toujours au réveil Yellow (wake gardé pour l'ancienne page, sans effet).
+     */
     static void configure(Context c, int hour, int minute, boolean wake) {
         SharedPreferences.Editor edit = c.getSharedPreferences(PREFS, 0).edit();
         if (hour < 0 || hour > 23 || minute < 0 || minute > 59) edit.remove("hour").remove("minute");
         else edit.putInt("hour", hour).putInt("minute", minute);
-        edit.putBoolean("wake", wake);
+        edit.putBoolean("wake", true);
         edit.commit();
         schedule(c);
     }
 
     static boolean wake(Context c) {
-        return c.getSharedPreferences(PREFS, 0).getBoolean("wake", false);
+        return true;
     }
 
-    /** Heure de la prochaine alarme du téléphone (réveil de l'Horloge), ou 0. */
-    static long nextAlarm(Context c) {
-        AlarmManager alarms = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
-        AlarmManager.AlarmClockInfo info = alarms == null ? null : alarms.getNextAlarmClock();
-        return info == null ? 0 : info.getTriggerTime();
+    static boolean enabled(Context c) {
+        return c.getSharedPreferences(PREFS, 0).contains("hour");
+    }
+
+    /**
+     * Le réveil Yellow sonne : briefing tout de suite s'il est activé, le matin, et pas encore
+     * envoyé ce jour-là (la répétition ne le renvoie pas).
+     */
+    static void atWake(Context c) {
+        long now = System.currentTimeMillis();
+        if (!enabled(c) || !morning(now)) return;
+        if (day(now).equals(c.getSharedPreferences(PREFS, 0).getString("sent", ""))) return;
+        c.sendBroadcast(new Intent(c, Briefing.class).setAction(ACTION));
+    }
+
+    /** Réserve l'envoi du jour : false s'il est déjà parti (réveil et heure de secours). */
+    static synchronized boolean claim(Context c) {
+        SharedPreferences p = c.getSharedPreferences(PREFS, 0);
+        String today = day(System.currentTimeMillis());
+        if (today.equals(p.getString("sent", ""))) return false;
+        p.edit().putString("sent", today).commit();
+        return true;
     }
 
     static String day(long t) {
@@ -83,17 +103,16 @@ public class Briefing extends BroadcastReceiver {
     }
 
     /**
-     * Prochain briefing (0 : désactivé). En mode réveil : la prochaine alarme si c'est un réveil
-     * du matin dans les 26 heures, un jour sans briefing encore envoyé (une répétition ne compte
-     * pas), sinon l'heure de secours.
+     * Prochain briefing (0 : désactivé) : le prochain réveil Yellow si c'est un réveil du matin
+     * dans les 26 heures, un jour sans briefing encore envoyé (une répétition ne compte pas),
+     * sinon l'heure de secours. La sonnerie du réveil l'envoie déjà ; cette alarme est le secours.
      */
     static long next(Context c, long now) {
         SharedPreferences p = c.getSharedPreferences(PREFS, 0);
         if (!p.contains("hour")) return 0;
         long fixed = fixedNext(p, now);
-        if (!p.getBoolean("wake", false)) return fixed;
         String sent = p.getString("sent", "");
-        long alarm = nextAlarm(c);
+        long alarm = Radio.nextAlarm(c);
         if (alarm > now + 30000
                 && alarm - now < ALARM_HORIZON
                 && morning(alarm)
@@ -155,7 +174,7 @@ public class Briefing extends BroadcastReceiver {
         if (AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED.equals(action)) {
             QuickAdd.refresh(app);
             Morning.schedule(app);
-            if (wake(app)) schedule(app);
+            schedule(app);
             return;
         }
         if (!ACTION.equals(action) && !PRESYNC.equals(action)) return;
@@ -170,12 +189,14 @@ public class Briefing extends BroadcastReceiver {
                                 }
                                 return;
                             }
+                            // Déjà envoyé aujourd'hui (réveil puis heure de secours) : rien de plus.
+                            if (!claim(app)) {
+                                schedule(app);
+                                result.finish();
+                                return;
+                            }
                             // Au réveil, le réseau revient : relève complète (40 s au plus), puis envoi.
                             refresh(app, 40000);
-                            app.getSharedPreferences(PREFS, 0)
-                                    .edit()
-                                    .putString("sent", day(System.currentTimeMillis()))
-                                    .commit();
                             try {
                                 post(app);
                                 schedule(app);

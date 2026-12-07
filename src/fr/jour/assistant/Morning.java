@@ -13,10 +13,10 @@ import java.util.Locale;
 import org.json.JSONObject;
 
 /**
- * Lecture de la santé du matin : une fois par jour, à l'heure du réveil du téléphone (alarme de
- * l'Horloge ou réveil Yellow entre 3 h et 9 h), sinon à 9 h. Si la nuit n'est pas encore arrivée
- * dans Health Connect, nouvelle lecture 15, 30 puis 60 minutes plus tard. En arrière-plan, la
- * lecture demande l'autorisation Health Connect correspondante (Android 15 ou ultérieur).
+ * Lecture de la santé du matin : une fois par jour, à l'heure du réveil Yellow (entre 3 h et
+ * 9 h), sinon à 9 h. Si la nuit n'est pas encore arrivée dans Health Connect, nouvelle lecture
+ * 15, 30 puis 60 minutes plus tard. En arrière-plan, la lecture demande l'autorisation Health
+ * Connect correspondante (Android 15 ou ultérieur).
  */
 public class Morning extends BroadcastReceiver {
     static final String ACTION = "fr.jour.assistant.MORNING";
@@ -67,7 +67,7 @@ public class Morning extends BroadcastReceiver {
                             && (p.getInt("retry", 0) > 0 || at <= now + 60000L);
             if (keep && at <= now) return; // déjà due : l'alarme en cours suffit
             if (!keep) {
-                at = Scores.morningRead(now, Briefing.nextAlarm(c), p.getString("done", ""));
+                at = Scores.morningRead(now, Radio.nextAlarm(c), p.getString("done", ""));
                 p.edit().putLong("at", at).putString("for", day(at)).putInt("retry", 0).apply();
             }
             if (Radio.exactAllowed(c))

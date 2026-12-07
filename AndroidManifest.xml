@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="fr.jour.assistant"
-    android:versionCode="29"
-    android:versionName="0.3.22">
+    android:versionCode="30"
+    android:versionName="0.3.23">
 
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
 
@@ -29,8 +29,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- Création d'un réveil dans l'application Horloge (permission normale). -->
-    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <!-- Lecture seule des données de santé synchronisées par Samsung Health dans Health Connect. -->
     <uses-permission android:name="android.permission.health.READ_STEPS" />
     <uses-permission android:name="android.permission.health.READ_SLEEP" />
@@ -47,7 +45,6 @@
 
     <!-- Applications que Yellow peut ouvrir (visibilité des paquets depuis Android 11). -->
     <queries>
-        <package android:name="com.samsung.android.app.routines" />
         <package android:name="deezer.android.app" />
         <package android:name="com.sfr.android.redtv" />
         <package android:name="com.gymglish.ggmobile" />
@@ -88,17 +85,6 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
-        <activity android:name=".WakeNews" android:label="Journal du réveil"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar"
-            android:taskAffinity="fr.jour.assistant.wakenews" android:excludeFromRecents="true"
-            android:exported="false" android:showWhenLocked="true" />
-        <activity-alias android:name=".MorningJournal" android:targetActivity=".WakeNews"
-            android:enabled="false" android:exported="true" android:label="Journal du réveil">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
         <activity android:name=".Preview" android:exported="false" />
         <activity android:name=".Vault" android:exported="false" />
 

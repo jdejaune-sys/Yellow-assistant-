@@ -26,6 +26,13 @@
 html {
   background: var(--bg);
 }
+/* Onglet Réveil : fond jaune léger (les cartes restent blanches). */
+html.wake-tab {
+  --bg: #fff6d9;
+}
+html.wake-tab .segmented {
+  background: #f6e7b8;
+}
 body {
   margin: 0;
   background: var(--bg);
@@ -1234,11 +1241,30 @@ button.wake-main {
   font-variant-numeric: tabular-nums;
 }
 .chrono-lap {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: 1fr 1.1fr 0.9fr 1.1fr;
+  gap: 8px;
   padding: 8px 2px;
   border-top: 1px solid var(--line);
+}
+.chrono-lap span + span {
+  text-align: right;
+}
+.chrono-lap.head {
+  border-top: 0;
+  padding-bottom: 4px;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.chrono-lap .slower {
+  color: var(--red);
+}
+.chrono-lap .faster {
+  color: var(--green);
+}
+.chrono-laps + button.text {
+  display: block;
+  margin: 6px auto 0;
 }
 .chrono-lap.best {
   color: var(--green);

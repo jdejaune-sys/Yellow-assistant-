@@ -33,8 +33,7 @@ window.Device = {
   briefingTime: () => briefing, briefingNow: rec("briefingNow"), snapshot: rec("snapshot"),
   briefingSet: (h, m, wake) => { window.calls.push(["briefingSet", h, m, wake]); briefing = h < 0 ? "" : String(h).padStart(2,"0") + ":" + String(m).padStart(2,"0"); mock.wake = wake; },
   briefingInfo: () => JSON.stringify({ time: briefing, wake: !!mock.wake, next: briefing ? Date.now() + 8 * 3600000 : 0, alarm: mock.alarm }),
-  setAlarm: (h, m, days, label) => { window.calls.push(["setAlarm", h, m, days, label]); return ""; },
-  showAlarms: rec("showAlarms"), paste: () => mock.clip || "",
+  statusColor: rec("statusColor"), paste: () => mock.clip || "",
   weather: () => JSON.stringify(mock.weather || {}),
   weatherSearch: (name, token) => { window.calls.push(["weatherSearch", name]); setTimeout(() => weatherFound(token, JSON.stringify(/^ly/i.test(name) ? [{ name: "Lyon", detail: "Rhône, Auvergne-Rhône-Alpes, France", lat: 45.7578, lon: 4.8351 }, { name: "Lyons-la-Forêt", detail: "Eure, Normandie, France", lat: 49.4, lon: 1.47 }] : []), ""), 20); },
   weatherSet: (name, lat, lon, token) => { window.calls.push(["weatherSet", name, lat, lon]); mock.weather = forecast(name, lat, lon); setTimeout(() => weatherReady(token, ""), 20); },
@@ -110,7 +109,6 @@ window.Device = {
   timerResume: () => { window.calls.push(["timerResume"]); mock.timer = { ...mock.timer, end: Date.now() + mock.timer.left, left: 0 }; },
   timerCancel: () => { window.calls.push(["timerCancel"]); mock.timer = { ...mock.timer, end: 0, left: 0 }; },
   newsSet: (feed, name) => { window.calls.push(["newsSet", feed, name]); mock.news = { feed, name }; return ""; },
-  wakeNewsEnabled: () => !!mock.samsung, setWakeNews: (on) => { window.calls.push(["setWakeNews", on]); mock.samsung = on; }, openRoutines: rec("openRoutines"),
   wakeTest: rec("wakeTest"), wakeAccess: rec("wakeAccess"), newsStop: rec("newsStop"),
   newsPlay: (feed, name) => { window.calls.push(["newsPlay", feed, name]); return ""; },
   newsSearch: (term, t) => { window.calls.push(["newsSearch", term]); setTimeout(() => newsFound(t, JSON.stringify(term.includes("Europe") ? [{ name: "Le journal Europe 1", author: "Europe 1", feed: "https://feeds.exemple.fr/europe1-journal.xml" }, { name: "Europe 1 Matin", author: "Europe 1", feed: "https://feeds.exemple.fr/e1-matin.xml" }] : []), ""), 20); },
@@ -533,13 +531,14 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   await clickText("Enregistrer");
   c = await calls();
   check("Briefing programmé à 7 h 15, au réveil par défaut", c.some((x) => x[0] === "briefingSet" && x[1] === 7 && x[2] === 15 && x[3] === true));
-  check("Prochain réveil annoncé", (await page.locator("section", { hasText: "Briefing du matin" }).textContent()).includes("Au réveil du téléphone : demain à 6 h 30"));
+  check("Briefing au prochain réveil Yellow", (await page.locator("section", { hasText: "Briefing du matin" }).textContent()).includes("Au réveil Yellow : demain à 6 h 30"));
   await page.locator("section", { hasText: "Briefing du matin" }).locator("button", { hasText: "Modifier" }).click();
   await page.waitForTimeout(300);
   await page.screenshot({ path: OUT + "/briefing-form.png" });
-  await inDialog("À heure fixe");
+  check("Réglage du briefing : réveil Yellow, heure de secours seule", (await page.textContent("dialog")).includes("quand ton réveil Yellow du matin sonne") && (await page.locator("dialog button", { hasText: "À heure fixe" }).count()) === 0 && (await page.textContent("dialog label")).includes("Heure s’il n’y a pas de réveil Yellow"));
+  await page.fill("dialog input[type=time]", "06:50");
   await inDialog("Enregistrer");
-  check("Briefing à heure fixe", (await calls()).some((x) => x[0] === "briefingSet" && x[3] === false));
+  check("Heure de secours enregistrée", (await calls()).some((x) => x[0] === "briefingSet" && x[1] === 6 && x[2] === 50 && x[3] === true));
   const snap = JSON.parse(c.filter((x) => x[0] === "snapshot").pop()[1]);
   check("Résumé du briefing : " + JSON.stringify(snap).slice(0, 120), Array.isArray(snap.priorities) && snap.reminders.some((r) => r[2] === "week") && snap.mailSeq === 4);
 
@@ -580,26 +579,22 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
     check("Article oublié : " + article, await page.evaluate((t) => !db.goods.some(x => x.title === t), article));
   }
 
-  // Réveil : prochain réveil et création dans l’Horloge
+  // Réveil : réveils Yellow seulement (plus d’Horloge Samsung), fond jaune léger
   await page.evaluate(() => go("Organiser", "Réveil"));
-  check("Prochain réveil affiché", (await page.textContent("main")).includes("6 h 30"));
-  await clickText("Créer un réveil");
-  await page.fill("dialog input[type=time]", "06:45");
-  await inDialog("En semaine");
-  await page.screenshot({ path: OUT + "/reveil-form.png" });
-  await inDialog("Créer le réveil");
-  const al = (await calls()).filter((x) => x[0] === "setAlarm").pop();
-  check("Réveil créé en semaine " + JSON.stringify(al), al && al[1] === 6 && al[2] === 45 && JSON.stringify(JSON.parse(al[3]).sort()) === "[2,3,4,5,6]");
+  const hero = (await page.locator("section.hero").textContent()).replace(/\s/g, " ");
+  check("Réveil : prochain réveil Yellow, sans Horloge " + hero.slice(0, 120), hero.includes("Réveils Yellow") && hero.includes("Prochain réveilAucun") && hero.includes("envoie le briefing du matin") && !(await page.textContent("main")).includes("Horloge") && !(await page.textContent("main")).includes("Samsung") && (await page.locator("main button", { hasText: "Créer un réveil" }).count()) === 0);
+  check("Réveil : fond jaune léger et barre d’état assortie", (await page.evaluate(() => document.documentElement.classList.contains("wake-tab") && getComputedStyle(document.body).backgroundColor)) === "rgb(255, 246, 217)" && (await calls()).filter((x) => x[0] === "statusColor").pop()[1] === "#fff6d9");
+  await page.screenshot({ path: OUT + "/reveil-page.png", fullPage: true });
+  check("Réveil : une seule carte pour programmer", (await page.locator("main button", { hasText: "Ajouter un réveil" }).count()) === 0 && (await page.locator("main button", { hasText: "Programmer le réveil Yellow" }).count()) === 1);
+  await clickText("Programmer le réveil Yellow");
+  check("Programmer : réveil Yellow", (await page.textContent("dialog h2")) === "Nouveau réveil Yellow");
+  await page.evaluate(() => closeBox());
   check("Carte Routine du matin", (await page.locator("#routine").textContent()).includes("Programme tes podcasts"));
 
-  // Actualités à l’arrêt du réveil : journal d’Europe 1 par défaut, autre émission, routine Samsung
-  check("Actualités par défaut : journal d’Europe 1", (await page.locator("#news strong").first().textContent()) === "Journal d’Europe 1" && (await page.locator("#news button", { hasText: "Ouvrir Modes et routines" }).count()) === 0);
+  // Actualités à l’arrêt du réveil Yellow : journal d’Europe 1 par défaut, autre émission
+  check("Actualités par défaut : journal d’Europe 1, sans routine Samsung", (await page.locator("#news strong").first().textContent()) === "Journal d’Europe 1" && (await page.locator("#news input[type=checkbox]").count()) === 0 && !(await page.locator("#news").textContent()).includes("routine"));
   await page.locator("#news button.play").click();
   check("Écoute depuis la carte", (await calls()).filter((x) => x[0] === "newsPlay").pop()[1] === "");
-  await page.locator("#news input[type=checkbox]").check();
-  check("Routine Samsung activée", (await calls()).some((x) => x[0] === "setWakeNews" && x[1] === true) && (await page.locator("#news").textContent()).includes("Journal du réveil"));
-  await page.locator("#news button", { hasText: "Ouvrir Modes et routines" }).click();
-  check("Modes et routines ouvert", (await calls()).some((x) => x[0] === "openRoutines"));
   await page.locator("#news button", { hasText: "Changer d’émission" }).click();
   await page.locator("dialog .chips button", { hasText: "Europe 1" }).click();
   await page.waitForSelector("dialog .news-found button.option");
@@ -625,6 +620,7 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   const wset = JSON.parse((await calls()).filter((x) => x[0] === "wakeSet").pop()[1]);
   check("Réveil Yellow enregistré " + JSON.stringify(wset), wset.hour === 6 && wset.minute === 30 && wset.days.sort().join() === "2,3,4,5,6" && wset.news === true && !("feed" in wset) && wset.on === true && !("fresh" in wset) && !("id" in wset) && wset.snoozeMin === 9 && wset.label === "Semaine" && (await page.locator("dialog[open]").count()) === 0);
   let wakeText = await page.locator("#wake").textContent();
+  check("Prochain réveil Yellow en tête " + (await page.locator("#wake .kpi").textContent()), (await page.locator("#wake .kpi").textContent()) === "Prochain réveil6 h 30");
   check("Carte du réveil Yellow " + wakeText.slice(0, 160), wakeText.includes("6 h 30") && wakeText.includes("Semaine") && wakeText.includes("En semaine · demain à 6 h 30") && wakeText.includes("À l’arrêt : Le journal Europe 1 · répéter 9 min") && wakeText.includes("plein écran refusé") && wakeText.includes("Non restreinte"));
   await page.locator("#wake button", { hasText: "Ajouter un réveil" }).click();
   check("Deuxième réveil : week-end à 9 h proposé", (await page.inputValue("dialog input[type=time]")) === "09:00" && (await page.locator("dialog .days button.active").count()) === 2 && (await page.inputValue("dialog label:has-text('Nom') input")) === "Week-end" && (await page.textContent("dialog h2")) === "Nouveau réveil Yellow");
@@ -677,7 +673,14 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   await page.waitForTimeout(150);
   await page.locator("#chrono button", { hasText: "Pause" }).click();
   const sw = await page.evaluate(() => chronoState());
-  check("Chronomètre : deux tours puis pause " + JSON.stringify(sw), sw.start === 0 && sw.acc >= 700 && sw.laps.length === 2 && sw.laps[1] > sw.laps[0] && (await page.locator("#chrono .chrono-lap").count()) === 3);
+  check("Chronomètre : deux tours puis pause " + JSON.stringify(sw), sw.start === 0 && sw.acc >= 700 && sw.laps.length === 2 && sw.laps[1] > sw.laps[0] && (await page.locator("#chrono .chrono-lap").count()) === 4);
+  const lapRows = await page.locator("#chrono .chrono-lap").allTextContents();
+  const split1 = await page.evaluate(() => clockText(chronoState().laps[0]));
+  check("Chronomètre : colonnes tour, écart et split " + lapRows.join(" | "), lapRows[0] === "TourTemps du tourÉcartSplit" && lapRows[3].startsWith("Tour 1") && lapRows[3].endsWith("–" + split1) && /^Tour 2\d\d:\d\d,\d\d[+−±]\d+,\d\d s\d\d:\d\d,\d\d$/.test(lapRows[2]) && !(await page.evaluate(() => document.documentElement.classList.contains("wake-tab"))));
+  check("Écarts entre tours", (await page.evaluate(() => [gapText(1230), gapText(-450), gapText(0), gapText(65000)].join(" "))) === "+1,23 s −0,45 s ±0,00 s +1:05,00");
+  await page.locator("#chrono button", { hasText: "Copier les temps" }).click();
+  const copied = (await calls()).filter((x) => x[0] === "copy").pop()[1];
+  check("Tours et splits copiés " + JSON.stringify(copied), copied.split("\n").length === 2 && copied.startsWith("Tour 1 · ") && copied.includes(" · split " + split1));
   const frozen = await page.locator("#chrono .chrono-time").textContent();
   await page.waitForTimeout(300);
   check("Chronomètre figé en pause " + frozen, (await page.locator("#chrono .chrono-time").textContent()) === frozen && /^00:00,[0-9]{2}$/.test(frozen));

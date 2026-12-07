@@ -47,11 +47,12 @@ Android.
 - **Réveil Yellow** : `USE_EXACT_ALARM` (et `SCHEDULE_EXACT_ALARM` jusqu'à Android 12L) pour
   `setAlarmClock`, `USE_FULL_SCREEN_INTENT` pour l'écran du réveil, `FOREGROUND_SERVICE` +
   `FOREGROUND_SERVICE_MEDIA_PLAYBACK` pour sonner puis lire les actualités, `WAKE_LOCK`,
-  `VIBRATE`. Aucune n'est sensible pour Play Protect. Android ne signale pas l'arrêt d'un réveil
-  de l'Horloge sans accès aux notifications (interdit ci-dessus) : pour l'Horloge Samsung, une
-  routine de Modes et routines ouvre l'alias `MorningJournal` (« Journal du réveil », activé
-  depuis Yellow) qui lance `WakeNews` → `Player.NEWS`. Une seule source (`Radio.feed`, journal
-  d'Europe 1 par défaut) et un seul lecteur pour les deux déclencheurs. Le service `Player` est démarré par `PendingIntent.getForegroundService` et appelle
+  `VIBRATE`. Aucune n'est sensible pour Play Protect. Seuls les réveils Yellow comptent
+  (l'Horloge Samsung et sa routine « Journal du réveil » ont été retirées en 0.3.23) : la
+  sonnerie du réveil du matin envoie le briefing (`Briefing.atWake`, une fois par jour via
+  `claim`), et `Radio.nextAlarm` / `nextRing` donnent le prochain réveil au briefing, à la lecture
+  santé du matin et au widget. Une seule source d'actualités (`Radio.feed`, journal d'Europe 1
+  par défaut). Le service `Player` est démarré par `PendingIntent.getForegroundService` et appelle
   `startForeground` dès `onStartCommand` (la sonnerie publie d'emblée la notification plein écran :
   une simple mise à jour n'ouvre pas l'écran du réveil). L'essai sur émulateur (`smoke.sh`) le
   fait sonner avec `adb root`, vérifie l'écran puis touche « Arrêter », puis fait de même pour le
@@ -73,7 +74,7 @@ Android.
 | `Main.java` | WebView, pont `Device`, partages reçus, dictée, sauvegarde/restauration |
 | `Ai.java` | Appels Ollama et API Claude (sortie JSON structurée) |
 | `Reminder.java` | Rappels de tâches ; répétitions `day`, `weekdays`, `week`, `month:<jour>` |
-| `Briefing.java` | Notification quotidienne (heure fixe, ou prochain réveil du matin de l'Horloge via `getNextAlarmClock()` et `NEXT_ALARM_CLOCK_CHANGED`), relève 20 min avant ; jusqu'à 3 boutons « Écouter » pour les podcasts du jour (`podcasts` de l'instantané) |
+| `Briefing.java` | Notification quotidienne au réveil Yellow du matin (envoyée par la sonnerie, `Briefing.atWake`, et programmée en secours ; heure enregistrée les jours sans réveil), relève 20 min avant ; jusqu'à 3 boutons « Écouter » pour les podcasts du jour (`podcasts` de l'instantané) |
 | `Routine.java` | Règles pures des podcasts (lien https, jours prévus), testées par `ConnectTest` |
 | `Weather.java`, `Forecast.java` | Météo Open-Meteo de la ville choisie (prefs `weather`, relève ≤ 1/h dans `Sync`, ligne du briefing) ; `Forecast` = adresses et libellés purs, testés par `ConnectTest` |
 | `Backup.java` | Fichier `.yab` : PBKDF2 + AES-256-GCM par blocs, contenu ZIP |
@@ -89,7 +90,6 @@ Android.
 | `Alarms.java` | Pur (testé) : prochain réveil d'une liste, durée de répétition (1 à 60 min, 9 par défaut), durée lisible du minuteur |
 | `Countdown.java` | Minuteur (préférences `timer`) : `setExactAndAllowWhileIdle` vers `Player.RING` (extra `timer`), pas `setAlarmClock` pour ne pas devenir la prochaine alarme ; notification du décompte avec Pause, Reprendre, Annuler (récepteur non exporté) |
 | `Player.java` | Service de premier plan `mediaPlayback` : sonnerie (`RING`, extras `id` du réveil ou `timer`), `STOP` → actualités du réveil, `SNOOZE` (durée du réveil), `NEWS`, `TOGGLE`, `END` |
-| `WakeNews.java` | Alias « Journal du réveil » ouvert par la routine Samsung : lance `Player.NEWS` puis se ferme |
 | `Ring.java` | Écran du réveil ou du minuteur (par-dessus le verrouillage, ouvert par la notification plein écran ; « Répéter dans N min » pour un réveil seulement) |
 | `V10.java` | Bilan MT5 lu sur la page « Trades » du tableau ClaudeV10 (connexion `/connexion`, cookie de session, lecture seule) |
 | `Sync.java` | JobService périodique (30 min) : `Mail.sync`, `Relay.poll`, `V10.poll`, `Health.refresh` ; second job (15 min, extra `mt5`) : `Sync.mt5` (YellowBrief + ClaudeV10 en parallèle, puis widget). `Sync.run(c, health)` : la santé seulement pour le briefing. La page appelle `Device.mt5Sync` à l'ouverture puis chaque minute (`mt5Now`), et `Device.healthRefresh("")` à l'ouverture si la lecture a plus de 20 min (`healthNow`) ; relève automatique silencieuse, redessin seulement si l'affichage change |

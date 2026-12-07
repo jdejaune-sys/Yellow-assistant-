@@ -967,19 +967,7 @@ public class Main extends Activity {
             if (hour >= 0) askNotifications();
         }
 
-        @JavascriptInterface public boolean wakeNewsEnabled() { return WakeNews.enabled(Main.this); }
-        @JavascriptInterface public void setWakeNews(boolean enabled) {
-            WakeNews.configure(Main.this, enabled);
-        }
-        @JavascriptInterface public void openRoutines() {
-            runOnUiThread(() -> {
-                Intent intent = getPackageManager().getLaunchIntentForPackage("com.samsung.android.app.routines");
-                if (intent != null) startActivity(intent);
-                else Toast.makeText(Main.this, "Ouvre Modes et routines dans les paramètres Samsung", Toast.LENGTH_LONG).show();
-            });
-        }
-
-        /** Réglage du briefing, prochain envoi et prochaine alarme du téléphone. */
+        /** Réglage du briefing, prochain envoi et prochain réveil Yellow. */
         @JavascriptInterface
         public String briefingInfo() {
             try {
@@ -987,43 +975,10 @@ public class Main extends Activity {
                         .put("time", Briefing.time(Main.this))
                         .put("wake", Briefing.wake(Main.this))
                         .put("next", getSharedPreferences("briefing", 0).getLong("next", 0))
-                        .put("alarm", Briefing.nextAlarm(Main.this))
+                        .put("alarm", Radio.nextAlarm(Main.this))
                         .toString();
             } catch (Exception e) {
                 return "{}";
-            }
-        }
-
-        /**
-         * Crée un réveil dans l'application Horloge du téléphone (jours : 1 = dimanche … 7 =
-         * samedi, comme Calendar). Renvoie "" ou une erreur.
-         */
-        @JavascriptInterface
-        public String setAlarm(int hour, int minute, String days, String label) {
-            if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return "Heure invalide";
-            Intent i =
-                    new Intent(android.provider.AlarmClock.ACTION_SET_ALARM)
-                            .putExtra(android.provider.AlarmClock.EXTRA_HOUR, hour)
-                            .putExtra(android.provider.AlarmClock.EXTRA_MINUTES, minute)
-                            .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true);
-            if (label != null && !label.trim().isEmpty())
-                i.putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, label.trim());
-            try {
-                java.util.ArrayList<Integer> list = new java.util.ArrayList<>();
-                JSONArray a = new JSONArray(days == null || days.isEmpty() ? "[]" : days);
-                for (int k = 0; k < a.length(); k++) {
-                    int d = a.getInt(k);
-                    if (d >= 1 && d <= 7 && !list.contains(d)) list.add(d);
-                }
-                if (!list.isEmpty()) i.putExtra(android.provider.AlarmClock.EXTRA_DAYS, list);
-            } catch (Exception e) {
-                return "Jours invalides";
-            }
-            try {
-                startActivity(i);
-                return "";
-            } catch (ActivityNotFoundException | SecurityException e) {
-                return "Aucune application Horloge ne permet de créer un réveil";
             }
         }
 
@@ -1084,19 +1039,6 @@ public class Main extends Activity {
                 }
             }
             return "Ni l'application ni le Play Store ne sont disponibles";
-        }
-
-        /** Ouvre la liste des réveils de l'application Horloge. */
-        @JavascriptInterface
-        public void showAlarms() {
-            runOnUiThread(
-                    () -> {
-                        try {
-                            startActivity(new Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS));
-                        } catch (ActivityNotFoundException e) {
-                            Toast.makeText(Main.this, "Application Horloge introuvable", Toast.LENGTH_SHORT).show();
-                        }
-                    });
         }
 
         // ---- Réveil Yellow et actualités (voir Radio, Player, Ring) --------------------------
@@ -1311,6 +1253,14 @@ public class Main extends Activity {
         @JavascriptInterface
         public String briefingTime() {
             return Briefing.time(Main.this);
+        }
+
+        /** Couleur claire de la barre d'état, assortie au fond de la page (« #rrggbb »). */
+        @JavascriptInterface
+        public void statusColor(String hex) {
+            if (hex == null || !hex.matches("#[0-9a-fA-F]{6}")) return;
+            int color = Color.parseColor(hex);
+            runOnUiThread(() -> getWindow().setStatusBarColor(color));
         }
 
         @JavascriptInterface

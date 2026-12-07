@@ -175,7 +175,7 @@ public class QuickAdd extends AppWidgetProvider {
         v.setOnClickPendingIntent(id(c, "glance_time"), open(c, "wake", 800_010));
         v.setOnClickPendingIntent(id(c, "glance_mt5"), open(c, "home", 800_011));
 
-        String alarm = Glance.alarm(Briefing.nextAlarm(c));
+        String alarm = Glance.alarm(Radio.nextRing(c));
         int shown = alarm.isEmpty() ? View.GONE : View.VISIBLE;
         v.setViewVisibility(id(c, "glance_alarm_icon"), shown);
         v.setViewVisibility(id(c, "glance_alarm"), shown);

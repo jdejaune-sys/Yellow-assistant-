@@ -1463,11 +1463,9 @@ function briefingCard(p) {
     put(
       c,
       "p",
-      info.wake
-        ? info.alarm
-          ? "Au réveil du téléphone : " + when(info.alarm) + "."
-          : "Au réveil du téléphone. Aucun réveil programmé : envoi à " + hh(time) + "."
-        : "Chaque jour à " + hh(time) + " : météo, rendez-vous, mails, priorités, MT5 et santé.",
+      info.alarm
+        ? "Au réveil Yellow : " + when(info.alarm) + "."
+        : "Au réveil Yellow. Aucun réveil Yellow programmé : envoi à " + hh(time) + ".",
     );
     put(
       c,
@@ -1490,36 +1488,22 @@ function briefingCard(p) {
 function briefingSettings() {
   const info = briefingInfo();
   const current = info.time ?? Device.briefingTime();
-  let wake = current ? !!info.wake : true;
   const f = openBox("Briefing du matin");
-  put(f, "p", "Quand envoyer le briefing ?", "muted");
-  const seg = put(f, "div", "", "segmented");
-  const help = put(f, "small", "", "muted");
-  const time = field(f, "Heure", current || "07:30", "time");
-  const show = () => {
-    seg.replaceChildren();
-    for (const [v, l] of [
-      [true, "Au réveil"],
-      [false, "À heure fixe"],
-    ])
-      btn(
-        seg,
-        l,
-        () => {
-          wake = v;
-          show();
-        },
-        wake === v ? "active" : "",
-      );
-    time.parentNode.firstChild.textContent = wake ? "Heure s’il n’y a pas de réveil" : "Heure";
-    help.textContent = wake
-      ? "Le briefing part à l’heure du prochain réveil de l’application Horloge" +
-        (info.alarm ? " (" + when(info.alarm) + ")" : "") +
-        ". Yellow relève mails, MT5 et santé 20 minutes avant pour qu’il soit à jour."
-      : "Yellow relève mails, MT5 et santé 20 minutes avant l’heure choisie.";
-  };
-  show();
-  put(f, "small", "Android peut décaler légèrement l’envoi pour économiser la batterie.", "muted");
+  put(
+    f,
+    "p",
+    "Le briefing part quand ton réveil Yellow du matin sonne" +
+      (info.alarm ? " (" + when(info.alarm) + ")" : "") +
+      ". Yellow relève mails, MT5 et santé 20 minutes avant pour qu’il soit à jour.",
+    "muted",
+  );
+  const time = field(f, "Heure s’il n’y a pas de réveil Yellow", current || "07:30", "time");
+  put(
+    f,
+    "small",
+    "Android peut décaler légèrement l’envoi de secours pour économiser la batterie.",
+    "muted",
+  );
   const a = put(f, "div", "", "actions");
   btn(
     a,
@@ -1528,9 +1512,9 @@ function briefingSettings() {
       const [h, m] = time.value.split(":").map(Number);
       if (!(h >= 0 && h < 24)) return time.focus();
       sendSnapshot();
-      Device.briefingSet(h, m || 0, wake);
+      Device.briefingSet(h, m || 0, true);
       finish();
-      toast(wake ? "Briefing programmé au réveil" : "Briefing programmé");
+      toast("Briefing programmé au réveil Yellow");
     },
     "primary",
   );
@@ -1552,23 +1536,8 @@ const WEEK = [
   [1, "D", "dimanche"],
 ];
 function alarmPage() {
-  const info = briefingInfo();
-  const c = card("Réveil", "hero", "alarm", "var(--orange)");
-  const k = put(c, "div", "", "kpi");
-  put(k, "small", "Prochain réveil");
-  put(k, "strong", info.alarm ? hh(hour(info.alarm)) : "Aucun");
-  if (info.alarm) put(c, "p", when(info.alarm)[0].toUpperCase() + when(info.alarm).slice(1));
-  const a = put(c, "div", "", "actions");
-  ibtn(a, "plus", "Créer un réveil", alarmForm, "primary");
-  ibtn(a, "alarm", "Mes réveils", () => Device.showAlarms());
-  put(
-    c,
-    "small",
-    "« Créer un réveil » l’ajoute à l’application Horloge. Le réveil Yellow, ci-dessous, peut en plus lancer les actualités quand tu l’arrêtes.",
-    "muted foot",
-  );
-  newsCard();
   wakeCard();
+  newsCard();
   weatherCard();
   routineCard();
   briefingCard(card("Briefing au réveil", "", "bell", "var(--accent-ink)"));
@@ -1592,8 +1561,7 @@ function wakeInfo() {
     return {};
   }
 }
-// Actualités à l’arrêt du réveil : la source (journal d’Europe 1 par défaut) et la routine
-// Samsung qui ouvre « Journal du réveil » quand l’alarme de l’Horloge est arrêtée.
+// Actualités à l’arrêt du réveil Yellow : la source (journal d’Europe 1 par défaut).
 function newsCard() {
   const w = wakeInfo();
   const c = card("Actualités à l’arrêt du réveil", "", "headphones", "var(--green)");
@@ -1613,31 +1581,6 @@ function newsCard() {
   const a = put(c, "div", "", "actions");
   btn(a, "Changer d’émission", () => newsForm("card"));
   btn(a, "Arrêter la lecture", () => Device.newsStop(), "text");
-  const enabled = !!Device.wakeNewsEnabled?.();
-  const activate = field(c, " Avec mon réveil Samsung (Horloge)", enabled, "checkbox");
-  activate.onchange = () => {
-    Device.setWakeNews(activate.checked);
-    render();
-  };
-  if (enabled) {
-    put(
-      c,
-      "p",
-      "Une seule fois dans Modes et routines, choisis l’arrêt de ton alarme du matin comme condition. Dans « Ouvrir une application », sélectionne « Journal du réveil ».",
-    );
-    btn(
-      put(c, "div", "", "actions"),
-      "Ouvrir Modes et routines",
-      () => Device.openRoutines(),
-      "primary",
-    );
-  }
-  put(
-    c,
-    "small",
-    "Sans routine Samsung, le réveil Yellow ci-dessous lance aussi ces actualités quand tu l’arrêtes.",
-    "muted foot",
-  );
 }
 // Réveils Yellow : plusieurs (semaine, week-end…), chacun avec ses jours, ses actualités et sa
 // durée de répétition. Android ne programme que le plus proche (Radio.java).
@@ -1645,22 +1588,22 @@ const SNOOZES = [5, 9, 10, 15, 20, 30];
 function wakeCard() {
   const w = wakeInfo();
   const list = w.alarms || [];
-  const c = card("Réveils Yellow · actualités", "", "alarm", "var(--orange)");
+  const c = card("Réveils Yellow", "hero", "alarm", "var(--orange)");
   c.id = "wake";
+  // Prochaine sonnerie (répétition en cours comprise).
+  const next = w.snooze > Date.now() && (!w.next || w.snooze < w.next) ? w.snooze : w.next;
+  const k = put(c, "div", "", "kpi");
+  put(k, "small", "Prochain réveil");
+  put(k, "strong", next ? hh(hour(next)) : "Aucun");
+  if (next) put(c, "p", when(next)[0].toUpperCase() + when(next).slice(1), "muted");
   if (!list.length) {
     put(
       c,
       "p",
-      "Yellow sonne lui-même et, quand tu l’arrêtes, lance les actualités du jour : le journal d’Europe 1, de France Inter…",
+      "Yellow sonne lui-même, envoie le briefing du matin et, quand tu l’arrêtes, lance les actualités du jour : le journal d’Europe 1, de France Inter…",
     );
     const a = put(c, "div", "", "actions");
     ibtn(a, "plus", "Programmer le réveil Yellow", () => wakeForm(null, w), "primary");
-    put(
-      c,
-      "small",
-      "Ou garde l’Horloge Samsung et coche « Avec mon réveil Samsung » ci-dessus.",
-      "muted foot",
-    );
     return;
   }
   for (const x of list) {
@@ -2013,38 +1956,6 @@ function newsChecked(t, json) {
   );
   btn(b, "Écouter", () => toast(Device.newsPlay(r.feed, name) || "Lecture du dernier épisode…"));
   btn(b, "Autre émission", () => newsForm(), "text");
-}
-function alarmForm() {
-  const f = openBox("Nouveau réveil");
-  const time = field(f, "Heure", "07:00", "time");
-  put(f, "p", "Répéter", "muted");
-  const days = dayPicker(
-    f,
-    [],
-    [
-      ["En semaine", [2, 3, 4, 5, 6]],
-      ["Tous les jours", [1, 2, 3, 4, 5, 6, 7]],
-      ["Une seule fois", []],
-    ],
-  );
-  const label = field(f, "Nom (facultatif)", "");
-  label.placeholder = "Réveil";
-  put(f, "small", "Le réveil est créé dans l’application Horloge du téléphone.", "muted");
-  const a = put(f, "div", "", "actions");
-  btn(
-    a,
-    "Créer le réveil",
-    () => {
-      const [h, m] = time.value.split(":").map(Number);
-      if (!(h >= 0 && h < 24)) return time.focus();
-      const error = Device.setAlarm(h, m || 0, JSON.stringify([...days]), label.value.trim());
-      if (error) return toast(error);
-      finish();
-      toast("Réveil créé pour " + hh(time.value));
-    },
-    "primary",
-  );
-  btn(a, "Annuler", closeBox, "text");
 }
 // Météo (Open-Meteo, relevée par Android) : la ville choisie, aujourd’hui et 1 ou 2 semaines.
 const WMO = {
@@ -4050,6 +3961,24 @@ function chronoPage() {
   if (chronoMode === "Minuteur") timerCard(c);
   else stopwatchCard(c);
 }
+// Écart entre deux tours : « +1,23 s », « −0,45 s », « +1:02,30 » au-delà d’une minute.
+function gapText(ms) {
+  const sign = ms > 0 ? "+" : ms < 0 ? "−" : "±",
+    a = Math.abs(ms);
+  return (
+    sign +
+    (a >= 60000 ? clockText(a).replace(/^0/, "") : (a / 1000).toFixed(2).replace(".", ",") + " s")
+  );
+}
+// Tours et splits copiés en texte (un tour par ligne).
+function copyLaps(marks) {
+  const lines = marks.map((v, i) => {
+    const t = v - (i ? marks[i - 1] : 0);
+    return "Tour " + (i + 1) + " · " + clockText(t) + " · split " + clockText(v);
+  });
+  Device.copy(lines.join("\n"));
+  toast("Temps copiés");
+}
 function stopwatchCard(c) {
   const s = chronoState();
   const t = put(c, "strong", clockText(chronoElapsed(s)), "chrono-time");
@@ -4081,25 +4010,44 @@ function stopwatchCard(c) {
       () => chronoSave({ start: Date.now(), acc: 0, laps: [] }),
       "primary",
     );
-  let lap = null;
+  // Tours : temps du tour, écart avec le tour précédent et split (temps cumulé au tour).
+  let lap = null,
+    split = null;
   if (s.laps.length) {
     const box = put(c, "div", "", "chrono-laps");
-    const splits = s.laps.map((v, i) => v - (i ? s.laps[i - 1] : 0));
-    const many = splits.length > 1,
-      best = Math.min(...splits),
-      worst = Math.max(...splits);
-    const cur = put(box, "div", "", "chrono-lap");
-    put(cur, "span", "Tour " + (s.laps.length + 1));
-    lap = put(cur, "span", clockText(chronoElapsed(s) - s.laps.at(-1)));
-    put(cur, "small", "en cours", "muted");
-    for (let i = splits.length - 1; i >= 0; i--) {
-      const mark =
-        many && splits[i] === best ? " best" : many && splits[i] === worst ? " worst" : "";
-      const r = put(box, "div", "", "chrono-lap" + mark);
-      put(r, "span", "Tour " + (i + 1));
-      put(r, "span", clockText(splits[i]));
-      put(r, "small", clockText(s.laps[i]), "muted");
+    box.setAttribute("role", "table");
+    const laps = s.laps.map((v, i) => v - (i ? s.laps[i - 1] : 0));
+    const many = laps.length > 1,
+      best = Math.min(...laps),
+      worst = Math.max(...laps);
+    const row = (cls, cells) => {
+      const r = put(box, "div", "", "chrono-lap" + cls);
+      r.setAttribute("role", "row");
+      return cells.map(([text, k]) => {
+        const x = put(r, "span", text, k || "");
+        x.setAttribute("role", cls === " head" ? "columnheader" : "cell");
+        return x;
+      });
+    };
+    row(" head", [["Tour"], ["Temps du tour"], ["Écart"], ["Split"]]);
+    const e = chronoElapsed(s);
+    [, lap, , split] = row("", [
+      ["Tour " + (s.laps.length + 1)],
+      [clockText(e - s.laps.at(-1))],
+      ["en cours", "muted"],
+      [clockText(e), "muted"],
+    ]);
+    for (let i = laps.length - 1; i >= 0; i--) {
+      const mark = many && laps[i] === best ? " best" : many && laps[i] === worst ? " worst" : "";
+      const d = i ? laps[i] - laps[i - 1] : null;
+      row(mark, [
+        ["Tour " + (i + 1)],
+        [clockText(laps[i])],
+        [d == null ? "–" : gapText(d), d > 0 ? "slower" : d < 0 ? "faster" : ""],
+        [clockText(s.laps[i])],
+      ]);
     }
+    btn(c, "Copier les temps", () => copyLaps(s.laps), "text");
   }
   if (!s.start) return;
   const step = () => {
@@ -4107,6 +4055,7 @@ function stopwatchCard(c) {
     const e = chronoElapsed(s);
     t.textContent = clockText(e);
     if (lap) lap.textContent = clockText(e - s.laps.at(-1));
+    if (split) split.textContent = clockText(e);
     chronoFrame = requestAnimationFrame(step);
   };
   chronoFrame = requestAnimationFrame(step);
@@ -4378,6 +4327,14 @@ function render() {
   advanceRepeats();
   accts = accounts();
   $("root").replaceChildren();
+  // Onglet Réveil : fond jaune léger, barre d’état assortie.
+  const wakeTab = sub === "Réveil";
+  if (document.documentElement.classList.contains("wake-tab") !== wakeTab) {
+    document.documentElement.classList.toggle("wake-tab", wakeTab);
+    try {
+      Device.statusColor?.(wakeTab ? "#fff6d9" : "#f4f4f6");
+    } catch {}
+  }
   $("filter").replaceChildren();
   $("nav").replaceChildren();
   $("back").replaceChildren();

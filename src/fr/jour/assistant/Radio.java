@@ -307,6 +307,23 @@ final class Radio {
             // réveils exacts refusés dans les réglages : la page le signale
             p.edit().putLong("next", 0).commit();
         }
+        // Le briefing, la lecture de la santé et le widget suivent le réveil Yellow.
+        Briefing.schedule(c);
+        Morning.schedule(c);
+        QuickAdd.refresh(c);
+    }
+
+    /** Prochaine sonnerie d'un réveil Yellow activé (hors répétition), ou 0. */
+    static long nextAlarm(Context c) {
+        long[] when = new long[1];
+        return Alarms.next(parse(alarms(c)), System.currentTimeMillis(), when) < 0 ? 0 : when[0];
+    }
+
+    /** Prochaine sonnerie, répétition en cours comprise (affichée sur le widget), ou 0. */
+    static long nextRing(Context c) {
+        long next = nextAlarm(c), snooze = prefs(c).getLong("snooze", 0);
+        if (snooze <= System.currentTimeMillis()) return next;
+        return next == 0 ? snooze : Math.min(next, snooze);
     }
 
     /** Après la sonnerie : un réveil unique se désactive, un réveil répété passe au suivant. */
