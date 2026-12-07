@@ -1277,6 +1277,7 @@ function v10Card(c, r) {
   if (accts.v10.error) put(c, "p", accts.v10.error, "warn");
   else if (Date.now() - r.t * 1000 > 3 * 3600000)
     put(c, "p", "Tableau non relevé depuis plus de 3 h.", "warn");
+  put(c, "small", mt5Age(), "muted").id = "mt5-age";
   if (!mt5Details(c)) return;
   if (r.pos > 0 && r.dayLiveText) put(c, "p", "Jour + latent : " + r.dayLiveText, "live");
   const g = put(c, "div", "", "stats");
@@ -1320,6 +1321,7 @@ function mt5Card() {
         "Aucun bilan depuis plus de 3 h : vérifie que MetaTrader 5 tourne avec YellowBrief.",
         "warn",
       );
+    put(c, "small", mt5Age(), "muted").id = "mt5-age";
     if (!mt5Details(c)) return;
     const g = put(c, "div", "", "stats");
     stat(g, "Solde", money(r.bal, r.cur));
@@ -4347,6 +4349,50 @@ function syncNow(quiet) {
     render();
   }
 }
+// Bilan MT5 seul, sans attendre les mails : à l’ouverture puis chaque minute, Yellow à l’écran.
+let mt5Syncing = false,
+  lastMt5 = 0,
+  mt5Token = "";
+function mt5Now() {
+  const now = Date.now();
+  if (mt5Syncing && now - lastMt5 < 90000) return;
+  if (!accts.relay?.paired && !accts.v10?.configured) return;
+  if (!Device.mt5Sync) return;
+  mt5Syncing = true;
+  lastMt5 = now;
+  mt5Token = "m" + now;
+  Device.mt5Sync(mt5Token);
+}
+// Ce que montrent la tuile et la carte MT5 (l’heure de relève mise à part).
+function mt5Shown() {
+  const r = db.metrics.MT5?.auto;
+  if (!r) return "";
+  return JSON.stringify([
+    ...[r.pos, r.open, r.openText, r.day, r.dayText, r.bal, r.balText, r.eq, r.eqText],
+    ...[r.week, r.weekText, r.dayLiveText, r.gainDay, r.dd, r.pause, hbLate(r.hbAge)],
+    Date.now() - r.t * 1000 > 3 * 3600000,
+    accts.v10?.error,
+  ]);
+}
+function mt5Age() {
+  const r = db.metrics.MT5?.auto;
+  return r ? "Mis à jour " + ago(r.t * 1000) : "";
+}
+function mt5Synced(t) {
+  if (t !== mt5Token) return;
+  mt5Syncing = false;
+  const before = mt5Shown();
+  pull();
+  accts = accounts();
+  if (mt5Shown() === before) {
+    if ($("mt5-age")) $("mt5-age").textContent = mt5Age();
+    return;
+  }
+  // Pas de redessin pendant une saisie ni volet ouvert : la page suivante l’affichera.
+  const el = document.activeElement;
+  const typing = el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
+  if (page === "Aujourd’hui" && !$("dialog").open && !typing) render();
+}
 function synced(t) {
   if (t !== syncToken) return;
   syncing = false;
@@ -5402,9 +5448,14 @@ function refresh() {
   pull();
   if (!$("dialog").open) render();
   const a = accounts();
+  if (syncing && Date.now() - lastSync > 5 * 60000) syncing = false;
   if ((a.mail.length || a.relay.paired || a.v10.configured) && Date.now() - lastSync > 5 * 60000)
     syncNow(true);
+  if (Date.now() - lastMt5 > 30000) mt5Now();
 }
+setInterval(() => {
+  if (!document.hidden && Date.now() - lastMt5 >= 60000) mt5Now();
+}, 15000);
 setTimeout(refresh, 300);
 window.addEventListener("focus", refresh);
 document.addEventListener("visibilitychange", refresh);

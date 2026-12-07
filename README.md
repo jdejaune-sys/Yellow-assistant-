@@ -8,7 +8,7 @@ Les notes regroupent les notes de texte, les listes à cocher et les post-it. Un
 
 ## Installation
 
-Télécharger depuis le téléphone le fichier `releases/Yellow-Assistant-v0.3.18.apk`, puis l’ouvrir. Android demande d’autoriser l’installation depuis le navigateur. Play Protect peut afficher « Appli inconnue » et proposer une analyse : choisir « Plus de détails » puis « Installer quand même ». La mise à jour depuis une version précédente conserve les données.
+Télécharger depuis le téléphone le fichier `releases/Yellow-Assistant-v0.3.19.apk`, puis l’ouvrir. Android demande d’autoriser l’installation depuis le navigateur. Play Protect peut afficher « Appli inconnue » et proposer une analyse : choisir « Plus de détails » puis « Installer quand même ». La mise à jour depuis une version précédente conserve les données.
 
 L’application ne déclare volontairement aucune permission d’accès aux SMS, aux notifications des autres applications ou à l’accessibilité. Play Protect bloque l’installation hors Play Store des applications qui en déclarent, ce qui arrivait à la version 0.1.0.
 
@@ -16,7 +16,7 @@ Le HTTP non chiffré n’est autorisé que pour lire le tableau ClaudeV10 sur le
 
 ## Comptes connectés
 
-Le bouton 🔗 en haut de l’accueil ouvre « Comptes ». C’est là que se relient les sources relevées automatiquement : environ toutes les 30 minutes quand le réseau est disponible, et à chaque ouverture de l’application.
+Le bouton 🔗 en haut de l’accueil ouvre « Comptes ». C’est là que se relient les sources relevées automatiquement : environ toutes les 30 minutes quand le réseau est disponible, et à chaque ouverture de l’application. Le bilan MT5 est relevé à part, sans attendre les mails : toutes les 15 minutes en arrière-plan (le plus court permis par Android), à l’ouverture puis chaque minute tant que Yellow est à l’écran.
 
 ### Boîtes mail
 
@@ -38,11 +38,11 @@ Le mot de passe est vérifié auprès du serveur, puis chiffré avec Android Key
 
 ### MetaTrader 5
 
-**Avec le tableau ClaudeV10 (recommandé)** : Comptes → MetaTrader 5 → Tableau ClaudeV10. Saisir la même adresse et le même mot de passe que dans l’application Tableau V10 (adresse Tailscale du VPS, par exemple `http://100.101.102.103:8765`), Tailscale activé sur le téléphone. Yellow se connecte comme l’application, lit la page « Trades » toutes les 30 minutes et affiche le résultat net du jour, la semaine, les positions en cours et leur latent, l’équité, le solde, le gain et le creux du jour, l’âge du heartbeat de l’EA et une éventuelle pause. Rien n’est installé sur le VPS et rien n’est modifié sur le tableau. Le mot de passe et le cookie de session sont chiffrés avec Android Keystore.
+**Avec le tableau ClaudeV10 (recommandé)** : Comptes → MetaTrader 5 → Tableau ClaudeV10. Saisir la même adresse et le même mot de passe que dans l’application Tableau V10 (adresse Tailscale du VPS, par exemple `http://100.101.102.103:8765`), Tailscale activé sur le téléphone. Yellow se connecte comme l’application, lit la page « Trades » (chaque minute Yellow ouvert, toutes les 15 minutes sinon) et affiche le résultat net du jour, la semaine, les positions en cours et leur latent, l’équité, le solde, le gain et le creux du jour, l’âge du heartbeat de l’EA et une éventuelle pause. Rien n’est installé sur le VPS et rien n’est modifié sur le tableau. Le mot de passe et le cookie de session sont chiffrés avec Android Keystore.
 
 Sur l’accueil, la tuile « MT5 · solde » affiche le solde du compte et, en dessous, les positions en cours (résultat latent en vert ou en rouge, nombre de positions). La carte MetaTrader 5 résume les positions en cours (résultat latent, nombre de positions) et les positions fermées du jour (avec la semaine ou le solde) ; « Voir le détail » affiche équité, solde, gains et creux.
 
-**Sans tableau ClaudeV10** : l’Expert Advisor `mt5/YellowBrief.mq5` envoie le bilan du compte (solde, équité, résultat du jour, latent, positions) toutes les 30 minutes et après chaque opération. Aucun identifiant MT5 n’est demandé et aucun ordre n’est passé.
+**Sans tableau ClaudeV10** : l’Expert Advisor `mt5/YellowBrief.mq5` envoie le bilan du compte (solde, équité, résultat du jour, latent, positions) toutes les 30 minutes et après chaque opération (au plus toutes les 5 minutes) : les positions affichées ont donc l’âge du dernier envoi, à réduire avec le paramètre « Fréquence d’envoi » de l’EA (10 minutes, par exemple). Aucun identifiant MT5 n’est demandé et aucun ordre n’est passé.
 
 1. Dans Yellow : Comptes → MetaTrader 5 → Relier MT5. Un code de jumelage s’affiche (bouton « Envoyer sur mon PC »).
 2. Sur le PC ou le VPS : enregistrer `YellowBrief.mq5` dans MQL5/Experts et le compiler dans MetaEditor.
@@ -94,7 +94,7 @@ La liste de courses est rangée par rayon. Yellow devine le rayon d’un nouvel 
 
 Les volets (feuilles qui montent du bas de l’écran) se ferment en les glissant vers le bas depuis leur haut, en plus du bouton Fermer et du retour Android.
 
-Le widget « Yellow · Heure, MT5 et ajout rapide » (écran d’accueil, 4 × 2 cases, fond transparent) affiche l’heure (à la taille que permet le widget), la date, la prochaine alarme du téléphone (Horloge ou réveil Yellow), le solde MT5, le PNL total clôturé du jour (même calcul que la carte MetaTrader 5, panier compris) et les scores de sommeil et d’énergie (Health Connect, sinon la saisie manuelle de moins de 36 h), mis à jour par la relève de fond toutes les 30 minutes environ et à chaque changement d’alarme. Un widget déjà posé sur une seule ligne s’agrandit par appui long → Redimensionner. Le widget et l’appui long sur l’icône donnent aussi accès à quatre actions : nouvelle tâche, dictée, courses et note rapide.
+Le widget « Yellow · Heure, MT5 et ajout rapide » (écran d’accueil, 4 × 2 cases, fond transparent) affiche l’heure (à la taille que permet le widget), la date, la prochaine alarme du téléphone (Horloge ou réveil Yellow), le solde MT5, le PNL total clôturé du jour (même calcul que la carte MetaTrader 5, panier compris) et les scores de sommeil et d’énergie (Health Connect, sinon la saisie manuelle de moins de 36 h), mis à jour par la relève MT5 (toutes les 15 minutes environ, chaque minute Yellow ouvert) et à chaque changement d’alarme. Un widget déjà posé sur une seule ligne s’agrandit par appui long → Redimensionner. Le widget et l’appui long sur l’icône donnent aussi accès à quatre actions : nouvelle tâche, dictée, courses et note rapide.
 
 Les notes acceptent texte, cases, dessins, écriture manuscrite et images. Les post-it s’affichent en entier dans Notes, cases cochables sans les ouvrir. Les documents importés sont copiés dans le stockage privé de l’application et ouverts avec un lecteur du téléphone. Le coffre utilise AES-GCM et une clé Android Keystore soumise à l’authentification de l’appareil. Il est lié au téléphone, sans mécanisme de récupération ni audit indépendant. Les statistiques d’utilisation nécessitent l’accès Android correspondant.
 

@@ -82,6 +82,7 @@ window.Device = {
   relayReset: () => { window.calls.push(["relayReset"]); mock.paired = false; mock.report = null; },
   mt5: () => JSON.stringify(mock.v10.configured ? mock.v10.report : mock.report),
   widgetSet: rec("widgetSet"),
+  mt5Sync: (t) => { window.calls.push(["mt5Sync"]); if (mock.v10.configured && mock.v10next) { mock.v10.report = mock.v10next; mock.v10next = null; } setTimeout(() => mt5Synced(t), 20); },
   share: rec("share"), copy: rec("copy"), openLink: rec("openLink"), healthSettings: rec("healthSettings"),
   healthAsk: () => { window.calls.push(["healthAsk"]); mock.granted = 7; mock.health = mock.sample; setTimeout(() => healthReady("", ""), 20); },
   health: () => JSON.stringify(mock.health),
@@ -455,6 +456,13 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   await inDialog("Enregistrer");
   const wid = JSON.parse((await calls()).filter((x) => x[0] === "widgetSet").pop()[1]);
   check("Widget : PNL du panier transmis " + JSON.stringify(wid), wid.basket.amount === -12.5 && /^\d{4}-\d{2}-\d{2}$/.test(wid.basket.date) && wid.separate === false && (await page.locator("#mt5").textContent()).includes("+945,50 $"));
+  await page.evaluate(() => { mock.v10next = { ...mock.v10report(), t: Math.floor(Date.now() / 1000) + 5, pos: 3, openText: "+310 $", open: 310 }; lastMt5 = 0; mt5Syncing = false; mt5Now(); });
+  await page.waitForTimeout(200);
+  const tileLive = (await page.locator(".tile", { hasText: "MT5" }).textContent()).replace(/\s/g, " ");
+  check("MT5 : positions relevées seules et affichées " + tileLive, (await calls()).some((x) => x[0] === "mt5Sync") && tileLive.includes("En cours +310 $ · 3 pos.") && (await page.textContent("#mt5-age")).startsWith("Mis à jour"));
+  await page.evaluate(() => { lastMt5 = 0; mt5Now(); });
+  await page.waitForTimeout(200);
+  check("MT5 : relève sans changement, page gardée", (await page.locator(".tile", { hasText: "MT5" }).textContent()).includes("3 pos."));
   await page.evaluate(() => go("Comptes"));
   check("Comptes : tableau relié", (await page.locator("section", { hasText: "MetaTrader 5" }).textContent()).includes("http://100.101.102.103:8765"));
   await page.evaluate(() => go("Aujourd’hui"));

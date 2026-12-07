@@ -1414,6 +1414,17 @@ public class Main extends Activity {
             return Mail.since(Main.this, since);
         }
 
+        /** Relève le bilan MT5 seul (rapide) ; la page reçoit mt5Synced(token). */
+        @JavascriptInterface
+        public void mt5Sync(String token) {
+            new Thread(
+                            () -> {
+                                Sync.mt5(Main.this);
+                                js("mt5Synced(" + quote(token) + ")");
+                            })
+                    .start();
+        }
+
         /** Relève tout maintenant ; la page reçoit synced(token). */
         @JavascriptInterface
         public void sync(String token) {
