@@ -497,6 +497,17 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   await page.evaluate(() => { db.metrics.MT5.auto = { ...db.metrics.MT5.auto, acctNote: "solde inconnu à minuit" }; render(); });
   check("Suivi du solde interrompu à minuit signalé", (await page.textContent("#mt5 .recap-hint")).includes("ne suivait pas le solde à minuit"));
   await page.evaluate(() => { const a = db.metrics.MT5.auto; delete a.acctTracked; delete a.acctNote; render(); });
+  // Relevé du tableau vieux de 2 h (relève bloquée ou Tailscale coupé) : signalé, avec « Relever ».
+  await page.evaluate(() => { db.metrics.MT5.auto.t -= 7200; render(); });
+  const late = (await page.textContent("#mt5 .late")).replace(/\s/g, " ");
+  check("Tableau relevé il y a 2 h : chiffres signalés anciens " + late, late.includes("relevés il y a 2 h : peut-être dépassés") && (await page.locator("#mt5 .late button", { hasText: "Relever" }).count()) === 1);
+  const syncsBefore = (await calls()).filter((x) => x[0] === "mt5Sync").length;
+  await page.locator("#mt5 .late button", { hasText: "Relever" }).click();
+  await page.waitForTimeout(150);
+  check("Relever : relève du tableau relancée", (await calls()).filter((x) => x[0] === "mt5Sync").length === syncsBefore + 1 && (await page.textContent("#status")).includes("Relève du tableau"));
+  await page.screenshot({ path: OUT + "/mt5-ancien.png" });
+  await page.evaluate(() => { db.metrics.MT5.auto.t += 7200; render(); });
+  check("Relevé récent : plus d'alerte", (await page.locator("#mt5 .late").count()) === 0);
   const wid = JSON.parse((await calls()).filter((x) => x[0] === "widgetSet").pop()[1]);
   check("Widget : plus de PNL du panier transmis " + JSON.stringify(wid), !("basket" in wid) && wid.separate === false);
   check("Tailscale : raccourci dans le titre de la carte MT5", (await page.locator("#mt5 h2 button.ts").count()) === 1 && (await page.getAttribute("#mt5 h2 button.ts", "aria-label")) === "Relancer la connexion Tailscale");

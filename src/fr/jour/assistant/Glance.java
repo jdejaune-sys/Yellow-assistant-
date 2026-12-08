@@ -6,24 +6,25 @@ import java.util.Locale;
 import java.util.TimeZone;
 
 /**
- * Textes du widget : prochaine alarme, solde MT5 et PNL total clôturé du jour, sans dépendance
- * Android ni org.json (testés hors appareil par ConnectTest). Le PNL total suit la même règle que
- * mt5Totals() dans app.js : toute modification doit être faite des deux côtés.
+ * Textes du widget : prochaine alarme, solde MT5 et positions en cours (résultat latent), sans
+ * dépendance Android ni org.json (testés hors appareil par ConnectTest).
  */
 final class Glance {
     private Glance() {}
 
     /**
-     * PNL total du jour, sa devise et l'heure (secondes) du plus ancien bilan utilisé ; total NaN :
-     * inconnu ou en attente du panier.
+     * Positions en cours : résultat latent, nombre de positions, devise et heure (secondes) du
+     * bilan ; open NaN : inconnu.
      */
-    static final class Pnl {
-        final double total;
+    static final class Live {
+        final double open;
+        final int pos;
         final String cur;
         final long t;
 
-        Pnl(double total, String cur, long t) {
-            this.total = total;
+        Live(double open, int pos, String cur, long t) {
+            this.open = open;
+            this.pos = pos;
             this.cur = cur == null ? "" : cur;
             this.t = t;
         }
@@ -72,32 +73,26 @@ final class Glance {
     }
 
     /**
-     * PNL total clôturé du jour, sur le compte entier. Avec ClaudeV10 : le « Compte du jour » du
-     * tableau (acctDay, bilan YellowBrief lu sur le VPS), sinon YellowBrief reçu par ntfy le même
-     * jour (compte commun, ou panier seul + V10 si separate). Sans ClaudeV10 : le résultat du jour
-     * de YellowBrief. day : NaN si absent ; t en secondes, 0 si absent.
+     * Positions en cours du widget, du même bilan que le solde (Glance.balance) : les deux comptes
+     * additionnés si YellowBrief lit un autre compte (separate), sinon le bilan le plus récent.
+     * Un bilan du tableau sans positions vaut 0 (la carte « En cours » n'y est pas).
      */
-    static Pnl total(
-            double v10Day,
+    static Live live(
+            double v10Open,
+            int v10Pos,
             long v10T,
             String v10Cur,
-            double acctDay,
-            double relayDay,
+            double relayOpen,
+            int relayPos,
             long relayT,
             String relayCur,
             boolean separate) {
-        boolean relay = valid(relayDay, relayT);
-        if (!valid(v10Day, v10T))
-            return relay ? new Pnl(relayDay, relayCur, relayT) : new Pnl(Double.NaN, relayCur, 0);
-        if (!Double.isNaN(acctDay) && !Double.isInfinite(acctDay)) return new Pnl(acctDay, v10Cur, v10T);
-        String day = tradingDay(v10T);
-        if (relay
-                && tradingDay(relayT).equals(day)
-                && ("USD".equals(relayCur) || "$".equals(relayCur)))
-            return separate
-                    ? new Pnl(relayDay + v10Day, relayCur, Math.min(relayT, v10T))
-                    : new Pnl(relayDay, relayCur, relayT);
-        return new Pnl(Double.NaN, v10Cur, v10T);
+        boolean v = valid(v10Open, v10T), r = valid(relayOpen, relayT);
+        if (v && r && separate)
+            return new Live(v10Open + relayOpen, v10Pos + relayPos, v10Cur, Math.min(v10T, relayT));
+        if (v && (!r || v10T >= relayT)) return new Live(v10Open, v10Pos, v10Cur, v10T);
+        if (r) return new Live(relayOpen, relayPos, relayCur, relayT);
+        return new Live(Double.NaN, 0, v10T > 0 ? v10Cur : relayCur, Math.max(v10T, relayT));
     }
 
     /**
@@ -133,6 +128,11 @@ final class Glance {
         return (v > 0 ? "+" : v < 0 ? "−" : "") + money(Math.abs(v), cur);
     }
 
+    /** Montant signé du widget : sans centimes à partir de 1 000 (+1 247 $), pour tenir sur la ligne. */
+    static String signedShort(double v, String cur) {
+        return (v > 0 ? "+" : v < 0 ? "−" : "") + balanceText(Math.abs(v), cur);
+    }
+
     /** Jour abrégé du bilan s'il ne date pas du jour de bourse en cours (« ven. »), sinon "". */
     static String staleDay(long reportSeconds, long nowMs) {
         if (reportSeconds <= 0 || tradingDay(reportSeconds).equals(tradingDay(nowMs / 1000L)))
@@ -144,15 +144,23 @@ final class Glance {
     static final long LATE_MS = 20 * 60 * 1000L;
 
     /**
-     * Libellé du PNL sur le widget : « PNL total », « PNL ven. » (autre jour de bourse) ou
-     * « PNL 14:05 » (bilan de plus de 20 minutes, heure du téléphone).
+     * Libellé des positions en cours sur le widget : « En cours », « En cours ven. » (autre jour
+     * de bourse) ou « En cours 14:05 » (bilan de plus de 20 minutes, heure du téléphone).
      */
-    static String pnlLabel(long reportSeconds, long nowMs) {
+    static String liveLabel(long reportSeconds, long nowMs) {
         String stale = staleDay(reportSeconds, nowMs);
-        if (!stale.isEmpty()) return "PNL " + stale;
+        if (!stale.isEmpty()) return "En cours " + stale;
         if (reportSeconds > 0 && nowMs - reportSeconds * 1000L > LATE_MS)
-            return "PNL " + new SimpleDateFormat("HH:mm", Locale.FRANCE).format(new Date(reportSeconds * 1000L));
-        return "PNL total";
+            return "En cours "
+                    + new SimpleDateFormat("HH:mm", Locale.FRANCE).format(new Date(reportSeconds * 1000L));
+        return "En cours";
+    }
+
+    /** Valeur des positions en cours : « +247,50 $ », « aucune » ou « – » (inconnu). */
+    static String liveText(Live l) {
+        if (Double.isNaN(l.open)) return "–";
+        if (l.pos <= 0 && Math.abs(l.open) < 0.005) return "aucune";
+        return signedShort(l.open, l.cur);
     }
 
     /**

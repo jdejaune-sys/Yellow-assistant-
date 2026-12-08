@@ -18,6 +18,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.json.JSONException;
@@ -43,6 +45,23 @@ final class V10 {
 
     static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    /**
+     * Une relève à la fois. Verrou avec attente bornée plutôt que synchronized : une relève restée
+     * bloquée (réseau, Tailscale qui se reconnecte) ne fige plus les suivantes sans le dire.
+     */
+    private static final ReentrantLock LOCK = new ReentrantLock();
+    private static final long WAIT_MS = 30000;
+    static final String BUSY = "Relève précédente du tableau sans réponse : vérifie Tailscale";
+
+    private static boolean acquire() {
+        try {
+            return LOCK.tryLock(WAIT_MS, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
     }
 
     static boolean configured(Context c) {
@@ -82,7 +101,8 @@ final class V10 {
     }
 
     /** Vérifie l'adresse et le mot de passe puis les enregistre. Renvoie "" ou une erreur lisible. */
-    static synchronized String connect(Context c, String address, String password) {
+    static String connect(Context c, String address, String password) {
+        if (!acquire()) return BUSY;
         try {
             String base = normalize(address);
             if (password == null || password.isEmpty()) return "Indique le mot de passe du tableau";
@@ -99,19 +119,38 @@ final class V10 {
             return e.getMessage();
         } catch (Exception e) {
             return explain(e);
+        } finally {
+            LOCK.unlock();
         }
     }
 
-    static synchronized void remove(Context c) {
-        Secrets.remove(c, "v10");
-        Secrets.remove(c, "v10c");
-        prefs(c).edit().clear().commit();
+    static void remove(Context c) {
+        boolean locked = acquire();
+        try {
+            Secrets.remove(c, "v10");
+            Secrets.remove(c, "v10c");
+            prefs(c).edit().clear().commit();
+        } finally {
+            if (locked) LOCK.unlock();
+        }
     }
 
     /** Relève le bilan ; l'erreur éventuelle est gardée pour la page Comptes. */
-    static synchronized boolean poll(Context c) {
+    static boolean poll(Context c) {
         if (!configured(c)) return false;
         SharedPreferences p = prefs(c);
+        if (!acquire()) {
+            p.edit().putString("error", BUSY).putLong("checked", System.currentTimeMillis()).commit();
+            return false;
+        }
+        try {
+            return pollLocked(c, p);
+        } finally {
+            LOCK.unlock();
+        }
+    }
+
+    private static boolean pollLocked(Context c, SharedPreferences p) {
         String base = p.getString("address", "");
         try {
             String cookie = Secrets.get(c, "v10c");

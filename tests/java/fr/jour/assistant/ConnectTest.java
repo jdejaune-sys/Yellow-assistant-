@@ -440,21 +440,23 @@ public class ConnectTest {
                         && Glance.serverOffset(1772953200000L) == 3
                         && Glance.serverOffset(1793512740000L) == 3
                         && Glance.serverOffset(1793512800000L) == 2);
-        Glance.Pnl p = Glance.total(nan, 0, "", nan, 120.5, fri, "USD", false);
-        check("Widget : YellowBrief seul", p.total == 120.5 && p.cur.equals("USD") && p.t == fri);
-        p = Glance.total(958, fri, "$", 1180.4, 1000, 1796400000L, "USD", false);
-        check("Widget : PNL total du compte lu sur le tableau, avant le relais", p.total == 1180.4 && p.cur.equals("$") && p.t == fri);
-        p = Glance.total(958, fri, "$", nan, 1000, 1796400000L, "USD", false);
-        check("Widget : compte commun au panier et à V10, daté du bilan YellowBrief",
-                p.total == 1000 && p.t == 1796400000L);
-        p = Glance.total(958, fri, "$", nan, 40, 1796400000L, "$", true);
-        check("Widget : panier seul + V10", p.total == 998 && p.t == 1796400000L);
-        p = Glance.total(958, fri, "$", nan, 40, 1796328000L, "USD", false);
-        check("Widget : bilan YellowBrief de la veille, total inconnu (pas le seul V10)", Double.isNaN(p.total) && p.cur.equals("$"));
-        p = Glance.total(958, fri, "$", nan, 40, 1796400000L, "EUR", false);
-        check("Widget : autre devise, total inconnu", Double.isNaN(p.total));
-        p = Glance.total(nan, 0, "", nan, nan, 0, "", false);
-        check("Widget : aucun bilan", Double.isNaN(p.total));
+        Glance.Live l = Glance.live(247, 2, fri, "$", nan, 0, 0, "", false);
+        check("Widget : positions en cours du tableau", l.open == 247 && l.pos == 2 && l.cur.equals("$") && l.t == fri);
+        String lt = Glance.liveText(l).replaceAll("[\u00a0\u202f]", " ");
+        check("Widget : positions en cours en dollars " + lt, lt.equals("+247,00 $"));
+        l = Glance.live(-1247.4, 3, fri, "$", nan, 0, 0, "", false);
+        lt = Glance.liveText(l).replaceAll("[\u00a0\u202f]", " ");
+        check("Widget : perte latente sans centimes dès 1 000 " + lt, lt.equals("\u22121 247 $"));
+        check("Widget : aucune position", Glance.liveText(Glance.live(0, 0, fri, "$", nan, 0, 0, "", false)).equals("aucune"));
+        check("Widget : positions inconnues", Glance.liveText(Glance.live(nan, 0, 0, "", nan, 0, 0, "", false)).equals("\u2013"));
+        l = Glance.live(247, 2, fri, "$", 30, 1, fri + 60, "USD", false);
+        check("Widget : même compte, bilan le plus récent", l.open == 30 && l.pos == 1 && l.cur.equals("USD"));
+        l = Glance.live(247, 2, fri + 60, "$", 30, 1, fri, "USD", false);
+        check("Widget : même compte, tableau plus récent", l.open == 247 && l.t == fri + 60);
+        l = Glance.live(247, 2, fri, "$", 30, 1, fri + 60, "USD", true);
+        check("Widget : panier sur un autre compte, positions additionnées", l.open == 277 && l.pos == 3 && l.t == fri);
+        l = Glance.live(nan, 0, 0, "", -12.5, 1, fri, "USD", false);
+        check("Widget : YellowBrief seul", l.open == -12.5 && l.cur.equals("USD"));
         check("Widget : heure à la taille du widget " + Glance.clockSize(340, 160) + " / " + Glance.clockSize(250, 100) + " / " + Glance.clockSize(400, 400),
                 Glance.clockSize(0, 0) == 56f
                         && Glance.clockSize(340, 160) > 55 && Glance.clockSize(340, 160) < 66
@@ -484,10 +486,10 @@ public class ConnectTest {
             TimeZone.setDefault(TimeZone.getTimeZone("Europe/Paris"));
             check("Widget : prochaine alarme " + Glance.alarm(1796621400000L),
                     Glance.alarm(1796621400000L).equals("lun. 06:30") && Glance.alarm(0).isEmpty());
-            check("Widget : PNL daté s'il a plus de 20 min " + Glance.pnlLabel(fri, fri * 1000L + 1800000L),
-                    Glance.pnlLabel(fri, fri * 1000L + 300000L).equals("PNL total")
-                            && Glance.pnlLabel(fri, fri * 1000L + 1800000L).equals("PNL 21:00")
-                            && Glance.pnlLabel(fri, 1796630400000L).equals("PNL ven."));
+            check("Widget : positions en cours datées après 20 min " + Glance.liveLabel(fri, fri * 1000L + 1800000L),
+                    Glance.liveLabel(fri, fri * 1000L + 300000L).equals("En cours")
+                            && Glance.liveLabel(fri, fri * 1000L + 1800000L).equals("En cours 21:00")
+                            && Glance.liveLabel(fri, 1796630400000L).equals("En cours ven."));
         } finally {
             TimeZone.setDefault(saved);
         }

@@ -23,8 +23,8 @@ import org.json.JSONObject;
 
 /**
  * Widget d'écran d'accueil, sur fond transparent : l'heure, la date et la prochaine alarme, le
- * solde MT5, le PNL total clôturé du jour et les scores de sommeil et d'énergie, puis l'ajout
- * rapide (tâche, dictée, courses, note). Mis à jour par la relève de fond, la lecture de la
+ * solde MT5, le résultat des positions en cours et les scores de sommeil et d'énergie, puis
+ * l'ajout rapide (tâche, dictée, courses, note). Mis à jour par la relève de fond, la lecture de la
  * santé, le changement d'alarme et la page (compte YellowBrief sans tableau, scores saisis à la main).
  */
 public class QuickAdd extends AppWidgetProvider {
@@ -216,22 +216,24 @@ public class QuickAdd extends AppWidgetProvider {
         part(b, "MT5  ", text.isEmpty() ? "–" : text, 0);
         v.setTextViewText(balance, b);
 
-        Glance.Pnl pnl =
-                Glance.total(
-                        v10 == null ? Double.NaN : v10.optDouble("day", Double.NaN),
+        // Positions en cours : résultat latent en dollars (0 sans position : la page du tableau
+        // n'a alors pas de carte « En cours »).
+        Glance.Live live =
+                Glance.live(
+                        v10 == null ? Double.NaN : v10.optDouble("open", 0),
+                        v10 == null ? 0 : v10.optInt("pos", 0),
                         v10 == null ? 0 : v10.optLong("t"),
                         v10 == null ? "" : v10.optString("cur"),
-                        v10 == null ? Double.NaN : v10.optDouble("acctDay", Double.NaN),
-                        relay == null ? Double.NaN : relay.optDouble("day", Double.NaN),
+                        relay == null ? Double.NaN : relay.optDouble("open", Double.NaN),
+                        relay == null ? 0 : relay.optInt("pos", 0),
                         relay == null ? 0 : relay.optLong("t"),
                         relay == null ? "" : relay.optString("cur"),
                         separate);
         b = new SpannableStringBuilder();
         String label =
-                Glance.pnlLabel(pnl.t > 0 ? pnl.t : main.optLong("t"), System.currentTimeMillis()) + "  ";
-        if (Double.isNaN(pnl.total)) part(b, label, "–", 0);
-        else
-            part(b, label, Glance.signed(pnl.total, pnl.cur), pnl.total < 0 ? RED : pnl.total > 0 ? GREEN : 0);
+                Glance.liveLabel(live.t > 0 ? live.t : main.optLong("t"), System.currentTimeMillis()) + "  ";
+        int color = Double.isNaN(live.open) || live.pos <= 0 ? 0 : live.open < 0 ? RED : live.open > 0 ? GREEN : 0;
+        part(b, label, Glance.liveText(live), color);
         v.setTextViewText(line, b);
         return v;
     }

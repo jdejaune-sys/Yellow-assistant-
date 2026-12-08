@@ -96,8 +96,8 @@ Android.
 | `Morning.java` | Lecture santé du matin (alarme `MORNING`) : réveil du jour entre 3 h et 9 h, sinon 9 h (`Scores.morningRead`, testé) ; relectures +15/+30/+60 min si la nuit manque ; reprogrammée au changement d'alarme, au démarrage et à l'ouverture. Arrière-plan : `READ_HEALTH_DATA_IN_BACKGROUND` (Android 15+) |
 
 La règle de répétition existe en double (`nextOccurrence` en JS, `Reminder.next` en Java) : toute
-modification doit être faite des deux côtés. De même pour le PNL total du compte (`mt5Totals`
-en JS, `Glance.total` en Java pour le widget) : d'abord `acctDay`/`acctWeek` et
+modification doit être faite des deux côtés. Le PNL total du compte (`mt5Totals` en JS ; le widget
+affiche, lui, les positions en cours : `Glance.live`, même choix de bilan que `Glance.balance`) : d'abord `acctDay`/`acctWeek` et
 `basketDay`/`basketWeek`, lus par `V10.parse` dans les tuiles « Compte du jour » et « Hors V10 du
 jour » du tableau ClaudeV10 (solde du compte relevé par le tableau dans le heartbeat V10 :
 solde − solde à minuit serveur, aucun EA de plus ; `acctTracked`/`acctNote` quand la tuile vaut

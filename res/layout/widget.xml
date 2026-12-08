@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Widget transparent : heure (taille calculée par QuickAdd selon la taille du widget), date et
-     prochaine alarme, à droite le solde MT5, le PNL total du compte et les scores de santé, centrés
+     prochaine alarme, à droite le solde MT5, les positions en cours et les scores de santé, centrés
      en hauteur sur la colonne de gauche, puis l'ajout rapide. Texte blanc ombré pour rester lisible
      sur le fond d'écran. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -109,7 +109,7 @@
                 android:shadowColor="#B3000000"
                 android:shadowDy="1"
                 android:shadowRadius="5"
-                android:text="PNL total"
+                android:text="En cours"
                 android:textColor="#FFFFFFFF"
                 android:textSize="14sp" />
             <TextView

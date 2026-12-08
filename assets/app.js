@@ -1317,6 +1317,14 @@ function mt5Live(c, r) {
   const eq = r.eqText || (Number.isFinite(r.eq) ? money(r.eq, r.cur) : "");
   if (eq) stat(g, "Équité", eq);
 }
+const V10_LATE_MS = 20 * 60000;
+// Relève du tableau demandée à la main (bouton « Relever »).
+function mt5Retry() {
+  lastMt5 = 0;
+  mt5Syncing = false;
+  mt5Now();
+  toast("Relève du tableau…");
+}
 // Alertes : relève en échec, bilans trop anciens.
 function mt5Warnings(c, v10, relay) {
   if (v10?.pause) put(c, "p", "Pause : " + v10.pause, "warn");
@@ -1328,8 +1336,14 @@ function mt5Warnings(c, v10, relay) {
       "warn",
     );
   if (v10 && accts.v10.error) put(c, "p", accts.v10.error, "warn");
-  else if (v10 && Date.now() - v10.t * 1000 > 3 * 3600000)
-    put(c, "p", "Tableau non relevé depuis plus de 3 h.", "warn");
+  // Yellow relève le tableau chaque minute à l’écran : au-delà de 20 min, les chiffres affichés
+  // sont anciens, on le dit et on propose de relever tout de suite.
+  if (v10 && Date.now() - v10.t * 1000 > V10_LATE_MS) {
+    const w = put(c, "div", "", "warn recap-hint late");
+    const when = ago(v10.t * 1000).replace(/ (min|h|j)$/, "\u00a0$1");
+    put(w, "span", "Chiffres du tableau relevés " + when + " : peut-être dépassés.");
+    btn(w, "Relever", mt5Retry, "text");
+  }
   if (accts.relay.paired && accts.relay.error)
     put(c, "p", "YellowBrief : " + accts.relay.error + ".", "warn");
   else if (relay && Date.now() - relay.t * 1000 > (v10 ? 45 * 60000 : 3 * 3600000))
@@ -4716,7 +4730,7 @@ function mt5Shown() {
     ...(r ? [r.week, r.weekText, r.dayLiveText, r.gainDay, r.dd, r.pause, hbLate(r.hbAge)] : []),
     ...(r ? [r.acctDay, r.acctWeek, r.basketDay, r.basketWeek, r.acctTracked, r.acctNote] : []),
     ...(y ? [y.t, y.day, y.week, y.bal, y.eq, y.open, y.pos] : []),
-    late(r, 3 * 3600000),
+    late(r, V10_LATE_MS),
     late(y, 45 * 60000),
     accts.v10?.error,
     accts.relay?.error,
@@ -5710,10 +5724,7 @@ function acctWizard() {
     "Vérifier maintenant",
     () => {
       closeBox();
-      lastMt5 = 0;
-      mt5Syncing = false;
-      mt5Now();
-      toast("Relève du tableau…");
+      mt5Retry();
     },
     "primary",
   );
