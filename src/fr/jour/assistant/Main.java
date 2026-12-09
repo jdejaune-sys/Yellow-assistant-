@@ -669,13 +669,18 @@ public class Main extends Activity {
         }
     }
 
+    /** Yellow est-il à l'écran ? (le réveil ouvre alors son écran lui-même, voir Player) */
+    static volatile boolean shown;
+
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
+        shown = true;
     }
 
     @Override protected void onPause() {
         resumed = false;
+        shown = false;
         super.onPause();
     }
 
@@ -1091,6 +1096,12 @@ public class Main extends Activity {
         @JavascriptInterface
         public void wakeRemove(int id) {
             Radio.remove(Main.this, id);
+        }
+
+        /** Rétablit la sonnerie ignorée (annonce 30 minutes avant) du réveil id. */
+        @JavascriptInterface
+        public void wakeUnskip(int id) {
+            Radio.unskip(Main.this, id);
         }
 
         /** Fait sonner le réveil id tout de suite (essai), sans toucher à la programmation. */

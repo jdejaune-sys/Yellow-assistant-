@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="fr.jour.assistant"
-    android:versionCode="33"
-    android:versionName="0.3.26">
+    android:versionCode="34"
+    android:versionName="0.3.27">
 
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
 
@@ -150,6 +150,9 @@
         </receiver>
 
         <receiver android:name=".Morning" android:exported="false" />
+
+        <!-- Annonce du réveil Yellow 30 minutes avant : Ignorer depuis sa notification. -->
+        <receiver android:name=".Soon" android:exported="false" />
 
         <!-- Minuteur : Pause, Reprendre et Annuler depuis sa notification. -->
         <receiver android:name=".Countdown" android:exported="false" />

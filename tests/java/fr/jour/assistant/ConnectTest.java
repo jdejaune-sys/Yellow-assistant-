@@ -391,6 +391,20 @@ public class ConnectTest {
             Alarms.Alarm early = new Alarms.Alarm(4, true, 8, 0, new int[] {7});
             i = Alarms.next(new Alarms.Alarm[] {weekend, early}, friday, when);
             check("Réveils : le plus tôt le samedi", i == 1 && f.format(new Date(when[0])).equals("sam. 05/12 08:00"));
+            // Sonnerie ignorée depuis l'annonce : un réveil répété sonne la fois suivante.
+            long monday = 1796621400000L; // lun. 07/12 06:30
+            Alarms.Alarm skipped = new Alarms.Alarm(1, true, 6, 30, new int[] {2, 3, 4, 5, 6}, monday);
+            check("Réveils : lundi ignoré, mardi " + f.format(new Date(Alarms.when(skipped, sunday))),
+                    f.format(new Date(Alarms.when(skipped, sunday))).equals("mar. 08/12 06:30")
+                            && f.format(new Date(Alarms.when(week, sunday))).equals("lun. 07/12 06:30"));
+            i = Alarms.next(new Alarms.Alarm[] {skipped, weekend}, sunday, when);
+            check("Réveils : l'ignoré cède la place " + f.format(new Date(when[0])),
+                    i == 0 && f.format(new Date(when[0])).equals("mar. 08/12 06:30"));
+            long tuesday = 1796711400000L; // mar. 08/12 07:30, après la sonnerie suivante
+            check("Réveils : sonnerie ignorée passée, plus d'effet",
+                    f.format(new Date(Alarms.when(skipped, tuesday))).equals("mer. 09/12 06:30")
+                            && Alarms.when(off, friday) == 0
+                            && Alarms.SOON == 30 * 60000L);
         } finally {
             TimeZone.setDefault(saved);
         }

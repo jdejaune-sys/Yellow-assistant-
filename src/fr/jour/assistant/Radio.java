@@ -17,7 +17,7 @@ import org.json.JSONObject;
 
 /**
  * Réveils Yellow et actualités : réglages (préférences « wake » : liste « alarms » de réveils
- * {id, on, hour, minute, days, news, snoozeMin, label}), programmation du plus proche par
+ * {id, on, hour, minute, days, news, snoozeMin, label, skip}), programmation du plus proche par
  * AlarmManager.setAlarmClock (sonne même téléphone en veille, affiché comme prochaine alarme),
  * recherche d'émissions et relève du dernier épisode. La sonnerie et la lecture sont dans
  * {@link Player}, l'écran du réveil dans {@link Ring}.
@@ -115,20 +115,29 @@ final class Radio {
         return a == null ? "" : a.optString("label", "");
     }
 
+    static Alarms.Alarm of(JSONObject a) {
+        return a == null
+                ? null
+                : new Alarms.Alarm(
+                        a.optInt("id"),
+                        a.optBoolean("on"),
+                        a.optInt("hour"),
+                        a.optInt("minute"),
+                        days(a),
+                        a.optLong("skip"));
+    }
+
     static Alarms.Alarm[] parse(JSONArray list) {
         Alarms.Alarm[] out = new Alarms.Alarm[list.length()];
-        for (int i = 0; i < out.length; i++) {
-            JSONObject a = list.optJSONObject(i);
-            if (a != null)
-                out[i] =
-                        new Alarms.Alarm(
-                                a.optInt("id"),
-                                a.optBoolean("on"),
-                                a.optInt("hour"),
-                                a.optInt("minute"),
-                                days(a));
-        }
+        for (int i = 0; i < out.length; i++) out[i] = of(list.optJSONObject(i));
         return out;
+    }
+
+    /** Jours d'un réveil sous forme de masque (1 << jour), pour comparer deux réglages. */
+    private static int mask(JSONArray days) {
+        int m = 0;
+        for (int i = 0; days != null && i < days.length(); i++) m |= 1 << days.optInt(i);
+        return m;
     }
 
     /** Actualités choisies (réveil Yellow et routine Samsung), sinon le journal d'Europe 1. */
@@ -157,8 +166,9 @@ final class Radio {
 
     /**
      * Réglages pour la page : {alarms: [{id, on, hour, minute, days, news, snoozeMin, label,
-     * next}], feed, feedName, custom, next, nextId, snooze, snoozeId} ; next : prochaine sonnerie,
-     * snooze : heure de la répétition en cours (0 sans répétition).
+     * next, skipped}], feed, feedName, custom, next, nextId, snooze, snoozeId} ; next : prochaine
+     * sonnerie, skipped : sonnerie ignorée à venir (0 sans), snooze : heure de la répétition en
+     * cours (0 sans répétition).
      */
     static JSONObject json(Context c) throws JSONException {
         SharedPreferences p = prefs(c);
@@ -166,12 +176,11 @@ final class Radio {
         long now = System.currentTimeMillis();
         for (int i = 0; i < list.length(); i++) {
             JSONObject a = new JSONObject(list.getJSONObject(i).toString());
+            Alarms.Alarm x = of(a);
+            a.remove("skip");
             a.put("snoozeMin", Alarms.snooze(a.optInt("snoozeMin")));
-            a.put(
-                    "next",
-                    a.optBoolean("on")
-                            ? News.nextWake(now, a.optInt("hour"), a.optInt("minute"), days(a))
-                            : 0);
+            a.put("next", Alarms.when(x, now));
+            a.put("skipped", x.on && x.days.length > 0 && x.skip > now ? x.skip : 0);
             out.put(a);
         }
         return new JSONObject()
@@ -219,6 +228,16 @@ final class Radio {
             id = max + 1;
         }
         boolean on = o.optBoolean("on", true);
+        // Une sonnerie ignorée le reste tant que l'heure et les jours du réveil ne changent pas.
+        JSONObject old = index < 0 ? null : list.optJSONObject(index);
+        long skip =
+                on
+                                && old != null
+                                && old.optInt("hour") == hour
+                                && old.optInt("minute") == minute
+                                && mask(old.optJSONArray("days")) == mask(days)
+                        ? old.optLong("skip")
+                        : 0;
         try {
             JSONObject a =
                     new JSONObject()
@@ -230,6 +249,7 @@ final class Radio {
                             .put("news", o.optBoolean("news", false))
                             .put("snoozeMin", snoozeMin)
                             .put("label", label);
+            if (skip > System.currentTimeMillis() && days.length() > 0) a.put("skip", skip);
             if (index < 0) list.put(a);
             else list.put(index, a);
         } catch (JSONException e) {
@@ -281,8 +301,8 @@ final class Radio {
     }
 
     /**
-     * Programme le réveil qui sonne le premier (une seule alarme Android, qui porte son id) et la
-     * répétition en cours, ou les annule.
+     * Programme le réveil qui sonne le premier (une seule alarme Android, qui porte son id), son
+     * annonce 30 minutes avant ({@link Soon}) et la répétition en cours, ou les annule.
      */
     static synchronized void schedule(Context c) {
         SharedPreferences p = prefs(c);
@@ -307,6 +327,7 @@ final class Radio {
             // réveils exacts refusés dans les réglages : la page le signale
             p.edit().putLong("next", 0).commit();
         }
+        Soon.plan(c, p.getInt("nextId", 0), p.getLong("next", 0));
         // Le briefing, la lecture de la santé et le widget suivent le réveil Yellow.
         Briefing.schedule(c);
         Morning.schedule(c);
@@ -341,6 +362,44 @@ final class Radio {
             }
             save(c, list);
         }
+        schedule(c);
+    }
+
+    /**
+     * Ignore la sonnerie when du réveil id (annonce {@link Soon}) : un réveil unique se désactive,
+     * un réveil répété sonnera la fois suivante. Rien si ce n'est plus sa prochaine sonnerie
+     * (réveil modifié entre-temps) ; renvoie vrai si la sonnerie est ignorée.
+     */
+    static synchronized boolean skip(Context c, int id, long when) {
+        long now = System.currentTimeMillis();
+        JSONArray list = alarms(c);
+        boolean done = false;
+        for (int i = 0; i < list.length() && !done; i++) {
+            JSONObject a = list.optJSONObject(i);
+            if (a == null || a.optInt("id") != id) continue;
+            if (when <= now || Alarms.when(of(a), now) != when) break;
+            try {
+                if (days(a).length == 0) a.put("on", false);
+                else a.put("skip", when);
+                done = true;
+            } catch (JSONException ignored) {
+            }
+        }
+        if (done) {
+            save(c, list);
+            schedule(c);
+        }
+        return done;
+    }
+
+    /** Rétablit la sonnerie ignorée du réveil id. */
+    static synchronized void unskip(Context c, int id) {
+        JSONArray list = alarms(c);
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject a = list.optJSONObject(i);
+            if (a != null && a.optInt("id") == id) a.remove("skip");
+        }
+        save(c, list);
         schedule(c);
     }
 

@@ -1287,10 +1287,21 @@ button.wake-main {
 .wake-time.off {
   color: var(--muted);
 }
-.wake-row + .wake-row {
+.wake-row ~ .wake-row {
   border-top: 1px solid var(--line);
   margin-top: 8px;
   padding-top: 8px;
+}
+/* Sonnerie ignorée depuis l'annonce du réveil, avec « Rétablir ». */
+.wake-skip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.wake-skip button.text {
+  flex: none;
+  margin: 0;
 }
 .wake-head {
   display: flex;

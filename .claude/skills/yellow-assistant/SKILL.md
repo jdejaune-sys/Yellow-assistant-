@@ -56,7 +56,8 @@ Android.
   `startForeground` dès `onStartCommand` (la sonnerie publie d'emblée la notification plein écran :
   une simple mise à jour n'ouvre pas l'écran du réveil). L'essai sur émulateur (`smoke.sh`) le
   fait sonner avec `adb root`, vérifie l'écran puis touche « Arrêter », puis fait de même pour le
-  minuteur (« Minuteur terminé », sans « Répéter »). Le chronomètre vit dans la page (`localStorage`
+  minuteur (« Minuteur terminé », sans « Répéter »), et l'annonce du réveil (`Soon`, extra
+  `test`). Le chronomètre vit dans la page (`localStorage`
   `chrono` : heure de départ, temps cumulé, tours).
 - **Position** : `ACCESS_COARSE_LOCATION` seulement, pour la météo, lue Yellow ouvert
   (`Weather.locate`), arrondie à 0,01° (`Forecast.coarse`). Jamais de position précise ni en
@@ -73,7 +74,7 @@ Android.
 | `assets/dates.js` | `parseWhen()` : dates et répétitions en français ; `nextOccurrence()` |
 | `Main.java` | WebView, pont `Device`, partages reçus, dictée, sauvegarde/restauration |
 | `Ai.java` | Appels Ollama et API Claude (sortie JSON structurée) |
-| `Reminder.java` | Rappels de tâches ; répétitions `day`, `weekdays`, `week`, `month:<jour>` |
+| `Reminder.java` | Rappels de tâches ; répétitions `day`, `weekdays`, `week`, `month:<jour>` ; canal `reminders` (son de notification, suit le mode du téléphone ; l'ancien `tasks` est supprimé) |
 | `Briefing.java` | Notification quotidienne au réveil Yellow du matin (envoyée par la sonnerie, `Briefing.atWake`, et programmée en secours ; heure enregistrée les jours sans réveil), relève 20 min avant ; jusqu'à 3 boutons « Écouter » pour les podcasts du jour (`podcasts` de l'instantané) |
 | `Routine.java` | Règles pures des podcasts (lien https, jours prévus), testées par `ConnectTest` |
 | `Weather.java`, `Forecast.java` | Météo Open-Meteo de la ville choisie (prefs `weather`, relève ≤ 1/h dans `Sync`, ligne du briefing) ; `Forecast` = adresses et libellés purs, testés par `ConnectTest` |
@@ -90,7 +91,8 @@ Android.
 | `Alarms.java` | Pur (testé) : prochain réveil d'une liste, durée de répétition (1 à 60 min, 9 par défaut), durée lisible du minuteur |
 | `Countdown.java` | Minuteur (préférences `timer`) : `setExactAndAllowWhileIdle` vers `Player.RING` (extra `timer`), pas `setAlarmClock` pour ne pas devenir la prochaine alarme ; notification du décompte avec Pause, Reprendre, Annuler (récepteur non exporté) |
 | `Player.java` | Service de premier plan `mediaPlayback` : sonnerie (`RING`, extras `id` du réveil ou `timer`), `STOP` → actualités du réveil, `SNOOZE` (durée du réveil), `NEWS`, `TOGGLE`, `END` |
-| `Ring.java` | Écran du réveil ou du minuteur (par-dessus le verrouillage, ouvert par la notification plein écran ; « Répéter dans N min » pour un réveil seulement) |
+| `Ring.java` | Écran du réveil ou du minuteur (par-dessus le verrouillage, ouvert par la notification plein écran, ou directement par `Player` quand Yellow est à l'écran (`Main.shown`) ; « Répéter dans N min » pour un réveil seulement) |
+| `Soon.java` | Annonce silencieuse 30 min avant la sonnerie (`Alarms.SOON`, programmée par `Radio.schedule`) : « Ignorer » (`Radio.skip` : réveil unique désactivé, réveil répété → champ `skip`) et « Ignorer et écouter » (`Player.NEWS` avec extras `skip`, `when`) ; préférence `soon` = sonnerie déjà annoncée |
 | `V10.java` | Bilan MT5 lu sur la page « Trades » du tableau ClaudeV10 (connexion `/connexion`, cookie de session, lecture seule) |
 | `Sync.java` | JobService périodique (30 min) : `Mail.sync`, `Relay.poll`, `V10.poll`, `Health.refresh` ; second job (15 min, extra `mt5`) : `Sync.mt5` (YellowBrief + ClaudeV10 en parallèle, puis widget). `Sync.run(c, health)` : la santé seulement pour le briefing. La page appelle `Device.mt5Sync` à l'ouverture puis chaque minute (`mt5Now`), et `Device.healthRefresh("")` à l'ouverture si la lecture a plus de 20 min (`healthNow`) ; relève automatique silencieuse, redessin seulement si l'affichage change |
 | `Morning.java` | Lecture santé du matin (alarme `MORNING`) : réveil du jour entre 3 h et 9 h, sinon 9 h (`Scores.morningRead`, testé) ; relectures +15/+30/+60 min si la nuit manque ; reprogrammée au changement d'alarme, au démarrage et à l'ouverture. Arrière-plan : `READ_HEALTH_DATA_IN_BACKGROUND` (Android 15+) |

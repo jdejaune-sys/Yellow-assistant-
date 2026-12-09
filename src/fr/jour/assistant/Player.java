@@ -137,7 +137,14 @@ public class Player extends Service {
             foreground();
             if (STOP.equals(a)) stop();
             else if (SNOOZE.equals(a)) snooze();
-            else if (NEWS.equals(a)) news(i.getStringExtra("feed"), i.getStringExtra("name"));
+            else if (NEWS.equals(a)) {
+                // « Ignorer et écouter » de l'annonce du réveil : sonnerie ignorée, actualités
+                // choisies pour le réveil.
+                if (i.hasExtra("skip")) Soon.skip(this, i.getIntExtra("skip", 0), i.getLongExtra("when", 0));
+                String feed = i.getStringExtra("feed");
+                if (feed == null) news(Radio.feed(this), Radio.feedName(this));
+                else news(feed, i.getStringExtra("name"));
+            }
             else if (TOGGLE.equals(a)) toggle();
             else end();
         } catch (RuntimeException e) {
@@ -176,6 +183,17 @@ public class Player extends Service {
         }
         getSystemService(NotificationManager.class).cancel(SNOOZE_ID);
         if (again) return;
+        // Téléphone déverrouillé dans Yellow : Android n'affiche qu'un bandeau, l'écran du réveil
+        // est donc ouvert directement (permis tant que Yellow est à l'écran).
+        if (!test && Main.shown) {
+            try {
+                startActivity(
+                        new Intent(this, Ring.class)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_USER_ACTION));
+            } catch (RuntimeException ignored) {
+                // la notification du réveil reste
+            }
+        }
         awake();
         AudioAttributes alarm =
                 new AudioAttributes.Builder()

@@ -113,6 +113,28 @@ if adb root >/dev/null 2>&1 && adb wait-for-device && sleep 3 && [ "$(adb shell 
     exit 1
   fi
   echo "Minuteur : sonnerie, écran et arrêt vérifiés"
+  # Annonce du réveil 30 min avant (réveil fictif) : Ignorer et Ignorer et écouter, puis Ignorer.
+  adb logcat -c
+  adb shell am broadcast -n fr.jour.assistant/.Soon -a fr.jour.assistant.SOON --ez test true >/dev/null
+  sleep 3
+  notes=$(adb shell dumpsys notification --noredact || true)
+  [[ "$notes" == *'Ignorer et écouter'* ]] || { echo "Annonce du réveil absente"; exit 1; }
+  adb shell am broadcast -n fr.jour.assistant/.Soon -a fr.jour.assistant.SKIP --ei id 0 --el when 1 >/dev/null
+  sleep 3
+  notes=$(adb shell dumpsys notification --noredact || true)
+  [[ "$notes" != *'Ignorer et écouter'* ]] || { echo "Annonce du réveil non retirée"; exit 1; }
+  # « Ignorer et écouter » : actualités lancées (réseau ou message d'erreur), puis arrêtées.
+  adb shell am start-foreground-service -n fr.jour.assistant/.Player -a fr.jour.assistant.NEWS --ei skip 0 --el when 1 >/dev/null
+  sleep 5
+  adb shell am start-foreground-service -n fr.jour.assistant/.Player -a fr.jour.assistant.END >/dev/null
+  sleep 2
+  log=$(adb logcat -d || true)
+  if [[ "$log" == *'FATAL EXCEPTION'* ]]; then
+    adb logcat -d -s AndroidRuntime:E
+    echo "Annonce du réveil : plantage"
+    exit 1
+  fi
+  echo "Annonce du réveil : notification, Ignorer et écoute vérifiés"
   # Lecture santé du matin déclenchée à la main (Health Connect non relié : rien n'est lu).
   adb logcat -c
   adb shell am broadcast -n fr.jour.assistant/.Morning -a fr.jour.assistant.MORNING >/dev/null

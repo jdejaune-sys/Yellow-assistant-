@@ -1676,6 +1676,21 @@ function wakeCard() {
     sw.setAttribute("role", "switch");
     sw.setAttribute("aria-checked", String(!!x.on));
     sw.setAttribute("aria-label", "Réveil de " + time + " activé");
+    // Sonnerie ignorée depuis l'annonce 30 min avant (réveil répété) : on peut la rétablir.
+    if (x.on && x.skipped > Date.now()) {
+      const s = put(c, "div", "", "wake-skip");
+      put(s, "small", "Sonnerie " + whenShort(x.skipped) + " ignorée", "muted");
+      btn(
+        s,
+        "Rétablir",
+        () => {
+          Device.wakeUnskip(x.id);
+          toast("Réveil " + when(x.skipped) + " rétabli");
+          render();
+        },
+        "text",
+      );
+    }
   }
   if (w.snooze > Date.now()) put(c, "p", "Réveil répété à " + hh(hour(w.snooze)) + ".", "live");
   if (w.notifications === false)
@@ -1698,11 +1713,15 @@ function wakeCard() {
   put(
     c,
     "small",
-    "Ils sonnent même si Yellow est fermé ou le téléphone en veille." +
+    "Ils sonnent même si Yellow est fermé ou le téléphone en veille. 30 min avant, une notification permet d’ignorer le réveil ou d’écouter tout de suite les actualités." +
       (w.battery ? "" : " Pour plus de sûreté : réglages de Yellow → Batterie → Non restreinte."),
     "muted foot",
   );
   if (!w.battery) btn(c, "Réglages de la batterie", () => Device.wakeAccess("battery"), "text");
+}
+// « de lundi 6 h 30 », « de demain 6 h 30 » (sonnerie ignorée).
+function whenShort(t) {
+  return "de " + when(t).replace(" à ", " ");
 }
 function wakeWarn(c, text, kind) {
   const p = put(c, "div", "", "warn wake-warn");

@@ -9,21 +9,44 @@ final class Alarms {
 
     /** Répétition par défaut (minutes), bornes acceptées et nombre maximal de réveils. */
     static final int SNOOZE_DEFAULT = 9, SNOOZE_MIN = 1, SNOOZE_MAX = 60, MAX = 12;
+    /** Annonce d'un réveil (notification Ignorer / Ignorer et écouter) : 30 minutes avant. */
+    static final long SOON = 30 * 60000L;
 
-    /** Réveil : jours au format d'Android (1 = dimanche … 7 = samedi), vide pour une seule fois. */
+    /**
+     * Réveil : jours au format d'Android (1 = dimanche … 7 = samedi), vide pour une seule fois ;
+     * skip : sonnerie ignorée d'un réveil répété (0 sans).
+     */
     static final class Alarm {
         final int id;
         final boolean on;
         final int hour, minute;
         final int[] days;
+        final long skip;
 
         Alarm(int id, boolean on, int hour, int minute, int[] days) {
+            this(id, on, hour, minute, days, 0);
+        }
+
+        Alarm(int id, boolean on, int hour, int minute, int[] days, long skip) {
             this.id = id;
             this.on = on;
             this.hour = hour;
             this.minute = minute;
             this.days = days == null ? new int[0] : days;
+            this.skip = skip;
         }
+    }
+
+    /**
+     * Prochaine sonnerie du réveil après now (0 s'il est désactivé) ; un réveil répété dont la
+     * sonnerie a été ignorée sonne la fois suivante.
+     */
+    static long when(Alarm a, long now) {
+        if (a == null || !a.on) return 0;
+        long t = News.nextWake(now, a.hour, a.minute, a.days);
+        if (t > 0 && a.days.length > 0 && a.skip >= t)
+            t = News.nextWake(a.skip, a.hour, a.minute, a.days);
+        return t;
     }
 
     /** Durée de répétition valide (1 à 60 minutes), sinon 9 minutes. */
@@ -39,9 +62,7 @@ final class Alarms {
         int best = -1;
         long first = 0;
         for (int i = 0; list != null && i < list.length; i++) {
-            Alarm a = list[i];
-            if (a == null || !a.on) continue;
-            long t = News.nextWake(now, a.hour, a.minute, a.days);
+            long t = when(list[i], now);
             if (t > 0 && (best < 0 || t < first)) {
                 best = i;
                 first = t;

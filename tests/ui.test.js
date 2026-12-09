@@ -90,7 +90,7 @@ window.Device = {
   // Réveil Yellow et actualités
   wake: () => {
     const at = (a) => new Date(new Date().setHours(24 + a.hour, a.minute, 0, 0)).getTime();
-    const alarms = mock.alarms.map((a) => ({ ...a, next: a.on ? at(a) : 0 }));
+    const alarms = mock.alarms.map(({ skip, ...a }) => ({ ...a, next: a.on ? at(a) : 0, skipped: skip || 0 }));
     const first = alarms.filter((a) => a.next).sort((a, b) => a.next - b.next)[0];
     return JSON.stringify({ alarms, feedName: mock.news.name || "Journal d’Europe 1", custom: !!mock.news.feed, next: first ? first.next : 0, nextId: first ? first.id : 0, snooze: 0, snoozeId: 0, exact: true, fullScreen: mock.fullScreen, notifications: true, battery: false, state: 0 });
   },
@@ -103,6 +103,7 @@ window.Device = {
     return "";
   },
   wakeRemove: (id) => { window.calls.push(["wakeRemove", id]); mock.alarms = mock.alarms.filter((x) => x.id !== id); },
+  wakeUnskip: (id) => { window.calls.push(["wakeUnskip", id]); mock.alarms = mock.alarms.map(({ skip, ...a }) => (a.id === id ? a : { ...a, skip })); },
   // Minuteur (Countdown.java)
   timer: () => JSON.stringify({ ...mock.timer, exact: true, notifications: true }),
   timerStart: (json) => { window.calls.push(["timerStart", json]); const o = JSON.parse(json); mock.timer = { end: Date.now() + o.ms, left: 0, total: o.ms, label: o.label || "" }; return ""; },
@@ -682,6 +683,13 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   const off = JSON.parse((await calls()).filter((x) => x[0] === "wakeSet").pop()[1]);
   check("Réveil de la semaine désactivé", off.on === false && off.id === 1 && off.snoozeMin === 9 && (await page.locator("#wake").textContent()).includes("désactivé") && (await page.locator("#wake button.switch").first().getAttribute("aria-checked")) === "false" && (await page.locator("#wake button.switch").nth(1).getAttribute("aria-checked")) === "true");
   await page.locator("#wake button.switch").first().click();
+  // Sonnerie de demain ignorée depuis l'annonce 30 min avant : affichée, puis rétablie.
+  await page.evaluate(() => { mock.alarms[0].skip = new Date(new Date().setHours(30, 30, 0, 0)).getTime(); render(); });
+  const skipText = await page.locator("#wake .wake-skip").textContent();
+  check("Sonnerie ignorée signalée : " + skipText, skipText === "Sonnerie de demain 6 h 30 ignoréeRétablir" && (await page.locator("#wake .wake-skip").count()) === 1);
+  await page.locator("#wake").screenshot({ path: OUT + "/reveil-ignore.png" });
+  await page.locator("#wake .wake-skip button", { hasText: "Rétablir" }).click();
+  check("Sonnerie rétablie", (await calls()).some((x) => x[0] === "wakeUnskip" && x[1] === 1) && (await page.locator("#wake .wake-skip").count()) === 0 && (await page.locator("#wake").textContent()).includes("30 min avant, une notification permet d’ignorer le réveil"));
   await page.locator("#wake button.wake-main").first().click();
   await page.fill("dialog input[type=time]", "06:40");
   await page.locator("dialog .news-source").click();

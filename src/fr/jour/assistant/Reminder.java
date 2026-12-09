@@ -9,12 +9,19 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.media.AudioAttributes;
+import android.provider.Settings;
 import java.util.Calendar;
 import org.json.JSONArray;
 
 /** Rappels des tâches, ponctuels ou répétés, reprogrammés après un redémarrage. */
 public class Reminder extends BroadcastReceiver {
     static final String PREFS = "alerts";
+    /**
+     * Canal des rappels : son de notification du téléphone (il suit le mode sonnerie, vibreur ou
+     * silencieux) et bandeau. Remplace l'ancien canal « tasks », sans son forcé.
+     */
+    static final String CHANNEL = "reminders";
 
     static PendingIntent pending(Context c, int id) {
         Intent i = new Intent(c, Reminder.class).putExtra("id", id);
@@ -41,8 +48,14 @@ public class Reminder extends BroadcastReceiver {
                         String.valueOf(id),
                         new JSONArray().put(when).put(title).put(rule).toString())
                 .apply();
-        alarms.setAndAllowWhileIdle(
-                AlarmManager.RTC_WAKEUP, Math.max(System.currentTimeMillis() + 1000, when), pi);
+        long at = Math.max(System.currentTimeMillis() + 1000, when);
+        try {
+            // À l'heure exacte, même en veille ; sinon Android peut le retarder.
+            if (Radio.exactAllowed(c)) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+        } catch (SecurityException e) {
+            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+        }
     }
 
     @Override
@@ -64,6 +77,8 @@ public class Reminder extends BroadcastReceiver {
                 }
                 Briefing.schedule(c);
                 Sync.schedule(c);
+                // Notifications effacées au redémarrage : l'annonce du réveil peut reparaître.
+                Radio.prefs(c).edit().remove("soon").commit();
                 Radio.schedule(c);
                 Countdown.schedule(c);
                 Morning.schedule(c);
@@ -86,8 +101,19 @@ public class Reminder extends BroadcastReceiver {
     static void notify(Context c, int id, String title) {
         NotificationManager manager =
                 (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
-        manager.createNotificationChannel(
-                new NotificationChannel("tasks", "Rappels", NotificationManager.IMPORTANCE_DEFAULT));
+        manager.deleteNotificationChannel("tasks");
+        NotificationChannel ch =
+                new NotificationChannel(CHANNEL, "Rappels", NotificationManager.IMPORTANCE_HIGH);
+        ch.setDescription("Rappels des tâches, avec le son de notification du téléphone");
+        ch.setSound(
+                Settings.System.DEFAULT_NOTIFICATION_URI,
+                new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build());
+        ch.enableVibration(true);
+        ch.enableLights(true);
+        manager.createNotificationChannel(ch);
         PendingIntent open =
                 PendingIntent.getActivity(
                         c,
@@ -95,10 +121,11 @@ public class Reminder extends BroadcastReceiver {
                         new Intent(c, Main.class).putExtra("task", id),
                         PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification n =
-                new Notification.Builder(c, "tasks")
+                new Notification.Builder(c, CHANNEL)
                         .setContentTitle("Rappel")
                         .setContentText(title)
                         .setSmallIcon(android.R.drawable.ic_popup_reminder)
+                        .setCategory(Notification.CATEGORY_REMINDER)
                         .setContentIntent(open)
                         .setAutoCancel(true)
                         .build();
