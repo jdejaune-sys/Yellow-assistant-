@@ -29,6 +29,8 @@ jobs:
           echo "ANDROID_JAR=$PWD/android-35/android.jar" >> "$GITHUB_ENV"
       - name: Tester la compréhension des dates
         run: node tests/dates.test.js
+      - name: Tester le script du Sheet TurboTracker (scores Samsung Health)
+        run: node tests/turbo-scores.test.js
       - name: Tester le chiffrement, les mails, le relais MT5 et les scores
         run: |
           mkdir -p "$RUNNER_TEMP/tests"

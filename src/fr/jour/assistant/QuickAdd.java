@@ -146,22 +146,30 @@ public class QuickAdd extends AppWidgetProvider {
             b.setSpan(new ForegroundColorSpan(color), start, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
 
-    /** Scores Yellow lus dans Health Connect (sommeil, forme = énergie), sinon saisis à la main. */
+    /**
+     * Scores de sommeil et d'énergie : ceux de Samsung Health recopiés aujourd'hui (routine du
+     * matin), sinon ceux de Yellow lus dans Health Connect (forme = énergie), sinon la dernière
+     * saisie à la main de moins de 36 h.
+     */
     static int[] scores(Context c, SharedPreferences p) {
         long now = System.currentTimeMillis();
+        int[] manual = null;
+        long at = 0;
+        try {
+            JSONArray m = new JSONArray(p.getString("manual", "[]"));
+            at = m.optLong(2);
+            if (now - at < RECENT_MS)
+                manual = new int[] {Glance.score(m.optString(0)), Glance.score(m.optString(1))};
+        } catch (Exception ignored) {
+        }
+        if (manual != null && Glance.sameDay(at, now)) return manual;
         JSONObject h = report(Health.cached(c));
         if (h != null && now - h.optLong("read") < RECENT_MS) {
             JSONObject s = h.optJSONObject("scores");
             if (s != null && (s.optInt("sleep", -1) >= 0 || s.optInt("form", -1) >= 0))
                 return new int[] {s.optInt("sleep", -1), s.optInt("form", -1)};
         }
-        try {
-            JSONArray m = new JSONArray(p.getString("manual", "[]"));
-            if (now - m.optLong(2) < RECENT_MS)
-                return new int[] {Glance.score(m.optString(0)), Glance.score(m.optString(1))};
-        } catch (Exception ignored) {
-        }
-        return new int[] {-1, -1};
+        return manual != null ? manual : new int[] {-1, -1};
     }
 
     static RemoteViews views(Context c) {

@@ -44,11 +44,53 @@ public class ConnectTest {
         relay();
         scores();
         v10();
+        turbo();
         if (fail > 0) {
             System.out.println(fail + " échec(s)");
             System.exit(1);
         }
         System.out.println("Tous les tests de connexion passent");
+    }
+
+    /** Sheet TurboTracker : lien du Sheet, adresse de l'application Web, scores, script. */
+    static void turbo() {
+        String id = "1gAbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcd";
+        check("TurboTracker : identifiant tiré du lien du Sheet",
+                TurboRules.sheetId("https://docs.google.com/spreadsheets/d/" + id + "/edit?usp=sharing").equals(id)
+                        && TurboRules.sheetId("  " + id + " ").equals(id)
+                        && TurboRules.sheetId("https://docs.google.com/document/d/" + id).isEmpty()
+                        && TurboRules.sheetId("bonjour").isEmpty() && TurboRules.sheetId(null).isEmpty());
+        check("TurboTracker : adresse d'application Web",
+                TurboRules.execUrl("https://script.google.com/macros/s/AKfycbx-12_ab/exec")
+                        && TurboRules.execUrl(" https://script.google.com/a/macros/exemple.fr/s/AKfy/exec ")
+                        && !TurboRules.execUrl("https://script.google.com/macros/s/AKfycbx/dev")
+                        && !TurboRules.execUrl("http://script.google.com/macros/s/AKfycbx/exec")
+                        && !TurboRules.execUrl("https://script.google.com.evil.fr/macros/s/x/exec")
+                        && !TurboRules.execUrl(null));
+        check("TurboTracker : scores de 0 à 100 ou vides",
+                TurboRules.score("") && TurboRules.score("0") && TurboRules.score("82") && TurboRules.score("100")
+                        && !TurboRules.score("101") && !TurboRules.score("-3") && !TurboRules.score("8,5")
+                        && !TurboRules.score("1000") && TurboRules.score(null));
+        check("TurboTracker : jour aaaa-mm-jj",
+                TurboRules.day("2026-12-10") && !TurboRules.day("10/12/2026") && !TurboRules.day(null));
+        String filled = TurboRules.fill("var SHEET_ID = '%SHEET_ID%';\nvar TOKEN = '%TOKEN%';", id, "abc123");
+        check("TurboTracker : script rempli", filled.equals("var SHEET_ID = '" + id + "';\nvar TOKEN = 'abc123';"));
+        check("TurboTracker : erreurs du script lisibles",
+                TurboRules.message("unauthorized").startsWith("Jeton refusé")
+                        && TurboRules.message("Exception: SpreadsheetApp.openById refusé").contains("accès au Sheet")
+                        && TurboRules.message("type").contains("script de Yellow")
+                        && TurboRules.message("colonne x absente").equals("Script : colonne x absente"));
+        long noon = 1796905800000L; // jeu. 10/12/2026 13:30 à Paris
+        TimeZone saved = TimeZone.getDefault();
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Europe/Paris"));
+            check("Widget : scores Samsung du jour",
+                    Glance.sameDay(noon, noon - 13 * 3600000L)
+                            && !Glance.sameDay(noon, noon - 14 * 3600000L)
+                            && !Glance.sameDay(0, noon));
+        } finally {
+            TimeZone.setDefault(saved);
+        }
     }
 
     static void mime() {

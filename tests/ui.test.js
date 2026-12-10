@@ -54,6 +54,12 @@ window.Device = {
     }, 20);
   },
   v10Remove: () => { window.calls.push(["v10Remove"]); mock.v10 = {}; },
+  // Sheet TurboTracker : scores Samsung Health envoyés par le script Google
+  turbo: () => JSON.stringify(mock.turbo),
+  turboScript: (sheet) => { window.calls.push(["turboScript", sheet]); return sheet.includes("/spreadsheets/d/") ? "var SHEET_ID = 'x';" : ""; },
+  turboConnect: (url, sheet, t) => { window.calls.push(["turboConnect", url, sheet]); const q = mock.turbo.pending || []; mock.turbo = { ...mock.turbo, configured: true, name: "TurboTracker", pending: [], sent: q.length ? { date: q[0], at: Date.now() } : mock.turbo.sent }; setTimeout(() => turboReady(t, ""), 20); },
+  turboScores: (date, s, e, t) => { window.calls.push(["turboScores", date, s, e]); mock.turbo = mock.turbo.configured ? { ...mock.turbo, sent: { date, at: Date.now() }, pending: [] } : { ...mock.turbo, pending: [date] }; setTimeout(() => turboSent(t, ""), 20); },
+  turboRemove: () => { window.calls.push(["turboRemove"]); mock.turbo = { configured: false, pending: [] }; },
   printNote: rec("printNote"), backup: rec("backup"), restore: rec("restore"),
   restoredData: () => { const r = window.__restore; window.__restore = null; return r; },
   // Comptes connectés (état simulé dans window.mock)
@@ -119,7 +125,7 @@ window.Device = {
 const mock = (window.mock = {
   locDenied: true,
   alarms: [], timer: { end: 0, left: 0, total: 0, label: "" }, news: { feed: "", name: "" }, samsung: false, fullScreen: false,
-  accounts: [], box: [], paired: false, report: null, granted: 0, health: null, v10: {}, clip: "",
+  accounts: [], box: [], paired: false, report: null, granted: 0, health: null, v10: {}, clip: "", turbo: { configured: false, pending: [] },
   alarm: new Date(new Date().setHours(30, 30, 0, 0)).getTime(),
   // Bilan tel que V10.parse le lit sur la page Trades d’exemple du tableau ClaudeV10.
   v10report: () => ({ cur: "$", t: Math.floor(Date.now() / 1000), src: "v10", v: 2,
@@ -154,7 +160,11 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   let fail = 0;
   const check = (label, cond) => { console.log((cond ? "OK   " : "ÉCHEC") + " " + label); if (!cond) fail++; };
   const calls = () => page.evaluate(() => window.calls);
-  const clickText = (t) => page.locator("button", { hasText: t }).first().click();
+  // Bouton par son texte : celui de la fenêtre ouverte d’abord (la routine du matin a aussi « Enregistrer »).
+  const clickText = async (t) => {
+    const d = page.locator("dialog[open] button", { hasText: t });
+    return ((await d.count()) ? d : page.locator("button", { hasText: t })).first().click();
+  };
   const inDialog = (t) => page.locator("dialog button", { hasText: t }).first().click();
 
   check("Accueil affiché", await page.locator("text=À traiter").count() > 0);
@@ -626,7 +636,7 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   // Réveil : réveils Yellow seulement (plus d’Horloge Samsung), fond jaune léger
   await page.evaluate(() => go("Organiser", "Réveil"));
   const hero = (await page.locator("section.hero").textContent()).replace(/\s/g, " ");
-  check("Réveil : prochain réveil Yellow, sans Horloge " + hero.slice(0, 120), hero.includes("Réveils Yellow") && hero.includes("Prochain réveilAucun") && hero.includes("envoie le briefing du matin") && !(await page.textContent("main")).includes("Horloge") && !(await page.textContent("main")).includes("Samsung") && (await page.locator("main button", { hasText: "Créer un réveil" }).count()) === 0);
+  check("Réveil : prochain réveil Yellow, sans Horloge " + hero.slice(0, 120), hero.includes("Réveils Yellow") && hero.includes("Prochain réveilAucun") && hero.includes("envoie le briefing du matin") && !(await page.textContent("main")).includes("Horloge") && !(await page.evaluate(() => [...document.querySelectorAll("main section")].filter((x) => !x.querySelector(".samsung-scores")).map((x) => x.textContent).join(" "))).includes("Samsung") && (await page.locator("main button", { hasText: "Créer un réveil" }).count()) === 0);
   check("Réveil : fond jaune léger et barre d’état assortie", (await page.evaluate(() => document.documentElement.classList.contains("wake-tab") && getComputedStyle(document.body).backgroundColor)) === "rgb(255, 246, 217)" && (await calls()).filter((x) => x[0] === "statusColor").pop()[1] === "#fff6d9");
   await page.screenshot({ path: OUT + "/reveil-page.png", fullPage: true });
   check("Réveil : une seule carte pour programmer", (await page.locator("main button", { hasText: "Ajouter un réveil" }).count()) === 0 && (await page.locator("main button", { hasText: "Programmer le réveil Yellow" }).count()) === 1);
@@ -634,6 +644,57 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   check("Programmer : réveil Yellow", (await page.textContent("dialog h2")) === "Nouveau réveil Yellow");
   await page.evaluate(() => closeBox());
   check("Carte Routine du matin", (await page.locator("#routine").textContent()).includes("Programme tes podcasts"));
+
+  // Routine du matin : scores Samsung Health de la nuit, envoyés au Sheet TurboTracker
+  const today = await page.evaluate(() => localDay());
+  const scoresBox = page.locator("#routine .samsung-scores");
+  check("Routine : saisie des scores Samsung Health", (await scoresBox.count()) === 1 && (await scoresBox.textContent()).includes("Scores Samsung Health de la nuit") && (await scoresBox.textContent()).includes("Sheet TurboTracker non relié"));
+  await scoresBox.locator("input").nth(0).fill("120");
+  await scoresBox.locator("button", { hasText: "Enregistrer" }).click();
+  check("Score hors limites refusé", (await page.textContent("#status")).includes("0 à 100") && !(await calls()).some((x) => x[0] === "turboScores"));
+  await scoresBox.locator("input").nth(0).fill("82");
+  await scoresBox.locator("input").nth(1).fill("74");
+  await scoresBox.locator("button", { hasText: "Enregistrer" }).click();
+  const sent = (await calls()).filter((x) => x[0] === "turboScores").pop();
+  check("Scores enregistrés et envoyés pour le jour " + today, JSON.stringify(sent) === JSON.stringify(["turboScores", today, "82", "74"]) && (await page.evaluate(() => db.metrics["Samsung Health"].day + " " + db.metrics["Samsung Health"].values.join("/"))) === today + " 82/74");
+  await page.waitForTimeout(60);
+  check("Sans Sheet : gardés dans Yellow", (await scoresBox.textContent()).includes("Enregistrés dans Yellow") && (await page.textContent("#status")).includes("Scores enregistrés dans Yellow") && (await scoresBox.locator("button", { hasText: "Mettre à jour" }).count()) === 1);
+  await scoresBox.locator("button", { hasText: "Relier" }).click();
+  check("Assistant TurboTracker : étape 1 lien du Sheet", (await stepTitle()) === "Lien du Sheet");
+  await inDialog("Suivant");
+  check("Lien du Sheet manquant refusé", (await stepTitle()) === "Lien du Sheet" && (await page.textContent("#status")).includes("docs.google.com/spreadsheets"));
+  const sheetLink = "https://docs.google.com/spreadsheets/d/FAUX_identifiant-de-test_0123456789/edit#gid=0";
+  await page.fill("dialog input[type=url]", sheetLink);
+  await inDialog("Suivant");
+  check("Assistant TurboTracker : étape 2 script", (await stepTitle()) === "Script Google" && (await page.textContent("dialog")).includes("Application Web"));
+  await inDialog("Ouvrir script.new");
+  await inDialog("Copier le script");
+  const cs = await calls();
+  check("Script copié pour ce Sheet", cs.some((x) => x[0] === "openLink" && x[1] === "https://script.new") && cs.some((x) => x[0] === "turboScript" && x[1] === sheetLink) && cs.some((x) => x[0] === "copy" && x[1].includes("SHEET_ID")));
+  await inDialog("Suivant");
+  await page.fill("dialog input[type=url]", "https://script.google.com/macros/s/abc/edit");
+  await inDialog("Relier");
+  check("URL de script incorrecte refusée", (await stepTitle()) === "Adresse de l’application Web" && (await page.textContent("#status")).includes("/exec"));
+  const execUrl = "https://script.google.com/macros/s/AKfy_faux-deploiement/exec";
+  await page.fill("dialog input[type=url]", execUrl);
+  await inDialog("Relier");
+  await page.waitForTimeout(80);
+  const tc = (await calls()).filter((x) => x[0] === "turboConnect").pop();
+  check("Sheet TurboTracker relié", JSON.stringify(tc) === JSON.stringify(["turboConnect", execUrl, sheetLink]) && !(await page.evaluate(() => $("dialog").open)) && (await page.textContent("#status")).includes("Sheet TurboTracker relié"));
+  check("Scores en attente envoyés au Sheet", (await scoresBox.textContent()).includes("Envoyés au Sheet TurboTracker à"));
+  await page.screenshot({ path: OUT + "/routine-scores.png", fullPage: true });
+  await scoresBox.locator("input").nth(1).fill("");
+  await scoresBox.locator("button", { hasText: "Mettre à jour" }).click();
+  check("Mise à jour d’un seul score", JSON.stringify((await calls()).filter((x) => x[0] === "turboScores").pop()) === JSON.stringify(["turboScores", today, "82", ""]));
+  await page.waitForTimeout(60);
+  check("Envoi confirmé", (await page.textContent("#status")).includes("Scores envoyés au Sheet TurboTracker"));
+  await page.locator("nav button", { hasText: "Accueil" }).click();
+  await page.locator("header button[aria-label='Comptes connectés']").click();
+  const ttCard = page.locator("section", { hasText: "Sheet TurboTracker" });
+  check("Comptes : carte Sheet TurboTracker reliée", (await ttCard.textContent()).includes("Relié · TurboTracker") && (await ttCard.textContent()).includes("Dernier envoi"));
+  await ttCard.locator("button", { hasText: "Retirer" }).click();
+  check("Sheet TurboTracker retiré", (await calls()).some((x) => x[0] === "turboRemove") && (await page.evaluate(() => window.lastConfirm)).includes("TurboTracker") && (await page.locator("section", { hasText: "Sheet TurboTracker" }).locator("button", { hasText: "Relier le Sheet" }).count()) === 1);
+  await page.evaluate(() => go("Organiser", "Réveil"));
 
   // Actualités à l’arrêt du réveil Yellow : journal d’Europe 1 par défaut, autre émission
   check("Actualités par défaut : journal d’Europe 1, sans routine Samsung", (await page.locator("#news strong").first().textContent()) === "Journal d’Europe 1" && (await page.locator("#news input[type=checkbox]").count()) === 0 && !(await page.locator("#news").textContent()).includes("routine"));

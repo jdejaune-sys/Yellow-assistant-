@@ -64,7 +64,20 @@ Yellow lit en lecture seule le sommeil (durée, phases), les pas, la fréquence 
 - **Sommeil** : durée (50 points, au maximum entre 7 h et 9 h), efficacité (20), sommeil profond (15) et paradoxal (15).
 - **Forme** : sommeil (50 %), fréquence cardiaque au repos comparée à sa moyenne des deux dernières semaines (30 %), activité de la veille (20 %).
 
-Ce sont les scores de Yellow, pas ceux de Samsung : Samsung ne partage pas ses scores de sommeil et d’énergie. Sous Android 13 ou plus ancien, ou sans Health Connect, les scores Samsung peuvent être saisis à la main.
+Ce sont les scores de Yellow, pas ceux de Samsung : Samsung ne partage pas ses scores de sommeil et d’énergie. Les vrais scores Samsung se recopient chaque matin dans la routine du matin (accueil le matin, ou Organiser → Réveil) : ils passent avant les scores calculés dans le widget et le briefing du jour.
+
+### Sheet TurboTracker
+
+Les scores Samsung saisis dans la routine du matin peuvent aller dans le Google Sheet de TurboTracker : onglet « Samsung Health AAAA-MM » du mois, colonnes `score_sommeil_samsung` et `score_sante_samsung`, sur la ligne du jour (créée si elle manque). TurboTracker garde ces deux colonnes quand il synchronise.
+
+Mise en place, une fois, dans Comptes → Sheet TurboTracker :
+
+1. Copier le lien du Sheet (Google Sheets : ⋮ → Partager et exporter → Copier le lien) et le coller.
+2. Ouvrir script.new, coller le script copié par Yellow (`assets/turbo-scores.gs`, complété avec l’identifiant du Sheet et un jeton propre au téléphone), enregistrer.
+3. Déployer → Nouveau déploiement → Application Web : exécuter en tant que « Moi », accès « Tout le monde ». Autoriser l’accès (c’est son propre script).
+4. Coller l’URL de l’application Web (…/exec) dans Yellow, puis Relier.
+
+Le script est séparé de celui de TurboTracker, qui ne change pas. Il n’écrit que ces deux cellules et refuse toute requête sans le jeton du téléphone. Sans réseau, l’envoi attend (14 jours au plus) et repart à la synchronisation suivante.
 
 ## Utilisation
 

@@ -127,6 +127,10 @@ public class Sync extends JobService {
         } catch (RuntimeException ignored) {
         }
         try {
+            Turbo.send(c); // scores Samsung en attente d'envoi au Sheet TurboTracker
+        } catch (RuntimeException ignored) {
+        }
+        try {
             if (health && Health.connected(c)) Health.refresh(c);
         } catch (Exception ignored) {
             // lecture en arrière-plan refusée : les données seront lues à l'ouverture

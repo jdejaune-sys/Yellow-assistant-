@@ -1980,3 +1980,37 @@ button.lidl {
   border-radius: 8px;
   object-fit: contain;
 }
+
+/* Routine du matin : scores Samsung Health de la nuit (Sheet TurboTracker) */
+.samsung-scores {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+  padding: 12px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--green) 10%, transparent);
+}
+.scores-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 8px;
+  align-items: end;
+}
+.scores-form label {
+  margin: 0;
+}
+.scores-form button {
+  margin: 0;
+  white-space: nowrap;
+}
+.scores-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.scores-status button.text {
+  flex: none;
+  margin: 0;
+}

@@ -93,6 +93,7 @@ Android.
 | `Player.java` | Service de premier plan `mediaPlayback` : sonnerie (`RING`, extras `id` du réveil ou `timer`), `STOP` → actualités du réveil, `SNOOZE` (durée du réveil), `NEWS`, `TOGGLE`, `END` |
 | `Ring.java` | Écran du réveil ou du minuteur (par-dessus le verrouillage, ouvert par la notification plein écran, ou directement par `Player` quand Yellow est à l'écran (`Main.shown`) ; « Répéter dans N min » pour un réveil seulement) |
 | `Soon.java` | Annonce silencieuse 30 min avant la sonnerie (`Alarms.SOON`, programmée par `Radio.schedule`) : « Ignorer » (`Radio.skip` : réveil unique désactivé, réveil répété → champ `skip`) et « Ignorer et écouter » (`Player.NEWS` avec extras `skip`, `when`) ; préférence `soon` = sonnerie déjà annoncée |
+| `Turbo.java`, `TurboRules.java`, `assets/turbo-scores.gs` | Scores Samsung Health du matin vers le Sheet TurboTracker : script Apps Script autonome (`%SHEET_ID%`, `%TOKEN%` remplacés par `Turbo.script`), déployé en application Web par l'utilisateur ; POST `samsung_scores` (jeton `turbo_token` chiffré par `Secrets`), redirection 302 suivie en GET ; préférences `turbo` (`url`, `sheet`, `pending` 14 jours au plus, `sent`, `error`) ; renvoi par `Sync.run`. `TurboRules` est pur (testé) ; le script est testé par `tests/turbo-scores.test.js` (Sheet simulé). Ne jamais mettre l'identifiant réel du Sheet dans le dépôt (public) |
 | `V10.java` | Bilan MT5 lu sur la page « Trades » du tableau ClaudeV10 (connexion `/connexion`, cookie de session, lecture seule) |
 | `Sync.java` | JobService périodique (30 min) : `Mail.sync`, `Relay.poll`, `V10.poll`, `Health.refresh` ; second job (15 min, extra `mt5`) : `Sync.mt5` (YellowBrief + ClaudeV10 en parallèle, puis widget). `Sync.run(c, health)` : la santé seulement pour le briefing. La page appelle `Device.mt5Sync` à l'ouverture puis chaque minute (`mt5Now`), et `Device.healthRefresh("")` à l'ouverture si la lecture a plus de 20 min (`healthNow`) ; relève automatique silencieuse, redessin seulement si l'affichage change |
 | `Morning.java` | Lecture santé du matin (alarme `MORNING`) : réveil du jour entre 3 h et 9 h, sinon 9 h (`Scores.morningRead`, testé) ; relectures +15/+30/+60 min si la nuit manque ; reprogrammée au changement d'alarme, au démarrage et à l'ouverture. Arrière-plan : `READ_HEALTH_DATA_IN_BACKGROUND` (Android 15+) |
@@ -104,7 +105,9 @@ affiche, lui, les positions en cours : `Glance.live`, même choix de bilan que `
 jour » du tableau ClaudeV10 (solde du compte relevé par le tableau dans le heartbeat V10 :
 solde − solde à minuit serveur, aucun EA de plus ; `acctTracked`/`acctNote` quand la tuile vaut
 « — »), sinon, sans tableau, le bilan YellowBrief reçu par ntfy. Plus de PNL du panier saisi à la main ;
-la page n'envoie au widget que `separate` et les scores manuels (`Device.widgetSet`). L'heure du
+la page n'envoie au widget que `separate` et les scores manuels (`Device.widgetSet`). Scores du widget
+(`QuickAdd.scores`) : vrais scores Samsung saisis le jour même (`Glance.sameDay`), sinon scores
+calculés Health Connect, sinon scores saisis il y a moins de 36 h. L'heure du
 widget est dimensionnée en code (`Glance.clockSize`, options du widget) pour que les deux
 colonnes se centrent l'une sur l'autre. Thèmes de couleur : classes `theme-wake`, `theme-mt5`,
 `theme-health`, `theme-mail` (cartes, tuiles, outils) et `html.wake-tab` / `html.mail-tab`
@@ -116,7 +119,7 @@ colonnes se centrent l'une sur l'autre. Thèmes de couleur : classes `theme-wake
 Côté page, `pull()` importe les mails relevés (`Device.mails(db.mailSeq)`, dédoublonnés par
 `mailId`), le dernier bilan MT5 (`db.metrics.MT5.auto`, `src: "v10"` s'il vient du tableau
 ClaudeV10) et les données de santé. Les rappels asynchrones du pont sont `mailAdded`, `v10Ready`,
-`synced` et `healthReady` (jeton + erreur). Les assistants de connexion (mail, ClaudeV10) passent
+`synced`, `healthReady`, `turboReady` et `turboSent` (jeton + erreur). Les assistants de connexion (mail, ClaudeV10, Sheet TurboTracker) passent
 par `wizard(titre, données, plan)` : une étape par écran, `plan(données)` recalculé à chaque
 écran, étape « result » pour la réussite ou l'erreur avec son remède. Courses : rayons dans
 `db.cats` (créés, renommés, réordonnés dans l'appli), rayon retenu par article (`good.cat`),

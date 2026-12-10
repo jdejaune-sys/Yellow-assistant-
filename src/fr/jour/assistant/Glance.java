@@ -173,6 +173,12 @@ final class Glance {
         return v ? v10Bal : r ? relayBal : Double.NaN;
     }
 
+    /** Les deux instants tombent-ils le même jour (heure locale) ? */
+    static boolean sameDay(long a, long b) {
+        SimpleDateFormat f = new SimpleDateFormat("yyyyMMdd", Locale.FRANCE);
+        return a > 0 && b > 0 && f.format(new Date(a)).equals(f.format(new Date(b)));
+    }
+
     /** Score saisi à la main (« 84 », « 84/100 ») entre 0 et 100, sinon -1. */
     static int score(String s) {
         if (s == null) return -1;

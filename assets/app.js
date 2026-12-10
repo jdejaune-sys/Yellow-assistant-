@@ -1019,6 +1019,9 @@ function healthCard() {
     return;
   }
   const s = h.scores || {};
+  const sm = db.metrics["Samsung Health"];
+  if (sm?.day === localDay() && scoresText(sm.values))
+    put(c, "small", "Samsung Health ce matin · " + scoresText(sm.values), "muted");
   const rings = put(c, "div", "", "rings");
   for (const [label, v, sub, color] of [
     ["Sommeil", s.sleep, s.sleepLabel, "var(--violet)"],
@@ -2584,6 +2587,7 @@ function shortEpisodesReady(ticket, episodes) {
 function routineCard() {
   const c = card("Routine du matin", "", "headphones", "var(--green)");
   c.id = "routine";
+  samsungScores(c);
   btn(c, "Podcasts et titres du jour", () => shortShows(), "primary");
   podcastShortcuts(c);
   if (!db.podcasts.length)
@@ -2604,13 +2608,89 @@ function routineCard() {
     "muted foot",
   );
 }
-// Sur l’accueil, de 4 h à midi : les podcasts prévus aujourd’hui.
+// Sur l’accueil, de 4 h à midi : les podcasts prévus aujourd’hui et, tant qu’ils ne sont pas
+// saisis, les scores Samsung Health de la nuit.
 function morningCard() {
   const h = new Date().getHours(),
-    list = todayPodcasts();
-  if (h < 4 || h >= 12 || !list.length) return;
+    list = todayPodcasts(),
+    m = db.metrics["Samsung Health"],
+    entered = m?.day === localDay();
+  if (h < 4 || h >= 12 || (!list.length && entered)) return;
   const c = card("Routine du matin", "theme-wake", "headphones", "var(--accent-ink)");
+  c.id = "matin";
   for (const p of list) podRow(c, p);
+  if (!entered) samsungScores(c);
+  else put(c, "small", "Samsung Health · " + scoresText(m.values), "muted");
+}
+// Jour local aaaa-mm-jj : la ligne du Sheet TurboTracker de la nuit qui finit ce matin.
+function localDay(t = Date.now()) {
+  const d = new Date(t);
+  return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+}
+function turboInfo() {
+  try {
+    return JSON.parse(Device.turbo?.() || "{}");
+  } catch {
+    return {};
+  }
+}
+const scoreOk = (v) => v === "" || (/^\d{1,3}$/.test(v) && +v <= 100);
+const scoresText = (v) =>
+  [v[0] && "Sommeil " + v[0], v[1] && "Énergie " + v[1]].filter(Boolean).join(" · ");
+// Scores Samsung Health de la nuit, recopiés depuis Samsung Health (Health Connect ne les donne
+// pas) : saisie de Yellow (widget, briefing) et ligne du jour du Sheet TurboTracker (Turbo.java).
+function samsungScores(c) {
+  const day = localDay();
+  const m = db.metrics["Samsung Health"];
+  const mine = m?.day === day ? m.values : null;
+  const t = turboInfo();
+  const box = put(c, "div", "", "samsung-scores");
+  put(box, "strong", "Scores Samsung Health de la nuit");
+  const g = put(box, "div", "", "scores-form");
+  const inputs = ["Sommeil", "Énergie"].map((l, i) => {
+    const x = field(g, l, mine?.[i] || "", "number");
+    x.inputMode = "numeric";
+    x.min = "0";
+    x.max = "100";
+    x.placeholder = "—";
+    return x;
+  });
+  btn(g, mine ? "Mettre à jour" : "Enregistrer", () => saveSamsungScores(day, inputs), "primary");
+  const s = put(box, "div", "", "scores-status");
+  const pending = (t.pending || []).includes(day);
+  const text = !t.configured
+    ? (mine ? "Enregistrés dans Yellow. " : "") + "Sheet TurboTracker non relié."
+    : pending
+      ? "Envoi au Sheet TurboTracker en attente" + (t.error ? " : " + t.error : ".")
+      : t.sent?.date === day
+        ? "Envoyés au Sheet TurboTracker à " + hh(hour(t.sent.at)) + "."
+        : "Recopie-les depuis Samsung Health : ils vont sur la ligne du jour du Sheet TurboTracker.";
+  put(s, "small", text, "muted");
+  if (!t.configured) btn(s, "Relier", turboWizard, "text");
+  else if (pending && mine)
+    btn(s, "Réessayer", () => Device.turboScores(day, mine[0], mine[1], ""), "text");
+}
+function saveSamsungScores(day, inputs) {
+  const v = inputs.map((i) => i.value.trim());
+  const bad = v.findIndex((x) => !scoreOk(x));
+  if (bad >= 0 || inputs.some((i) => i.validity?.badInput)) {
+    toast("Scores de 0 à 100");
+    return inputs[Math.max(0, bad)].focus();
+  }
+  if (!v[0] && !v[1]) {
+    toast("Saisis au moins un score");
+    return inputs[0].focus();
+  }
+  db.metrics["Samsung Health"] = { values: v, time: Date.now(), day };
+  save();
+  Device.turboScores(day, v[0], v[1], "");
+  render();
+}
+function turboSent(t, error) {
+  const configured = turboInfo().configured;
+  render();
+  if (!configured) return toast("Scores enregistrés dans Yellow");
+  toast(error ? "Scores enregistrés · Sheet : " + error : "Scores envoyés au Sheet TurboTracker");
 }
 function podcastForm(p, shared) {
   const f = openBox(p ? "Modifier le podcast" : "Ajouter un podcast");
@@ -4989,6 +5069,36 @@ function accountsPage() {
     );
   }
 
+  const tt = card("Sheet TurboTracker", "theme-health", "chart", "var(--green)");
+  const ti = turboInfo();
+  put(
+    tt,
+    "p",
+    ti.configured
+      ? "Relié" +
+          (ti.name ? " · " + ti.name : "") +
+          " : les scores Samsung Health saisis dans la routine du matin vont sur la ligne du jour."
+      : "Envoie les scores Samsung Health du matin (sommeil, énergie) dans ton Sheet TurboTracker.",
+    ti.configured ? "" : "muted",
+  );
+  if (ti.sent?.date) put(tt, "small", "Dernier envoi : " + pretty(ti.sent.at), "muted");
+  if (ti.configured && ti.error) put(tt, "p", ti.error, "warn");
+  const ta = put(tt, "div", "", "actions");
+  if (!ti.configured) ibtn(ta, "link", "Relier le Sheet", turboWizard, "primary");
+  else {
+    btn(ta, "Relier de nouveau", turboWizard, "text");
+    btn(
+      ta,
+      "Retirer",
+      () => {
+        if (!confirm("Ne plus envoyer les scores au Sheet TurboTracker ?")) return;
+        Device.turboRemove();
+        render();
+      },
+      "text",
+    );
+  }
+
   const g = card("Agenda du téléphone", "", "calendar", "var(--orange)");
   put(
     g,
@@ -5695,6 +5805,139 @@ function v10Wizard() {
       },
     },
   ]);
+}
+// Sheet TurboTracker : lien du Sheet, script Apps Script écrit par Yellow, adresse de
+// l’application Web vérifiée par Turbo.connect.
+const sheetOf = (s) => (/\/spreadsheets\/d\/([\w-]{20,})/.exec(s || "") || [])[1] || "";
+const EXEC_URL = /^https:\/\/script\.google\.com\/(a\/macros\/[^/\s]+|macros)\/s\/[\w-]+\/exec$/;
+function turboWizard() {
+  wizard("Sheet TurboTracker", { sheet: "", url: "" }, () => [
+    {
+      title: "Lien du Sheet",
+      body(f, d) {
+        put(
+          f,
+          "p",
+          "Yellow écrit tes scores Samsung Health du matin dans l’onglet « Samsung Health » du mois (colonnes score_sommeil_samsung et score_sante_samsung), sur la ligne du jour. TurboTracker les garde quand il synchronise.",
+        );
+        const i = pasteField(f, "Lien du Sheet TurboTracker", d.sheet, "url");
+        i.placeholder = "https://docs.google.com/spreadsheets/d/…";
+        i.oninput = () => (d.sheet = i.value.trim());
+        put(
+          f,
+          "small",
+          "Dans Google Sheets : ouvre TurboTracker, puis ⋮ → Partager et exporter → Copier le lien.",
+          "muted",
+        );
+        return () => {
+          d.sheet = i.value.trim();
+          if (!sheetOf(d.sheet)) {
+            toast("Colle le lien du Sheet : docs.google.com/spreadsheets/d/…");
+            i.focus();
+            return false;
+          }
+        };
+      },
+    },
+    {
+      title: "Script Google",
+      body(f, d) {
+        put(
+          f,
+          "p",
+          "Un petit script, dans ton compte Google, écrit les deux scores. Il est à part : celui de TurboTracker ne change pas.",
+        );
+        const ol = put(f, "ol", "", "steps");
+        const s1 = put(
+          ol,
+          "li",
+          "Ouvre un nouveau projet Apps Script (plus simple sur ordinateur, ou dans Chrome en « Version pour ordinateur »).",
+        );
+        btn(s1, "Ouvrir script.new", () => Device.openLink("https://script.new"), "text");
+        const s2 = put(
+          ol,
+          "li",
+          "Efface le code proposé et colle le script de Yellow : il contient l’adresse du Sheet et le jeton de ce téléphone.",
+        );
+        btn(
+          s2,
+          "Copier le script",
+          () => {
+            const code = Device.turboScript(d.sheet);
+            if (code) Device.copy(code);
+            else toast("Script indisponible : vérifie le lien du Sheet");
+          },
+          "text",
+        );
+        put(
+          ol,
+          "li",
+          "Enregistre le projet, puis Déployer → Nouveau déploiement → roue dentée → Application Web. Exécuter en tant que : Moi ; Qui a accès : Tout le monde. Déployer.",
+        );
+        put(
+          ol,
+          "li",
+          "Autorise l’accès : choisis ton compte, puis Paramètres avancés → Accéder au projet (c’est ton propre script).",
+        );
+        put(ol, "li", "Copie l’URL de l’application Web, qui finit par /exec.");
+      },
+    },
+    {
+      title: "Adresse de l’application Web",
+      next: "Relier",
+      body(f, d) {
+        const i = pasteField(f, "URL de l’application Web", d.url, "url");
+        i.placeholder = "https://script.google.com/macros/s/…/exec";
+        i.oninput = () => (d.url = i.value.trim());
+        return () => {
+          d.url = i.value.trim();
+          if (!EXEC_URL.test(d.url)) {
+            toast("L’URL commence par https://script.google.com/macros/s/ et finit par /exec");
+            i.focus();
+            return false;
+          }
+          d.error = "";
+          d.busy = true;
+          token = "tt" + Date.now();
+          Device.turboConnect(d.url, d.sheet, token);
+        };
+      },
+    },
+    {
+      name: "result",
+      title: "Vérification",
+      next: null,
+      back: false,
+      body(f, d, ctx) {
+        if (d.busy) {
+          put(f, "p", "Vérification du script…", "wait");
+          btn(put(f, "div", "", "actions"), "Annuler", closeBox, "text");
+          return;
+        }
+        put(f, "p", d.error, "warn");
+        const a = put(f, "div", "", "actions");
+        const script = /Jeton|script|Sheet/.test(d.error);
+        if (script) btn(a, "Revoir le script", () => ctx.goTo(1), "primary");
+        btn(a, "Vérifier l’adresse", () => ctx.goTo(2), script ? "" : "primary");
+        btn(a, "Fermer", closeBox, "text");
+      },
+    },
+  ]);
+}
+function turboReady(t, error) {
+  if (!wiz || t !== token || !$("dialog").open) {
+    if (error) return toast(error);
+    render();
+    return toast("Sheet TurboTracker relié");
+  }
+  wiz.data.busy = false;
+  if (error) {
+    wiz.data.error = error;
+    return wizShow();
+  }
+  closeBox();
+  render();
+  toast("Sheet TurboTracker relié : les scores du matin y seront envoyés");
 }
 function v10Ready(t, error) {
   if (!wiz || t !== token || !$("dialog").open) {

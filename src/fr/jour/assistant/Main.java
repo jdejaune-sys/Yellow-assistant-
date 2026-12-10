@@ -1626,6 +1626,47 @@ public class Main extends Activity {
             V10.remove(Main.this);
         }
 
+        // ---- Sheet TurboTracker : scores Samsung Health du matin (voir Turbo) ----------------
+
+        /** État : {configured, name, pending, sent, error}. */
+        @JavascriptInterface
+        public String turbo() {
+            return Turbo.json(Main.this);
+        }
+
+        /** Script Apps Script à coller, pour le Sheet donné par son lien ; "" si lien invalide. */
+        @JavascriptInterface
+        public String turboScript(String sheet) {
+            return Turbo.script(Main.this, sheet);
+        }
+
+        /** Relie l'application Web ; la page reçoit turboReady(token, erreur). */
+        @JavascriptInterface
+        public void turboConnect(String url, String sheet, String token) {
+            new Thread(
+                            () -> {
+                                String error = Turbo.connect(Main.this, url, sheet);
+                                js("turboReady(" + quote(token) + "," + quote(error) + ")");
+                            })
+                    .start();
+        }
+
+        /** Scores du jour date envoyés au Sheet ; la page reçoit turboSent(token, erreur). */
+        @JavascriptInterface
+        public void turboScores(String date, String sleep, String energy, String token) {
+            new Thread(
+                            () -> {
+                                String error = Turbo.queue(Main.this, date, sleep, energy);
+                                js("turboSent(" + quote(token) + "," + quote(error) + ")");
+                            })
+                    .start();
+        }
+
+        @JavascriptInterface
+        public void turboRemove() {
+            Turbo.remove(Main.this);
+        }
+
         /** Texte du presse-papiers (bouton « Coller » de l'assistant mail). */
         @JavascriptInterface
         public String paste() {
