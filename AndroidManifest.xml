@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="fr.jour.assistant"
-    android:versionCode="35"
-    android:versionName="0.3.28">
+    android:versionCode="36"
+    android:versionName="0.3.29">
 
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
 

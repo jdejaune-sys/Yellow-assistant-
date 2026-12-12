@@ -163,3 +163,20 @@ if [[ "$log" == *'FATAL EXCEPTION'* ]]; then
   exit 1
 fi
 echo "Widget : mise à jour vérifiée"
+
+# Relève de fond : tâche unique 4209 (programmée à l'ouverture), lancée de force, sans plantage.
+adb logcat -c
+out=$(adb shell cmd jobscheduler run -f fr.jour.assistant 4209 2>&1 || true)
+if [[ "$out" == *'Could not find job'* ]]; then
+  echo "$out"
+  echo "Relève de fond : tâche unique absente"
+  exit 1
+fi
+sleep 5
+log=$(adb logcat -d || true)
+if [[ "$log" == *'FATAL EXCEPTION'* ]]; then
+  adb logcat -d -s AndroidRuntime:E
+  echo "Relève de fond : plantage"
+  exit 1
+fi
+echo "Relève de fond : tâche unique exécutée"

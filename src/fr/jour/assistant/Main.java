@@ -1475,6 +1475,12 @@ public class Main extends Activity {
                     .start();
         }
 
+        /** Marché MT5 fermé (week-end) : la page ne relève plus le bilan chaque minute. */
+        @JavascriptInterface
+        public boolean marketClosed() {
+            return SyncRules.marketClosed(System.currentTimeMillis());
+        }
+
         /** Relève tout maintenant ; la page reçoit synced(token). */
         @JavascriptInterface
         public void sync(String token) {

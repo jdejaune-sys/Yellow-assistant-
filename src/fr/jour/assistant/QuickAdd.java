@@ -33,9 +33,11 @@ public class QuickAdd extends AppWidgetProvider {
     /** Couleurs lisibles sur le fond d'écran (texte blanc ombré). */
     static final int GREEN = 0xFF8CF5A5, RED = 0xFFFF9C94, LABEL = 0xD9FFFFFF;
     static final long RECENT_MS = 36 * 3600 * 1000L;
-    /** Relève MT5 du widget, téléphone allumé : 15 minutes après la dernière mise à jour. */
+    /**
+     * Relève MT5 du widget, téléphone allumé : 15 minutes après la dernière relève MT5 (page, widget
+     * ou relève de fond), à la réouverture du marché le week-end ({@link SyncRules#tickAt}).
+     */
     static final String TICK = "fr.jour.assistant.WIDGET_TICK";
-    static final long TICK_MS = 15 * 60 * 1000L;
 
     private static int id(Context c, String name) {
         return c.getResources().getIdentifier(name, "id", c.getPackageName());
@@ -70,9 +72,15 @@ public class QuickAdd extends AppWidgetProvider {
     /**
      * Prochaine relève du widget. Alarme non réveillante : elle part à l'heure quand le téléphone
      * sert, sinon dès qu'il se rallume, pour que le widget soit à jour quand on le regarde (la
-     * relève de fond de 15 minutes peut être retardée par l'économie d'énergie).
+     * relève de fond de 15 minutes peut être retardée par Android). Reprogrammée à chaque mise à
+     * jour : 15 minutes après la dernière relève MT5, donc jamais en double avec la relève de fond.
      */
     static void tick(Context c) {
+        tick(c, SyncRules.tickAt(Sync.lastMt5(c), System.currentTimeMillis()));
+    }
+
+    /** Prochaine relève du widget à l'heure at (téléphone allumé). */
+    static void tick(Context c, long at) {
         try {
             if (!V10.configured(c) && !Relay.paired(c)) return;
             AlarmManager am = c.getSystemService(AlarmManager.class);
@@ -82,7 +90,7 @@ public class QuickAdd extends AppWidgetProvider {
                             7500,
                             new Intent(c, QuickAdd.class).setAction(TICK),
                             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-            if (am != null) am.set(AlarmManager.RTC, System.currentTimeMillis() + TICK_MS, pi);
+            if (am != null) am.set(AlarmManager.RTC, at, pi);
         } catch (RuntimeException ignored) {
         }
     }
@@ -98,8 +106,14 @@ public class QuickAdd extends AppWidgetProvider {
         new Thread(
                         () -> {
                             try {
-                                // Une relève déjà en cours mettra le widget à jour elle-même.
-                                Sync.mt5(app, 0, 30000);
+                                long now = System.currentTimeMillis();
+                                // Économie d'énergie : pas de relève, nouvel essai dans 15 minutes.
+                                // Marché fermé : prochain essai à la réouverture. Une relève de moins
+                                // de 10 minutes n'est pas refaite, et une relève déjà en cours
+                                // mettra le widget à jour elle-même.
+                                if (Sync.saving(app)) tick(app, now + SyncRules.TICK_MS);
+                                else if (SyncRules.marketClosed(now)) refresh(app);
+                                else Sync.mt5(app, 0, 30000, SyncRules.BACKGROUND_FRESH_MS);
                             } finally {
                                 done.finish();
                             }

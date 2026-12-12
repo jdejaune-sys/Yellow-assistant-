@@ -88,6 +88,7 @@ window.Device = {
   relayReset: () => { window.calls.push(["relayReset"]); mock.paired = false; mock.report = null; },
   mt5: () => JSON.stringify(mock.v10.configured ? mock.v10.report : mock.report),
   widgetSet: rec("widgetSet"),
+  marketClosed: () => !!mock.closed,
   mt5Sync: (t) => { window.calls.push(["mt5Sync"]); if (mock.v10.configured && mock.v10next) { mock.v10.report = mock.v10next; mock.v10next = null; } setTimeout(() => mt5Synced(t), 20); },
   share: rec("share"), copy: rec("copy"), openLink: rec("openLink"), healthSettings: rec("healthSettings"),
   healthAsk: () => { window.calls.push(["healthAsk"]); mock.granted = 7; mock.health = { ...mock.sample }; setTimeout(() => healthReady("", ""), 20); },
@@ -544,6 +545,14 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   await page.evaluate(() => { lastMt5 = 0; mt5Now(); });
   await page.waitForTimeout(200);
   check("MT5 : relève sans changement, page gardée", (await page.locator(".tile", { hasText: "MT5" }).textContent()).includes("3 pos."));
+  // Week-end, marché fermé : plus de relève chaque minute, Yellow à l’écran ; reprise à la réouverture
+  const minuteSyncs = () => calls().then((c) => c.filter((x) => x[0] === "mt5Sync").length);
+  const beforeClosed = await minuteSyncs();
+  await page.evaluate(() => { mock.closed = true; lastMt5 = 0; mt5Syncing = false; mt5Tick(); });
+  check("Marché fermé : pas de relève MT5 chaque minute", (await minuteSyncs()) === beforeClosed);
+  await page.evaluate(() => { mock.closed = false; mt5Tick(); });
+  check("Marché ouvert : relève MT5 chaque minute", (await minuteSyncs()) === beforeClosed + 1);
+  await page.waitForTimeout(100);
   // Tableau qui suit le solde du compte : compte entier et panier lus sur le tableau, avant ntfy.
   await page.evaluate(() => { mock.v10next = { ...mock.v10report(), t: Math.floor(Date.now() / 1000) + 8, pos: 3, openText: "+310 $", open: 310, acctDay: 1180, acctWeek: 4600, basketDay: 222, basketWeek: 350, acctTracked: true }; lastMt5 = 0; mt5Syncing = false; mt5Now(); });
   await page.waitForTimeout(200);

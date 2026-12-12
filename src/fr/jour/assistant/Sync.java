@@ -6,69 +6,91 @@ import android.app.job.JobScheduler;
 import android.app.job.JobService;
 import android.content.ComponentName;
 import android.content.Context;
-import android.os.PersistableBundle;
+import android.content.SharedPreferences;
+import android.os.BatteryManager;
+import android.os.PowerManager;
 
 /**
- * Relève périodique en arrière-plan (réseau disponible) : boîtes mail, bilan MT5 et météo
- * environ toutes les 30 minutes, et le bilan MT5 seul toutes les 15 minutes (le plus court permis
- * par Android) pour les positions en cours et le widget. La santé est lue le matin ({@link
- * Morning}), avant le briefing et à l'ouverture de l'application.
+ * Relève de fond, économe en batterie : une seule tâche toutes les 15 minutes (le plus court
+ * permis par Android, réseau disponible, batterie non faible). À chaque passage, le bilan MT5 (pour
+ * les positions en cours et le widget) s'il n'a pas été relevé depuis 10 minutes et si le marché
+ * est ouvert (pas le week-end) ; une fois sur deux, les mails, la météo et les envois en attente.
+ * Rien en mode économie d'énergie ou sous 15 % de batterie, hors charge (règles dans {@link
+ * SyncRules}). La santé est lue le matin ({@link Morning}), avant le briefing et à l'ouverture.
  */
 public class Sync extends JobService {
-    static final int JOB = 4207, JOB_MT5 = 4208;
-    static final long PERIOD_MS = 30 * 60 * 1000L, MT5_PERIOD_MS = 15 * 60 * 1000L;
+    /** Tâche unique ; 4207 (relève complète) et 4208 (MT5) étaient les deux tâches d'avant 0.3.29. */
+    static final int JOB = 4209, OLD_JOB = 4207, OLD_JOB_MT5 = 4208;
+    static final String PREFS = "sync";
 
     /** Programme la relève ; ne lève jamais d'exception (l'application doit toujours s'ouvrir). */
     static void schedule(Context c) {
         try {
             JobScheduler scheduler = c.getSystemService(JobScheduler.class);
             if (scheduler == null) return;
+            // Les deux anciennes tâches se chevauchaient : remplacées par la tâche unique.
+            if (scheduler.getPendingJob(OLD_JOB) != null) scheduler.cancel(OLD_JOB);
+            if (scheduler.getPendingJob(OLD_JOB_MT5) != null) scheduler.cancel(OLD_JOB_MT5);
             if (scheduler.getPendingJob(JOB) == null)
                 scheduler.schedule(
                         new JobInfo.Builder(JOB, new ComponentName(c, Sync.class))
-                                .setPeriodic(PERIOD_MS, 10 * 60 * 1000L)
+                                .setPeriodic(SyncRules.PERIOD_MS, 5 * 60 * 1000L)
                                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                                .setRequiresBatteryNotLow(true)
                                 .setPersisted(true)
                                 .build());
-            if (scheduler.getPendingJob(JOB_MT5) == null) {
-                PersistableBundle extras = new PersistableBundle();
-                extras.putBoolean("mt5", true);
-                scheduler.schedule(
-                        new JobInfo.Builder(JOB_MT5, new ComponentName(c, Sync.class))
-                                .setPeriodic(MT5_PERIOD_MS, 5 * 60 * 1000L)
-                                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                                .setPersisted(true)
-                                .setExtras(extras)
-                                .build());
-            }
         } catch (RuntimeException e) {
             // Relève de fond indisponible : la relève à l'ouverture de l'application reste active.
         }
     }
 
+    static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    /** Heure de la dernière relève MT5 (page, widget ou tâche), 0 si aucune. */
+    static long lastMt5(Context c) {
+        return prefs(c).getLong("mt5", 0);
+    }
+
+    /** Économie d'énergie : mode économie d'énergie ou batterie sous 15 %, hors charge. */
+    static boolean saving(Context c) {
+        try {
+            PowerManager pm = c.getSystemService(PowerManager.class);
+            BatteryManager bm = c.getSystemService(BatteryManager.class);
+            int percent =
+                    bm == null ? -1 : bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+            boolean charging = bm != null && bm.isCharging();
+            return SyncRules.saving(
+                    percent <= 0 ? -1 : percent, charging, pm != null && pm.isPowerSaveMode());
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     private static final java.util.concurrent.locks.ReentrantLock MT5_LOCK =
             new java.util.concurrent.locks.ReentrantLock();
-    private static volatile long mt5Done;
 
-    /** Relève MT5 de la page ou de la relève de fond (40 s d'attente au plus). */
+    /** Relève MT5 de la page (40 s d'attente au plus, pas refaite avant 15 s). */
     static boolean mt5(Context c) {
-        return mt5(c, 40000, 40000);
+        return mt5(c, 40000, 40000, SyncRules.PAGE_FRESH_MS);
     }
 
     /**
      * Relève le bilan MT5 seul, sans attendre les mails : YellowBrief et le tableau ClaudeV10 en
      * parallèle, et le widget est redessiné dès qu'une source répond. L'appelant attend une relève
-     * déjà en cours lockMs au plus, puis les réponses joinMs au plus ; une relève terminée il y a
-     * moins de 15 s n'est pas refaite. true si un bilan plus récent est arrivé.
+     * déjà en cours lockMs au plus, puis les réponses joinMs au plus ; une relève de moins de
+     * minAge n'est pas refaite (15 s pour la page, 10 min pour la relève de fond et le widget).
+     * true si un bilan plus récent est arrivé.
      */
-    static boolean mt5(Context c, long lockMs, long joinMs) {
+    static boolean mt5(Context c, long lockMs, long joinMs, long minAge) {
         try {
             if (!MT5_LOCK.tryLock(lockMs, java.util.concurrent.TimeUnit.MILLISECONDS)) return false;
         } catch (InterruptedException e) {
             return false;
         }
         try {
-            if (System.currentTimeMillis() - mt5Done < 15000) {
+            if (SyncRules.fresh(lastMt5(c), System.currentTimeMillis(), minAge)) {
                 QuickAdd.refresh(c);
                 return false;
             }
@@ -100,7 +122,7 @@ public class Sync extends JobService {
                 v10.join(Math.max(1, until - System.currentTimeMillis()));
             } catch (InterruptedException ignored) {
             }
-            mt5Done = System.currentTimeMillis();
+            prefs(c).edit().putLong("mt5", System.currentTimeMillis()).commit();
             QuickAdd.refresh(c);
             return fresh[0] || fresh[1];
         } finally {
@@ -108,19 +130,31 @@ public class Sync extends JobService {
         }
     }
 
-    /** Relève tout (la santé si health) ; chaque source échoue indépendamment des autres. */
-    static synchronized void run(Context c, boolean health) {
+    /**
+     * Passage de la tâche de fond : rien en économie d'énergie ; le bilan MT5 si le marché est
+     * ouvert et sans relève depuis 10 minutes ; le reste une fois sur deux (25 minutes au moins).
+     */
+    static void background(Context c) {
+        if (saving(c)) return;
+        long now = System.currentTimeMillis();
+        if (!SyncRules.marketClosed(now)) mt5(c, 40000, 40000, SyncRules.BACKGROUND_FRESH_MS);
+        if (SyncRules.fullDue(prefs(c).getLong("full", 0), now)) others(c, false);
+    }
+
+    /**
+     * Relève tout maintenant (page, briefing), la santé si health : le bilan MT5 (pas refait avant
+     * 15 s), puis le reste ; chaque source échoue indépendamment des autres.
+     */
+    static void run(Context c, boolean health) {
+        mt5(c, 40000, 40000, SyncRules.PAGE_FRESH_MS);
+        others(c, health);
+    }
+
+    /** Mails, météo, scores en attente pour le Sheet TurboTracker, santé si health. */
+    private static synchronized void others(Context c, boolean health) {
         try {
             Mail.sync(c);
         } catch (Exception ignored) {
-        }
-        try {
-            Relay.poll(c);
-        } catch (Exception ignored) {
-        }
-        try {
-            V10.poll(c);
-        } catch (RuntimeException ignored) {
         }
         try {
             Weather.refresh(c, false);
@@ -135,18 +169,25 @@ public class Sync extends JobService {
         } catch (Exception ignored) {
             // lecture en arrière-plan refusée : les données seront lues à l'ouverture
         }
+        prefs(c).edit().putLong("full", System.currentTimeMillis()).commit();
         QuickAdd.refresh(c);
     }
 
     @Override
     public boolean onStartJob(JobParameters params) {
         Context c = getApplicationContext();
-        boolean onlyMt5 = params.getExtras().getBoolean("mt5", false);
+        if (params.getJobId() != JOB) {
+            // Ancienne tâche (avant 0.3.29) : remplacée par la tâche unique.
+            schedule(c);
+            return false;
+        }
         new Thread(
                         () -> {
-                            if (onlyMt5) mt5(c);
-                            else run(c, false);
-                            jobFinished(params, false);
+                            try {
+                                background(c);
+                            } finally {
+                                jobFinished(params, false);
+                            }
                         })
                 .start();
         return true;

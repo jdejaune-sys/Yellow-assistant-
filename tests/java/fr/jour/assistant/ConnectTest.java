@@ -45,6 +45,7 @@ public class ConnectTest {
         scores();
         v10();
         turbo();
+        sync();
         if (fail > 0) {
             System.out.println(fail + " échec(s)");
             System.exit(1);
@@ -53,6 +54,55 @@ public class ConnectTest {
     }
 
     /** Sheet TurboTracker : lien du Sheet, adresse de l'application Web, scores, script. */
+    private static long at(String iso) {
+        return java.time.Instant.parse(iso).toEpochMilli();
+    }
+
+    /** Relève de fond économe : week-end, relèves en double, batterie (SyncRules). */
+    static void sync() {
+        check("Marché ouvert en semaine et jusqu'à la clôture du vendredi (UTC+2 l'hiver)",
+                !SyncRules.marketClosed(at("2026-12-09T12:00:00Z"))
+                        && !SyncRules.marketClosed(at("2026-12-11T21:59:00Z"))
+                        && !SyncRules.marketClosed(at("2026-12-11T22:10:00Z")));
+        check("Marché fermé du samedi 00:30 au lundi 00:00 heure serveur (hiver)",
+                SyncRules.marketClosed(at("2026-12-11T22:30:00Z"))
+                        && SyncRules.marketClosed(at("2026-12-12T10:00:00Z"))
+                        && SyncRules.marketClosed(at("2026-12-13T21:59:00Z"))
+                        && !SyncRules.marketClosed(at("2026-12-13T22:00:00Z")));
+        check("Marché fermé l'été (UTC+3) : vendredi 21 h 30 → dimanche 21 h UTC",
+                !SyncRules.marketClosed(at("2026-07-10T21:29:00Z"))
+                        && SyncRules.marketClosed(at("2026-07-10T21:30:00Z"))
+                        && SyncRules.marketClosed(at("2026-07-11T12:00:00Z"))
+                        && SyncRules.marketClosed(at("2026-07-12T20:59:00Z"))
+                        && !SyncRules.marketClosed(at("2026-07-12T21:00:00Z")));
+        check("Réouverture du marché, changements d'heure compris",
+                SyncRules.reopen(at("2026-12-12T10:00:00Z")) == at("2026-12-13T22:00:00Z")
+                        && SyncRules.reopen(at("2026-07-12T05:00:00Z")) == at("2026-07-12T21:00:00Z")
+                        && SyncRules.reopen(at("2026-03-07T12:00:00Z")) == at("2026-03-08T21:00:00Z")
+                        && SyncRules.reopen(at("2026-10-31T12:00:00Z")) == at("2026-11-01T22:00:00Z")
+                        && SyncRules.reopen(at("2026-12-09T12:00:00Z")) == at("2026-12-09T12:00:00Z"));
+        long now = at("2026-12-09T12:00:00Z"), min = 60000L;
+        check("Widget : relève 15 min après la dernière, réouverture le week-end",
+                SyncRules.tickAt(now - 2 * min, now) == now + 13 * min
+                        && SyncRules.tickAt(0, now) == now + min
+                        && SyncRules.tickAt(now - 30 * min, now) == now + min
+                        && SyncRules.tickAt(at("2026-12-11T22:19:00Z"), at("2026-12-11T22:20:00Z"))
+                                == at("2026-12-13T22:01:00Z"));
+        check("Mails et météo une fois sur deux (25 min au moins)",
+                SyncRules.fullDue(0, now) && !SyncRules.fullDue(now - 20 * min, now)
+                        && SyncRules.fullDue(now - 25 * min, now) && SyncRules.fullDue(now + 60 * min, now));
+        check("Relève MT5 de fond sautée si une autre a moins de 10 min",
+                SyncRules.fresh(now - 5 * min, now, SyncRules.BACKGROUND_FRESH_MS)
+                        && !SyncRules.fresh(now - 11 * min, now, SyncRules.BACKGROUND_FRESH_MS)
+                        && !SyncRules.fresh(0, now, SyncRules.BACKGROUND_FRESH_MS)
+                        && !SyncRules.fresh(now + min, now, SyncRules.BACKGROUND_FRESH_MS));
+        check("Économie d'énergie : batterie sous 15 % ou mode économie, hors charge",
+                !SyncRules.saving(50, false, false) && SyncRules.saving(14, false, false)
+                        && !SyncRules.saving(15, false, false) && !SyncRules.saving(14, true, false)
+                        && SyncRules.saving(80, false, true) && !SyncRules.saving(80, true, true)
+                        && !SyncRules.saving(-1, false, false));
+    }
+
     static void turbo() {
         String id = "1gAbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcd";
         check("TurboTracker : identifiant tiré du lien du Sheet",

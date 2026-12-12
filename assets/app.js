@@ -6171,10 +6171,12 @@ function refresh() {
   if (Date.now() - lastMt5 > 30000) mt5Now();
   healthNow(20 * 60000);
 }
-// Yellow à l’écran : bilan MT5 chaque minute (la santé est lue le matin et à l’ouverture).
-setInterval(() => {
-  if (!document.hidden && Date.now() - lastMt5 >= 60000) mt5Now();
-}, 15000);
+// Yellow à l’écran : bilan MT5 chaque minute, sauf marché fermé le week-end (relevé alors à
+// l’ouverture seulement) ; la santé est lue le matin et à l’ouverture.
+function mt5Tick() {
+  if (!document.hidden && Date.now() - lastMt5 >= 60000 && !Device.marketClosed?.()) mt5Now();
+}
+setInterval(mt5Tick, 15000);
 setTimeout(refresh, 300);
 window.addEventListener("focus", refresh);
 document.addEventListener("visibilitychange", refresh);
