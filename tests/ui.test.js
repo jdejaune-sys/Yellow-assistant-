@@ -562,8 +562,11 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   await page.evaluate(() => { mock.v10.real.alert = "S3 cassure atteinte"; accts = accounts(); render(); });
   check("Compte réel : alerte d’arrêt signalée", (await page.locator("#mt5").textContent()).includes("⚠ Arrêt : S3 cassure atteinte") && (await page.locator(".tile", { hasText: "MT5" }).textContent()).includes("⚠ S3 cassure atteinte"));
   await page.locator("#mt5").screenshot({ path: OUT + "/mt5-reel.png" });
-  await page.evaluate(() => { delete mock.v10.real; mock.v10.realError = "Compte réel : bloc « compte » absent de /reel.json"; accts = accounts(); render(); });
-  check("Compte réel : erreur de lecture affichée, tableau gardé", (await page.locator("#mt5").textContent()).includes("bloc « compte » absent") && (await page.locator(".tile", { hasText: "MT5" }).textContent()).includes("MT5 · solde"));
+  await page.evaluate(() => { mock.v10.real = { src: "reel", partial: true, t: Math.floor(Date.now() / 1000), cur: "$", bal: 100000, week: 412.5, day: -20 }; accts = accounts(); render(); });
+  const partTile = (await page.locator(".tile", { hasText: "MT5" }).textContent()).replace(/\s/g, " ");
+  check("Compte réel d’après les trades clos : tuile " + partTile, partTile.includes("100 000,00 $") && partTile.includes("Semaine +412,50 $") && (await page.locator("#mt5").textContent()).includes("Solde d’après les trades clos"));
+  await page.evaluate(() => { delete mock.v10.real; mock.v10.realError = "Compte réel : /reel.json introuvable sur le tableau (http://100.101.102.103:8765)"; accts = accounts(); render(); });
+  check("Compte réel : erreur de lecture affichée, tableau gardé", (await page.locator("#mt5").textContent()).includes("/reel.json introuvable") && (await page.locator(".tile", { hasText: "MT5" }).textContent()).includes("MT5 · solde"));
   await page.evaluate(() => { delete mock.v10.realError; accts = accounts(); render(); });
   // Tableau qui suit le solde du compte : compte entier et panier lus sur le tableau, avant ntfy.
   await page.evaluate(() => { mock.v10next = { ...mock.v10report(), t: Math.floor(Date.now() / 1000) + 8, pos: 3, openText: "+310 $", open: 310, acctDay: 1180, acctWeek: 4600, basketDay: 222, basketWeek: 350, acctTracked: true }; lastMt5 = 0; mt5Syncing = false; mt5Now(); });

@@ -173,6 +173,11 @@ final class Glance {
         return v ? v10Bal : r ? relayBal : Double.NaN;
     }
 
+    /** Libellé du solde du widget : « Démo » si le serveur du compte est une démo, sinon « MT5 ». */
+    static String accountLabel(String broker) {
+        return broker != null && broker.toLowerCase(Locale.ROOT).contains("demo") ? "Démo" : "MT5";
+    }
+
     /** Les deux instants tombent-ils le même jour (heure locale) ? */
     static boolean sameDay(long a, long b) {
         SimpleDateFormat f = new SimpleDateFormat("yyyyMMdd", Locale.FRANCE);

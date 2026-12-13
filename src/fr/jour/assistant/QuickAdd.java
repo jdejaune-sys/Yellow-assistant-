@@ -238,7 +238,8 @@ public class QuickAdd extends AppWidgetProvider {
         if (!Double.isNaN(bal)) text = Glance.balanceText(bal, main.optString("cur"));
         else text = main.optString("balText", main.optString("eqText", "–"));
         SpannableStringBuilder b = new SpannableStringBuilder();
-        part(b, "MT5  ", text.isEmpty() ? "–" : text, 0);
+        // Bilan du tableau (le compte réel n'a pas pu être lu) : « Démo » si son serveur en est une.
+        part(b, Glance.accountLabel(v10 == null ? "" : v10.optString("broker")) + "  ", text.isEmpty() ? "–" : text, 0);
         v.setTextViewText(balance, b);
 
         // Positions en cours : résultat latent en dollars (0 sans position : la page du tableau
@@ -277,6 +278,14 @@ public class QuickAdd extends AppWidgetProvider {
         double open = real.has("open") ? real.optDouble("open", Double.NaN) : Double.NaN;
         int pos = real.has("pos") ? real.optInt("pos", 0) : !Double.isNaN(open) && open != 0 ? 1 : 0;
         long t = real.optLong("t");
+        double week = real.has("week") ? real.optDouble("week", Double.NaN) : Double.NaN;
+        if (Double.isNaN(open) && !Double.isNaN(week)) {
+            // Solde d'après les trades clos (positions ouvertes inconnues) : net de la semaine.
+            b = new SpannableStringBuilder();
+            part(b, "Semaine  ", Glance.signedShort(week, cur), week < 0 ? RED : week > 0 ? GREEN : 0);
+            v.setTextViewText(id(c, "glance_pnl"), b);
+            return v;
+        }
         Glance.Live live = new Glance.Live(open, pos, cur, t);
         b = new SpannableStringBuilder();
         int color = Double.isNaN(open) || pos <= 0 ? 0 : open < 0 ? RED : open > 0 ? GREEN : 0;

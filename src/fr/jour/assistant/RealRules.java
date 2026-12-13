@@ -39,7 +39,7 @@ final class RealRules {
         }
         if (!(root instanceof Map)) return null;
         Map<?, ?> r = (Map<?, ?>) root;
-        if (!(r.get("compte") instanceof Map)) return null;
+        if (!(r.get("compte") instanceof Map)) return closedTrades(r, nowSeconds);
         Map<?, ?> m = (Map<?, ?>) r.get("compte");
         double bal = num(m.get("solde"));
         if (Double.isNaN(bal)) return null;
@@ -74,6 +74,98 @@ final class RealRules {
         if (pos >= 0) s.append(" · ").append(pos).append(pos > 1 ? " positions" : " position");
         if (alert != null && !alert.isEmpty()) s.append(" · ⚠ ").append(alert);
         return s.toString();
+    }
+
+    /**
+     * Sans bloc « compte » : solde de fin des trades clos (« depuis_debut »), net de la semaine
+     * de bourse en cours et du jour (« semaines »), alerte d'arrêt ; partial = true (ni positions
+     * ouvertes ni équité). null si le solde de fin est introuvable.
+     */
+    static Map<String, Object> closedTrades(Map<?, ?> r, long nowSeconds) {
+        if (!(r.get("depuis_debut") instanceof Map)) return null;
+        Map<?, ?> all = (Map<?, ?>) r.get("depuis_debut");
+        double bal = endBalance(all);
+        if (Double.isNaN(bal)) return null;
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("src", "reel");
+        out.put("partial", true);
+        out.put("t", nowSeconds);
+        String code = str(r.get("devise"));
+        out.put("cur", currency(code.isEmpty() ? str(all.get("devise")) : code));
+        out.put("bal", bal);
+        String day = Glance.tradingDay(nowSeconds);
+        Map<?, ?> week = week(r.get("semaines"), monday(day));
+        if (week != null) {
+            putNum(out, "week", week.get("net"));
+            putNum(out, "day", dayNet(week, day));
+        }
+        String alert = alert(r.get("alerte_arret"));
+        if (!alert.isEmpty()) out.put("alert", alert);
+        return out;
+    }
+
+    /** Solde de fin : solde_fin, solde_final, soldeFin, soldes/solde {fin}, ou soldes [début, fin]. */
+    static double endBalance(Map<?, ?> m) {
+        for (String k : new String[] {"solde_fin", "solde_final", "soldeFin", "solde_de_fin"}) {
+            double v = num(m.get(k));
+            if (!Double.isNaN(v)) return v;
+        }
+        for (String k : new String[] {"soldes", "solde"}) {
+            Object v = m.get(k);
+            if (v instanceof Map) {
+                for (String f : new String[] {"fin", "final"}) {
+                    double d = num(((Map<?, ?>) v).get(f));
+                    if (!Double.isNaN(d)) return d;
+                }
+            } else if (v instanceof List && ((List<?>) v).size() >= 2) {
+                List<?> l = (List<?>) v;
+                double d = num(l.get(l.size() - 1));
+                if (!Double.isNaN(d)) return d;
+            }
+        }
+        return Double.NaN;
+    }
+
+    /** Lundi (aaaa-mm-jj) de la semaine du jour day (aaaa-mm-jj). */
+    static String monday(String day) {
+        java.time.LocalDate d = java.time.LocalDate.parse(day);
+        return d.minusDays(d.getDayOfWeek().getValue() - 1).toString();
+    }
+
+    /**
+     * Semaine du lundi monday dans « semaines » : objet indexé par date, ou liste d'objets dont
+     * « lundi », « debut », « semaine », « du » ou « date » commence par cette date.
+     */
+    static Map<?, ?> week(Object weeks, String monday) {
+        if (weeks instanceof Map) {
+            Object w = ((Map<?, ?>) weeks).get(monday);
+            return w instanceof Map ? (Map<?, ?>) w : null;
+        }
+        if (!(weeks instanceof List)) return null;
+        for (Object w : (List<?>) weeks) {
+            if (!(w instanceof Map)) continue;
+            for (String k : new String[] {"lundi", "debut", "semaine", "du", "date"})
+                if (str(((Map<?, ?>) w).get(k)).startsWith(monday)) return (Map<?, ?>) w;
+        }
+        return null;
+    }
+
+    /** Net du jour day dans une semaine : « net_par_jour » (ou « par_jour », « jours »), NaN sinon. */
+    static double dayNet(Map<?, ?> week, String day) {
+        for (String k : new String[] {"net_par_jour", "par_jour", "jours"}) {
+            Object v = week.get(k);
+            if (v instanceof Map) {
+                Object x = ((Map<?, ?>) v).get(day);
+                return x instanceof Map ? num(((Map<?, ?>) x).get("net")) : num(x);
+            }
+            if (v instanceof List)
+                for (Object x : (List<?>) v)
+                    if (x instanceof Map
+                            && (day.equals(str(((Map<?, ?>) x).get("jour")))
+                                    || day.equals(str(((Map<?, ?>) x).get("date")))))
+                        return num(((Map<?, ?>) x).get("net"));
+        }
+        return Double.NaN;
     }
 
     /** « USD » → « $ », « EUR » → « € », « GBP » → « £ » ; « $ » sans devise. */
@@ -113,7 +205,7 @@ final class RealRules {
     }
 
     private static void putNum(Map<String, Object> out, String key, Object v) {
-        double d = num(v);
+        double d = v instanceof Double ? (Double) v : num(v);
         if (!Double.isNaN(d)) out.put(key, d);
     }
 

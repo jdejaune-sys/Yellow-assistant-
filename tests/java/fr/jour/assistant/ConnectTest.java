@@ -113,6 +113,29 @@ public class ConnectTest {
             }
         }
         check("Lecteur JSON : textes invalides refusés", refused);
+        long friday = at("2026-12-11T12:00:00Z") / 1000;
+        java.util.Map<String, Object> f =
+                RealRules.account("{\"depuis_debut\": {\"net\": 1500, \"solde_debut\": 98500, \"solde_fin\": 100000},"
+                        + " \"semaines\": [{\"lundi\": \"2026-11-30\", \"net\": 9}, {\"lundi\": \"2026-12-07\", \"net\": 412.5,"
+                        + " \"net_par_jour\": {\"2026-12-11\": -20}}], \"alerte_arret\": \"S2 retour\"}", friday);
+        check("Compte réel sans bloc « compte » : solde de fin, semaine, jour, alerte",
+                f != null && Boolean.TRUE.equals(f.get("partial")) && Double.valueOf(100000).equals(f.get("bal"))
+                        && Double.valueOf(412.5).equals(f.get("week")) && Double.valueOf(-20).equals(f.get("day"))
+                        && Long.valueOf(friday).equals(f.get("t")) && "S2 retour".equals(f.get("alert"))
+                        && !f.containsKey("open") && "$".equals(f.get("cur")));
+        java.util.Map<String, Object> g =
+                RealRules.account("{\"depuis_debut\": {\"soldes\": {\"debut\": 98500, \"fin\": 99000}},"
+                        + " \"semaines\": {\"2026-12-07\": {\"net\": 5, \"net_par_jour\": [{\"jour\": \"2026-12-11\", \"net\": 7}]}}}", friday);
+        check("Compte réel sans bloc « compte » : autres formes (soldes {fin}, semaines par date)",
+                g != null && Double.valueOf(99000).equals(g.get("bal")) && Double.valueOf(5).equals(g.get("week"))
+                        && Double.valueOf(7).equals(g.get("day"))
+                        && Double.valueOf(97000).equals(RealRules.account("{\"depuis_debut\": {\"soldes\": [98500, 97000]}}", friday).get("bal")));
+        check("Compte réel : sans solde de fin, rien ; lundi de la semaine",
+                RealRules.account("{\"depuis_debut\": {\"net\": 1500}}", friday) == null
+                        && RealRules.monday("2026-12-13").equals("2026-12-07") && RealRules.monday("2026-12-07").equals("2026-12-07"));
+        check("Widget : « Démo » pour un serveur de démo",
+                Glance.accountLabel("FTMO-Demo").equals("Démo") && Glance.accountLabel("MetaQuotes-DEMO").equals("Démo")
+                        && Glance.accountLabel("Courtier-Live").equals("MT5") && Glance.accountLabel(null).equals("MT5"));
         String line = RealRules.briefing(10234.56, 120, Double.NaN, -55.5, 2, "$", "S3 cassure");
         check("Briefing : compte réel " + line,
                 line.equals("MT5 réel · Solde 10\u202f234,56 $ · Jour +120,00 $ · Latent −55,50 $ · 2 positions · ⚠ S3 cassure")

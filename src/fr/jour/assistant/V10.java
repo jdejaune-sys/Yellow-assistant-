@@ -184,23 +184,30 @@ final class V10 {
     }
 
     /**
-     * Compte réel : bloc « compte » de /reel.json ({@link RealRules}), gardé sous « real ». Page
-     * absente (404) : pas de compte réel sur ce tableau, le widget garde le bilan de la page
-     * « Trades ». true si un bilan du compte réel a été lu.
+     * Compte réel : bloc « compte » de /reel.json ({@link RealRules}), sinon le solde de fin des
+     * trades clos, gardé sous « real ». Page absente (404) ou illisible : erreur affichée sur la
+     * carte MT5 (realError) et le widget montre le bilan de la page « Trades ». true si un bilan du
+     * compte réel a été lu.
      */
     static boolean pollReal(Context c, String base, String cookie) {
         SharedPreferences p = prefs(c);
         try {
             String body = fetchReal(base, cookie);
             if (body == null) {
-                p.edit().remove("real").remove("realError").commit();
+                p.edit()
+                        .remove("real")
+                        .putString("realError", "Compte réel : /reel.json introuvable sur le tableau (" + base + ")")
+                        .commit();
                 return false;
             }
             Map<String, Object> account =
                     RealRules.account(body, System.currentTimeMillis() / 1000);
             if (account == null) {
                 p.edit()
-                        .putString("realError", "Compte réel : bloc « compte » absent de /reel.json")
+                        .remove("real")
+                        .putString(
+                                "realError",
+                                "Compte réel : ni bloc « compte » ni solde de fin (depuis_debut) dans /reel.json")
                         .commit();
                 return false;
             }

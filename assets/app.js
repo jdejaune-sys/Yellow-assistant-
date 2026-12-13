@@ -1169,7 +1169,10 @@ function mt5Tile(m) {
     const value = money(q.bal, q.cur),
       pos = realPos(q);
     if (q.alert) return { value, sub: "⚠ " + q.alert, tone: "neg" };
-    if (!Number.isFinite(q.open)) return { value, sub: "Compte réel", tone: "" };
+    if (!Number.isFinite(q.open))
+      return Number.isFinite(q.week)
+        ? { value, sub: "Semaine " + signed(q.week, q.cur), tone: q.week >= 0 ? "pos" : "neg" }
+        : { value, sub: "Compte réel", tone: "" };
     if (!pos) return { value, sub: "Aucune position en cours", tone: "" };
     return {
       value,
@@ -1397,7 +1400,17 @@ function realSection(c, r) {
   if (Number.isFinite(r.day)) stat(g, "Clôturé du jour", signed(r.day, r.cur));
   if (Number.isFinite(r.week)) stat(g, "Semaine", signed(r.week, r.cur));
   if (Number.isFinite(r.eq)) stat(g, "Équité", money(r.eq, r.cur));
-  put(box, "small", (r.server ? r.server + " · " : "") + "relevé " + ago(r.t * 1000), "muted");
+  put(
+    box,
+    "small",
+    (r.partial
+      ? "Solde d’après les trades clos (/reel.json sans bloc « compte » : positions en cours inconnues) · "
+      : "") +
+      (r.server ? r.server + " · " : "") +
+      "relevé " +
+      ago(r.t * 1000),
+    "muted",
+  );
   if (accts.v10?.realError) put(box, "p", accts.v10.realError, "warn");
 }
 function v10Card(c, r) {
