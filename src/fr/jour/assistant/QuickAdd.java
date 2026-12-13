@@ -216,13 +216,16 @@ public class QuickAdd extends AppWidgetProvider {
 
         boolean useV10 = V10.configured(c);
         JSONObject v10 = useV10 ? report(V10.last(c)) : null;
+        // Compte réel (/reel.json du tableau) en priorité, sinon le bilan de la page « Trades ».
+        JSONObject real = useV10 ? report(V10.real(c)) : null;
         JSONObject relay = report(Relay.last(c));
-        JSONObject main = v10 != null ? v10 : relay;
+        JSONObject main = real != null ? real : v10 != null ? v10 : relay;
         int balance = id(c, "glance_balance"), line = id(c, "glance_pnl");
         v.setViewVisibility(id(c, "glance_mt5"), main == null && sc[0] < 0 && sc[1] < 0 ? View.GONE : View.VISIBLE);
         v.setViewVisibility(balance, main == null ? View.GONE : View.VISIBLE);
         v.setViewVisibility(line, main == null ? View.GONE : View.VISIBLE);
         if (main == null) return v;
+        if (real != null) return realLines(c, v, real);
         boolean separate = p.getBoolean("separate", false);
         double bal =
                 Glance.balance(
@@ -257,6 +260,28 @@ public class QuickAdd extends AppWidgetProvider {
         int color = Double.isNaN(live.open) || live.pos <= 0 ? 0 : live.open < 0 ? RED : live.open > 0 ? GREEN : 0;
         part(b, label, Glance.liveText(live), color);
         v.setTextViewText(line, b);
+        return v;
+    }
+
+    /**
+     * Compte réel : « Réel  10 234 $ » (⚠ rouge devant si une alerte d'arrêt est levée), puis ses
+     * positions en cours, datées comme celles du tableau.
+     */
+    private static RemoteViews realLines(Context c, RemoteViews v, JSONObject real) {
+        String cur = real.optString("cur", "$");
+        double bal = real.optDouble("bal", Double.NaN);
+        SpannableStringBuilder b = new SpannableStringBuilder();
+        if (!real.optString("alert").isEmpty()) part(b, "", "⚠ ", RED);
+        part(b, "Réel  ", Double.isNaN(bal) ? "–" : Glance.balanceText(bal, cur), 0);
+        v.setTextViewText(id(c, "glance_balance"), b);
+        double open = real.has("open") ? real.optDouble("open", Double.NaN) : Double.NaN;
+        int pos = real.has("pos") ? real.optInt("pos", 0) : !Double.isNaN(open) && open != 0 ? 1 : 0;
+        long t = real.optLong("t");
+        Glance.Live live = new Glance.Live(open, pos, cur, t);
+        b = new SpannableStringBuilder();
+        int color = Double.isNaN(open) || pos <= 0 ? 0 : open < 0 ? RED : open > 0 ? GREEN : 0;
+        part(b, Glance.liveLabel(t, System.currentTimeMillis()) + "  ", Glance.liveText(live), color);
+        v.setTextViewText(id(c, "glance_pnl"), b);
         return v;
     }
 

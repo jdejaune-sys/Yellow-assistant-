@@ -958,10 +958,11 @@ function home() {
     icon: "trend",
     color: "var(--blue)",
     theme: "mt5",
-    title: "MT5 · solde",
+    title: realAccount() ? "MT5 réel · solde" : "MT5 · solde",
     value: s.value,
     sub: s.sub,
-    onclick: () => (m ? $("mt5")?.scrollIntoView({ behavior: "smooth" }) : mt5Link()),
+    onclick: () =>
+      m || realAccount() ? $("mt5")?.scrollIntoView({ behavior: "smooth" }) : mt5Link(),
   });
   t.querySelector("small").className = s.tone;
 
@@ -1153,7 +1154,29 @@ function healthCard() {
   }
 }
 // Tuile d’accueil MT5 : solde du compte, puis positions en cours (latent et nombre).
+// Compte réel : bloc « compte » de /reel.json du tableau ClaudeV10 (RealRules.java), affiché en
+// priorité sur la tuile, la carte MT5, le widget et le briefing.
+function realAccount() {
+  const r = accts.v10?.configured ? accts.v10.real : null;
+  return r && Number.isFinite(r.bal) && r.t > 0 ? r : null;
+}
+function realPos(r) {
+  return Number.isFinite(r.pos) ? r.pos : r.open ? 1 : 0;
+}
 function mt5Tile(m) {
+  const q = realAccount();
+  if (q) {
+    const value = money(q.bal, q.cur),
+      pos = realPos(q);
+    if (q.alert) return { value, sub: "⚠ " + q.alert, tone: "neg" };
+    if (!Number.isFinite(q.open)) return { value, sub: "Compte réel", tone: "" };
+    if (!pos) return { value, sub: "Aucune position en cours", tone: "" };
+    return {
+      value,
+      sub: "En cours " + signed(q.open, q.cur) + " · " + pos + " pos.",
+      tone: q.open >= 0 ? "pos" : "neg",
+    };
+  }
   const r = m?.auto;
   if (!m) return { value: "Relier", sub: "Solde et positions", tone: "" };
   let bal, pos, open, openText;
@@ -1359,6 +1382,24 @@ function mt5Warnings(c, v10, relay) {
       "warn",
     );
 }
+// Compte réel en tête de la carte MT5 : solde, alerte d’arrêt, positions en cours, clôturé du
+// jour et de la semaine, équité.
+function realSection(c, r) {
+  const box = put(c, "div", "", "real-account");
+  const head = put(box, "div", "", "real-head");
+  put(head, "strong", "Compte réel");
+  put(head, "span", money(r.bal, r.cur), "real-bal");
+  if (r.alert) put(box, "p", "⚠ Arrêt : " + r.alert, "warn");
+  const g = put(box, "div", "", "stats");
+  const pos = realPos(r);
+  if (Number.isFinite(r.open))
+    stat(g, "En cours", pos ? signed(r.open, r.cur) : "aucune", pos ? pos + " pos." : "");
+  if (Number.isFinite(r.day)) stat(g, "Clôturé du jour", signed(r.day, r.cur));
+  if (Number.isFinite(r.week)) stat(g, "Semaine", signed(r.week, r.cur));
+  if (Number.isFinite(r.eq)) stat(g, "Équité", money(r.eq, r.cur));
+  put(box, "small", (r.server ? r.server + " · " : "") + "relevé " + ago(r.t * 1000), "muted");
+  if (accts.v10?.realError) put(box, "p", accts.v10.realError, "warn");
+}
 function v10Card(c, r) {
   const relay = accts.relay.report;
   mt5Recap(c, r, relay);
@@ -1426,7 +1467,14 @@ function mt5Card() {
   c.id = "mt5";
   if (accts.v10?.configured) tailscaleChip(c);
   const r = m?.auto;
-  if (r && r.src === "v10") return v10Card(c, r);
+  const q = realAccount();
+  if (q) realSection(c, q);
+  else if (accts.v10?.realError) put(c, "p", accts.v10.realError, "warn");
+  if (r && r.src === "v10") {
+    if (q) put(c, "h3", "Claude V10" + (r.broker ? " · " + r.broker : ""), "real-sub");
+    return v10Card(c, r);
+  }
+  if (q) return;
   if (r) {
     mt5Recap(c, null, r);
     mt5Live(c, r);
@@ -4822,13 +4870,16 @@ function mt5Now() {
 function mt5Shown() {
   const r = db.metrics.MT5?.auto;
   const y = accts.relay?.report;
-  if (!r && !y) return "";
+  const q = realAccount();
+  if (!r && !y && !q) return "";
   const late = (x, ms) => !!x && Date.now() - x.t * 1000 > ms;
   return JSON.stringify([
     ...(r ? [r.pos, r.open, r.openText, r.day, r.dayText, r.bal, r.balText, r.eq, r.eqText] : []),
     ...(r ? [r.week, r.weekText, r.dayLiveText, r.gainDay, r.dd, r.pause, hbLate(r.hbAge)] : []),
     ...(r ? [r.acctDay, r.acctWeek, r.basketDay, r.basketWeek, r.acctTracked, r.acctNote] : []),
     ...(y ? [y.t, y.day, y.week, y.bal, y.eq, y.open, y.pos] : []),
+    ...(q ? [q.t, q.bal, q.eq, q.open, q.pos, q.day, q.week, q.alert, q.server] : []),
+    accts.v10?.realError,
     late(r, V10_LATE_MS),
     late(y, 45 * 60000),
     accts.v10?.error,

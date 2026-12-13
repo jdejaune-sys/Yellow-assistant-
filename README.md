@@ -42,6 +42,18 @@ Le mot de passe est vérifié auprès du serveur, puis chiffré avec Android Key
 
 **Avec le tableau ClaudeV10 (recommandé)** : Comptes → MetaTrader 5 → Tableau ClaudeV10. Saisir la même adresse et le même mot de passe que dans l’application Tableau V10 (adresse Tailscale du VPS, par exemple `http://100.101.102.103:8765`), Tailscale activé sur le téléphone. Yellow se connecte comme l’application, lit la page « Trades » (chaque minute Yellow ouvert, toutes les 15 minutes sinon) et affiche le résultat net du jour, la semaine, les positions en cours et leur latent, l’équité, le solde, le gain et le creux du jour, l’âge du heartbeat de l’EA et une éventuelle pause. Le mot de passe et le cookie de session sont chiffrés avec Android Keystore. Le bouton « Tailscale » du titre de la carte MetaTrader 5 relance la connexion Tailscale (déconnexion puis reconnexion, par les commandes d’automatisation de l’appli Tailscale), puis relève de nouveau le tableau.
 
+**Compte réel** : à chaque relève, Yellow lit aussi `/reel.json` sur le tableau (même adresse, même session). S’il y trouve un bloc `compte`, le compte réel passe en premier : widget (« Réel 10 234 $ », positions en cours dessous, ⚠ rouge si une alerte d’arrêt est levée), tuile et carte MT5 de l’accueil (le tableau Claude V10 dessous), et briefing. Sans `/reel.json` (404), rien ne change. Format attendu (valeur inconnue : `null`) :
+
+```json
+"compte": {
+  "t": 1797170700, "devise": "USD", "serveur": "Courtier-Live",
+  "solde": 10234.56, "equite": 10290.10, "positions": 2, "latent": -55.50,
+  "jour": 120.00, "semaine": 340.00, "alerte": ""
+}
+```
+
+`t` : heure du relevé (secondes Unix, UTC) ; `latent` : résultat des positions ouvertes ; `jour` et `semaine` : net des trades clos du jour et de la semaine de bourse en cours ; `alerte` : texte de l’alerte d’arrêt (`alerte_arret`), vide s’il n’y en a pas.
+
 **PNL total et panier** : le tableau ClaudeV10 suit lui-même le solde du compte, lu dans le heartbeat de Claude V10 (aucun EA de plus). Il affiche dans la carte Compte « Compte du jour » (solde − solde à minuit, heure serveur ; semaine depuis le lundi 0 h) et « Hors V10 du jour » (compte − Claude V10), et Yellow les reprend par Tailscale : PNL total = compte entier, panier = compte − Claude V10. Le tableau se met à jour par `git pull` (Comptes → MetaTrader 5 → « Mettre à jour le tableau » donne la commande) ; les chiffres du jour arrivent après le premier minuit serveur suivi, ceux de la semaine après le premier lundi. La saisie manuelle du PNL du panier n’existe plus.
 
 Sur l’accueil, la tuile « MT5 · solde » affiche le solde du compte et, en dessous, les positions en cours (résultat latent en vert ou en rouge, nombre de positions). La carte MetaTrader 5 affiche le solde total puis un tableau des gains et pertes clôturés du jour et de la semaine : PNL total, PNL panier et PNL Claude V10. Le PNL total est celui du compte entier et le panier en est la différence avec Claude V10 : lus sur le tableau ClaudeV10 (solde du compte suivi par le tableau), sinon, sans tableau, reçus de YellowBrief par ntfy.sh (bilans du même jour de bourse, heure serveur UTC+2 l’hiver et UTC+3 l’été, comme le tableau). Viennent ensuite les positions en cours et l’équité ; « Voir le détail » affiche gains, creux et soldes de chaque source. Si le dernier relevé du tableau a plus de 20 minutes (Tailscale coupé, relève bloquée), la carte le signale avec un bouton « Relever ».

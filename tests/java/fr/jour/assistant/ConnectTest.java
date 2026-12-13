@@ -46,6 +46,7 @@ public class ConnectTest {
         v10();
         turbo();
         sync();
+        real();
         if (fail > 0) {
             System.out.println(fail + " échec(s)");
             System.exit(1);
@@ -56,6 +57,69 @@ public class ConnectTest {
     /** Sheet TurboTracker : lien du Sheet, adresse de l'application Web, scores, script. */
     private static long at(String iso) {
         return java.time.Instant.parse(iso).toEpochMilli();
+    }
+
+    /** Compte réel lu dans /reel.json du tableau (RealRules), chiffres inventés. */
+    static void real() {
+        String body =
+                "{\"semaines\": [{\"lundi\": \"2026-12-07\", \"net\": 412.5}],"
+                        + " \"depuis_debut\": {\"net\": NaN, \"nombre\": 31},"
+                        + " \"regles_arret\": {\"cassure\": {\"S2\": false, \"S3\": false}},"
+                        + " \"alerte_arret\": false,"
+                        + " \"compte\": {\"t\": 1797170700, \"devise\": \"USD\", \"serveur\": \"Courtier-Live\","
+                        + " \"solde\": 10234.56, \"equite\": 10290.1, \"positions\": 2, \"latent\": -55.5,"
+                        + " \"jour\": 120, \"semaine\": null, \"alerte\": \"\", \"note\": \"\\u00e9t\\u00e9 \\\"ok\\\"\"}}";
+        java.util.Map<String, Object> a = RealRules.account(body, 99);
+        check("Compte réel : bloc « compte » lu",
+                a != null && "reel".equals(a.get("src")) && Long.valueOf(1797170700L).equals(a.get("t"))
+                        && "$".equals(a.get("cur")) && Double.valueOf(10234.56).equals(a.get("bal"))
+                        && Double.valueOf(10290.1).equals(a.get("eq")) && Integer.valueOf(2).equals(a.get("pos"))
+                        && Double.valueOf(-55.5).equals(a.get("open")) && Double.valueOf(120).equals(a.get("day"))
+                        && !a.containsKey("week") && "Courtier-Live".equals(a.get("server")) && !a.containsKey("alert"));
+        check("Compte réel : sans bloc « compte » ni solde, rien",
+                RealRules.account("{\"semaines\": []}", 99) == null
+                        && RealRules.account("{\"compte\": {\"solde\": null}}", 99) == null
+                        && RealRules.account("pas du JSON", 99) == null
+                        && RealRules.account("[1, 2]", 99) == null
+                        && RealRules.account(null, 99) == null);
+        java.util.Map<String, Object> b =
+                RealRules.account("{\"compte\": {\"solde\": \"5000,25\", \"devise\": \"EUR\", \"t\": 1797170700123},"
+                        + " \"alerte_arret\": {\"active\": true, \"raison\": \"S3 cassure atteinte\"}}", 99);
+        check("Compte réel : millisecondes, euros, alerte d'arrêt de « alerte_arret »",
+                b != null && Long.valueOf(1797170700L).equals(b.get("t")) && "€".equals(b.get("cur"))
+                        && Double.valueOf(5000.25).equals(b.get("bal")) && "S3 cassure atteinte".equals(b.get("alert")));
+        check("Compte réel : heure absente → heure du relevé ; ISO 8601 accepté",
+                Long.valueOf(99).equals(RealRules.account("{\"compte\": {\"solde\": 1}}", 99).get("t"))
+                        && RealRules.time("2026-12-13T14:05:00+01:00") == 1797167100L);
+        check("Alerte d'arrêt : texte, vrai, liste, objet",
+                RealRules.alert("S2 retour").equals("S2 retour") && RealRules.alert(true).equals(RealRules.ALERT)
+                        && RealRules.alert(false).isEmpty() && RealRules.alert(null).isEmpty()
+                        && RealRules.alert(java.util.Arrays.asList("S2 a", "", "S3 b")).equals("S2 a · S3 b")
+                        && RealRules.alert(java.util.Collections.singletonMap("actif", false)).isEmpty()
+                        && RealRules.alert(java.util.Collections.singletonMap("alerte", true)).equals(RealRules.ALERT)
+                        && RealRules.alert(1).isEmpty());
+        Object j = RealRules.json("{\"a\": [1, -2.5e2, true, null, \"x\\ny\"], \"b\": {}}");
+        check("Lecteur JSON : objets, listes, nombres, échappements",
+                j instanceof java.util.Map
+                        && ((java.util.List<?>) ((java.util.Map<?, ?>) j).get("a")).get(1).equals(-250.0)
+                        && "x\ny".equals(((java.util.List<?>) ((java.util.Map<?, ?>) j).get("a")).get(4))
+                        && ((java.util.Map<?, ?>) j).get("b") instanceof java.util.Map);
+        boolean refused = true;
+        for (String bad : new String[] {"{", "{\"a\" 1}", "[1,]x", "\"abc", "{\"a\": tru}"}) {
+            try {
+                RealRules.json(bad);
+                refused = false;
+            } catch (IllegalArgumentException expected) {
+            }
+        }
+        check("Lecteur JSON : textes invalides refusés", refused);
+        String line = RealRules.briefing(10234.56, 120, Double.NaN, -55.5, 2, "$", "S3 cassure");
+        check("Briefing : compte réel " + line,
+                line.equals("MT5 réel · Solde 10\u202f234,56 $ · Jour +120,00 $ · Latent −55,50 $ · 2 positions · ⚠ S3 cassure")
+                        || line.equals("MT5 réel · Solde 10\u00a0234,56 $ · Jour +120,00 $ · Latent −55,50 $ · 2 positions · ⚠ S3 cassure"));
+        check("Briefing : compte réel sans position ni détail",
+                RealRules.briefing(500, Double.NaN, Double.NaN, Double.NaN, -1, "€", "").equals("MT5 réel · Solde 500,00 €")
+                        && RealRules.briefing(500, Double.NaN, 40, 0, 0, "$", "").equals("MT5 réel · Solde 500,00 $ · Semaine +40,00 $ · 0 position"));
     }
 
     /** Relève de fond économe : week-end, relèves en double, batterie (SyncRules). */

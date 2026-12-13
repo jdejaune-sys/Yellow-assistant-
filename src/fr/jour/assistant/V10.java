@@ -114,6 +114,7 @@ final class V10 {
             Secrets.put(c, "v10", password);
             Secrets.put(c, "v10c", page[1] != null ? page[1] : cookie);
             store(c, base, report);
+            pollReal(c, base, page[1] != null ? page[1] : cookie);
             return "";
         } catch (IllegalArgumentException e) {
             return e.getMessage();
@@ -164,14 +165,59 @@ final class V10 {
             }
             if (page[1] != null) cookie = page[1];
             Secrets.put(c, "v10c", cookie);
+            // Compte réel d'abord (le widget l'affiche en priorité), même session.
+            boolean real = pollReal(c, base, cookie);
             Map<String, Object> report = parse(page[0]);
-            if (report == null) throw new Exception("Page du tableau non reconnue");
+            if (report == null) {
+                p.edit()
+                        .putString("error", "Page du tableau non reconnue")
+                        .putLong("checked", System.currentTimeMillis())
+                        .commit();
+                return real;
+            }
             store(c, base, report);
             return true;
         } catch (Exception e) {
             p.edit().putString("error", explain(e)).putLong("checked", System.currentTimeMillis()).commit();
             return false;
         }
+    }
+
+    /**
+     * Compte réel : bloc « compte » de /reel.json ({@link RealRules}), gardé sous « real ». Page
+     * absente (404) : pas de compte réel sur ce tableau, le widget garde le bilan de la page
+     * « Trades ». true si un bilan du compte réel a été lu.
+     */
+    static boolean pollReal(Context c, String base, String cookie) {
+        SharedPreferences p = prefs(c);
+        try {
+            String body = fetchReal(base, cookie);
+            if (body == null) {
+                p.edit().remove("real").remove("realError").commit();
+                return false;
+            }
+            Map<String, Object> account =
+                    RealRules.account(body, System.currentTimeMillis() / 1000);
+            if (account == null) {
+                p.edit()
+                        .putString("realError", "Compte réel : bloc « compte » absent de /reel.json")
+                        .commit();
+                return false;
+            }
+            p.edit()
+                    .putString("real", new JSONObject(account).toString())
+                    .remove("realError")
+                    .commit();
+            return true;
+        } catch (Exception e) {
+            p.edit().putString("realError", "Compte réel : " + explain(e)).commit();
+            return false;
+        }
+    }
+
+    /** Bilan du compte réel (JSON), null s'il n'y en a pas. */
+    static String real(Context c) {
+        return prefs(c).getString("real", null);
     }
 
     static void store(Context c, String base, Map<String, Object> parsed) throws JSONException {
@@ -198,7 +244,9 @@ final class V10 {
                 .put("address", p.getString("address", ""))
                 .put("checked", p.getLong("checked", 0))
                 .put("error", p.getString("error", ""))
-                .put("report", report == null ? JSONObject.NULL : new JSONObject(report));
+                .put("report", report == null ? JSONObject.NULL : new JSONObject(report))
+                .put("real", real(c) == null ? JSONObject.NULL : new JSONObject(real(c)))
+                .put("realError", p.getString("realError", ""));
     }
 
     static String explain(Exception e) {
@@ -261,6 +309,23 @@ final class V10 {
             String renewed = sessionCookie(conn.getHeaderFields());
             try (InputStream in = conn.getInputStream()) {
                 return new String[] {read(in), renewed};
+            }
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    /** /reel.json (compte réel), ou null si le tableau ne la sert pas (404). */
+    static String fetchReal(String base, String cookie) throws Exception {
+        HttpURLConnection conn = open(base + "/reel.json");
+        try {
+            conn.setRequestProperty("Cookie", cookie);
+            conn.setRequestProperty("Accept", "application/json");
+            int code = conn.getResponseCode();
+            if (code == 404) return null;
+            if (code != 200) throw new Exception("/reel.json indisponible (" + code + ")");
+            try (InputStream in = conn.getInputStream()) {
+                return read(in);
             }
         } finally {
             conn.disconnect();
@@ -421,13 +486,42 @@ final class V10 {
     }
 
     /** Ligne du briefing (bilan de moins de 36 heures). */
+    /** Lignes MT5 du briefing : le compte réel d'abord, puis le bilan de la page « Trades ». */
     static String briefingLine(Context c) {
+        String real = realBriefingLine(c), v10 = tradesBriefingLine(c, !real.isEmpty());
+        return real.isEmpty() ? v10 : v10.isEmpty() ? real : real + "\n" + v10;
+    }
+
+    /** Compte réel (/reel.json) de moins de 36 h, "" sinon. */
+    static String realBriefingLine(Context c) {
+        String real = real(c);
+        if (real == null) return "";
+        try {
+            JSONObject r = new JSONObject(real);
+            if (System.currentTimeMillis() - r.optLong("t") * 1000L > 36 * 3600 * 1000L) return "";
+            String cur = r.optString("cur", "$");
+            return RealRules.briefing(
+                    r.optDouble("bal", Double.NaN),
+                    r.has("day") ? r.optDouble("day", Double.NaN) : Double.NaN,
+                    r.has("week") ? r.optDouble("week", Double.NaN) : Double.NaN,
+                    r.has("open") ? r.optDouble("open", Double.NaN) : Double.NaN,
+                    r.has("pos") ? r.optInt("pos", -1) : -1,
+                    cur,
+                    r.optString("alert"));
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** Bilan de la page « Trades » (« Claude V10 · » quand le compte réel le précède). */
+    static String tradesBriefingLine(Context c, boolean afterReal) {
         String last = last(c);
         if (last == null) return "";
         try {
             JSONObject r = new JSONObject(last);
             if (System.currentTimeMillis() - r.optLong("t") * 1000L > 36 * 3600 * 1000L) return "";
-            StringBuilder s = new StringBuilder("MT5 · Jour ").append(r.optString("dayText"));
+            StringBuilder s =
+                    new StringBuilder(afterReal ? "Claude V10 · Jour " : "MT5 · Jour ").append(r.optString("dayText"));
             if (r.optDouble("open", 0) != 0) s.append(" · Latent ").append(r.optString("openText"));
             if (r.has("weekText")) s.append(" · Semaine ").append(r.optString("weekText"));
             int pos = r.optInt("pos");

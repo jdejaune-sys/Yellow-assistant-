@@ -553,6 +553,18 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   await page.evaluate(() => { mock.closed = false; mt5Tick(); });
   check("Marché ouvert : relève MT5 chaque minute", (await minuteSyncs()) === beforeClosed + 1);
   await page.waitForTimeout(100);
+  // Compte réel (/reel.json du tableau) : en tête de la tuile et de la carte MT5, Claude V10 dessous
+  await page.evaluate(() => { mock.v10 = { ...mock.v10, real: { src: "reel", t: Math.floor(Date.now() / 1000) - 60, cur: "$", bal: 10234.56, eq: 10290.1, pos: 2, open: -55.5, day: 120, week: 340, server: "Courtier-Live" } }; accts = accounts(); render(); });
+  const realTile = (await page.locator(".tile", { hasText: "MT5" }).textContent()).replace(/\s/g, " ");
+  check("Compte réel : tuile " + realTile, realTile.includes("MT5 réel · solde") && realTile.includes("10 234,56 $") && realTile.includes("En cours −55,50 $ · 2 pos."));
+  const realCard = (await page.locator("#mt5").textContent()).replace(/\s/g, " ");
+  check("Compte réel : en tête de la carte MT5, Claude V10 dessous", realCard.indexOf("Compte réel") >= 0 && realCard.indexOf("Compte réel") < realCard.indexOf("Claude V10") && realCard.includes("Clôturé du jour+120,00 $") && realCard.includes("Semaine+340,00 $") && realCard.includes("Courtier-Live · relevé"));
+  await page.evaluate(() => { mock.v10.real.alert = "S3 cassure atteinte"; accts = accounts(); render(); });
+  check("Compte réel : alerte d’arrêt signalée", (await page.locator("#mt5").textContent()).includes("⚠ Arrêt : S3 cassure atteinte") && (await page.locator(".tile", { hasText: "MT5" }).textContent()).includes("⚠ S3 cassure atteinte"));
+  await page.locator("#mt5").screenshot({ path: OUT + "/mt5-reel.png" });
+  await page.evaluate(() => { delete mock.v10.real; mock.v10.realError = "Compte réel : bloc « compte » absent de /reel.json"; accts = accounts(); render(); });
+  check("Compte réel : erreur de lecture affichée, tableau gardé", (await page.locator("#mt5").textContent()).includes("bloc « compte » absent") && (await page.locator(".tile", { hasText: "MT5" }).textContent()).includes("MT5 · solde"));
+  await page.evaluate(() => { delete mock.v10.realError; accts = accounts(); render(); });
   // Tableau qui suit le solde du compte : compte entier et panier lus sur le tableau, avant ntfy.
   await page.evaluate(() => { mock.v10next = { ...mock.v10report(), t: Math.floor(Date.now() / 1000) + 8, pos: 3, openText: "+310 $", open: 310, acctDay: 1180, acctWeek: 4600, basketDay: 222, basketWeek: 350, acctTracked: true }; lastMt5 = 0; mt5Syncing = false; mt5Now(); });
   await page.waitForTimeout(200);
