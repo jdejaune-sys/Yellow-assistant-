@@ -10,6 +10,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
@@ -18,14 +20,16 @@ import android.text.style.StyleSpan;
 import android.util.TypedValue;
 import android.view.View;
 import android.widget.RemoteViews;
+import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
  * Widget d'écran d'accueil, sur fond transparent : l'heure, la date et la prochaine alarme, le
  * solde MT5, le résultat des positions en cours et les scores de sommeil et d'énergie, puis
- * l'ajout rapide (tâche, dictée, courses, note). Mis à jour par la relève de fond, la lecture de la
- * santé, le changement d'alarme et la page (compte YellowBrief sans tableau, scores saisis à la main).
+ * l'ajout rapide (tâche, dictée, courses, note) et le bouton ⟳ (relance de Tailscale et relève MT5,
+ * {@link Reconnect}). Mis à jour par la relève de fond, la lecture de la santé, le changement
+ * d'alarme et la page (compte YellowBrief sans tableau, scores saisis à la main).
  */
 public class QuickAdd extends AppWidgetProvider {
     static final String[] ACTIONS = {"task", "voice", "buy", "note"};
@@ -38,6 +42,8 @@ public class QuickAdd extends AppWidgetProvider {
      * ou relève de fond), à la réouverture du marché le week-end ({@link SyncRules#tickAt}).
      */
     static final String TICK = "fr.jour.assistant.WIDGET_TICK";
+    /** Relève MT5 immédiate du bouton ⟳, après la relance de Tailscale (extra « vpn »). */
+    static final String NOW = "fr.jour.assistant.WIDGET_NOW";
 
     private static int id(Context c, String name) {
         return c.getResources().getIdentifier(name, "id", c.getPackageName());
@@ -97,6 +103,21 @@ public class QuickAdd extends AppWidgetProvider {
 
     @Override
     public void onReceive(Context c, Intent intent) {
+        if (NOW.equals(intent.getAction())) {
+            Context app = c.getApplicationContext();
+            boolean vpn = intent.getBooleanExtra("vpn", false);
+            PendingResult done = goAsync();
+            new Thread(
+                            () -> {
+                                try {
+                                    now(app, vpn);
+                                } finally {
+                                    done.finish();
+                                }
+                            })
+                    .start();
+            return;
+        }
         if (!TICK.equals(intent.getAction())) {
             super.onReceive(c, intent);
             return;
@@ -119,6 +140,61 @@ public class QuickAdd extends AppWidgetProvider {
                             }
                         })
                 .start();
+    }
+
+    /**
+     * Bouton ⟳ : « Relève… » sur le widget, attente de la nouvelle connexion Tailscale (vpn), relève
+     * MT5 sans délai minimal (même marché fermé ou batterie faible : c'est une demande), puis un
+     * message : « MT5 à jour » ou l'erreur. Moins de 60 s en tout (limite d'un récepteur).
+     */
+    static void now(Context c, boolean vpn) {
+        if (!V10.configured(c) && !Relay.paired(c)) {
+            toast(c, "Relie MT5 dans Yellow : Comptes → MetaTrader 5");
+            return;
+        }
+        SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        p.edit()
+                .putLong("busy", System.currentTimeMillis())
+                .putString("busyText", vpn ? "Tailscale…" : "Relève…")
+                .commit();
+        refresh(c);
+        boolean up = true, fresh = false;
+        try {
+            if (vpn) {
+                Thread.sleep(SyncRules.VPN_SETTLE_MS);
+                up = Tailscale.awaitVpn(c, SyncRules.VPN_WAIT_MS);
+                p.edit().putString("busyText", "Relève…").commit();
+                refresh(c);
+            }
+            fresh = Sync.mt5(c, 5000, 30000, 0);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            p.edit().remove("busy").remove("busyText").commit();
+            refresh(c);
+        }
+        boolean v10 = V10.configured(c);
+        SharedPreferences src = v10 ? V10.prefs(c) : Relay.prefs(c);
+        toast(
+                c,
+                SyncRules.tapMessage(
+                        fresh,
+                        vpn,
+                        up,
+                        src.getString("error", ""),
+                        v10 ? V10.prefs(c).getString("realError", "") : ""));
+    }
+
+    /** Message court, depuis n'importe quel fil (Yellow peut ne pas être à l'écran). */
+    static void toast(Context c, String text) {
+        new Handler(Looper.getMainLooper())
+                .post(
+                        () -> {
+                            try {
+                                Toast.makeText(c, text, Toast.LENGTH_LONG).show();
+                            } catch (RuntimeException ignored) {
+                            }
+                        });
     }
 
     /** Choix « compte du panier uniquement » (YellowBrief par ntfy) et scores saisis à la main. */
@@ -194,6 +270,20 @@ public class QuickAdd extends AppWidgetProvider {
             v.setOnClickPendingIntent(id(c, "quick_" + ACTIONS[k]), open(c, ACTIONS[k], 800_000 + k));
         v.setOnClickPendingIntent(id(c, "glance_time"), open(c, "wake", 800_010));
         v.setOnClickPendingIntent(id(c, "glance_mt5"), open(c, "home", 800_011));
+        // Bouton ⟳ : relance de Tailscale et relève MT5 (seulement avec un compte MT5 relié).
+        boolean linked = V10.configured(c) || Relay.paired(c);
+        v.setViewVisibility(id(c, "quick_sync"), linked ? View.VISIBLE : View.GONE);
+        if (linked)
+            v.setOnClickPendingIntent(
+                    id(c, "quick_sync"),
+                    PendingIntent.getActivity(
+                            c,
+                            800_012,
+                            new Intent(c, Reconnect.class)
+                                    .addFlags(
+                                            Intent.FLAG_ACTIVITY_NEW_TASK
+                                                    | Intent.FLAG_ACTIVITY_NO_ANIMATION),
+                            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
 
         String alarm = Glance.alarm(Radio.nextRing(c));
         int shown = alarm.isEmpty() ? View.GONE : View.VISIBLE;
@@ -294,11 +384,23 @@ public class QuickAdd extends AppWidgetProvider {
         return v;
     }
 
+    /** Bouton ⟳ en cours : « Relève… » (ou « Tailscale… ») à la place de la deuxième ligne MT5. */
+    private static void busy(Context c, RemoteViews v) {
+        SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (!SyncRules.busy(p.getLong("busy", 0), System.currentTimeMillis())) return;
+        SpannableStringBuilder b = new SpannableStringBuilder();
+        part(b, "", p.getString("busyText", "Relève…"), 0);
+        v.setTextViewText(id(c, "glance_pnl"), b);
+        v.setViewVisibility(id(c, "glance_pnl"), View.VISIBLE);
+        v.setViewVisibility(id(c, "glance_mt5"), View.VISIBLE);
+    }
+
     /** Chaque widget avec une heure à sa taille (la page est la même pour tous). */
     static void update(Context c, AppWidgetManager manager, int[] ids) {
         int clock = id(c, "glance_clock");
         for (int w : ids) {
             RemoteViews v = views(c);
+            busy(c, v);
             Bundle o = manager.getAppWidgetOptions(w);
             float size =
                     o == null

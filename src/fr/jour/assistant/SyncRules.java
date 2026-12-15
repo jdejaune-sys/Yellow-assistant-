@@ -23,6 +23,13 @@ final class SyncRules {
     static final int LOW_PERCENT = 15;
     /** Après la fermeture du vendredi, une relève reste permise 30 minutes (bilan de clôture). */
     static final long CLOSE_GRACE_MS = 30 * 60 * 1000L;
+    /**
+     * Bouton ⟳ du widget, après la relance de Tailscale : 3 s pour que l'ancienne connexion soit
+     * coupée, puis jusqu'à 12 s pour que la nouvelle s'établisse, avant la relève.
+     */
+    static final long VPN_SETTLE_MS = 3000, VPN_WAIT_MS = 12000;
+    /** « Relève… » sur le widget : au plus 70 s (relève interrompue sans réponse). */
+    static final long BUSY_MS = 70 * 1000L;
 
     private SyncRules() {}
 
@@ -90,5 +97,23 @@ final class SyncRules {
      */
     static boolean saving(int percent, boolean charging, boolean powerSave) {
         return !charging && (powerSave || (percent >= 0 && percent < LOW_PERCENT));
+    }
+
+    /** Widget en cours de relève (bouton ⟳) : depuis moins de 70 s (horloge reculée : non). */
+    static boolean busy(long since, long now) {
+        return since > 0 && now >= since && now - since < BUSY_MS;
+    }
+
+    /**
+     * Message affiché après le bouton ⟳ du widget. fresh : un bilan est arrivé ; vpn : Tailscale a
+     * été relancé, vpnUp : sa connexion est revenue ; error et realError : dernières erreurs du
+     * tableau et du compte réel (vides sinon).
+     */
+    static String tapMessage(boolean fresh, boolean vpn, boolean vpnUp, String error, String realError) {
+        String real = realError == null ? "" : realError;
+        if (fresh) return real.isEmpty() ? "MT5 à jour" : "MT5 à jour · " + real;
+        if (vpn && !vpnUp) return "Tailscale ne s’est pas reconnecté : ouvre l’appli Tailscale";
+        if (error != null && !error.isEmpty()) return error;
+        return "Relève MT5 sans réponse";
     }
 }

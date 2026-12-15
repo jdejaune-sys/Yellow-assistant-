@@ -155,6 +155,18 @@ adb logcat -c
 adb shell am broadcast -a android.appwidget.action.APPWIDGET_UPDATE -n fr.jour.assistant/.QuickAdd --eia appWidgetIds 1 >/dev/null
 # Relève MT5 du widget (alarme non réveillante) : sans compte relié, elle se termine sans plantage.
 adb shell am broadcast -a fr.jour.assistant.WIDGET_TICK -n fr.jour.assistant/.QuickAdd >/dev/null
+# Bouton ⟳ : relève immédiate (sans compte relié : simple message), et son activité transparente
+# (non exportée : adb root), qui se ferme d'elle-même sans tableau ni Tailscale.
+adb shell am broadcast -a fr.jour.assistant.WIDGET_NOW -n fr.jour.assistant/.QuickAdd --ez vpn false >/dev/null
+if [ "$(adb shell id -u | tr -d '\r')" = "0" ]; then
+  adb shell am start -W -n fr.jour.assistant/.Reconnect >/dev/null
+  sleep 2
+  if adb shell dumpsys activity activities | grep -qE "Hist +#[0-9]+: .*fr\.jour\.assistant/\.Reconnect"; then
+    echo "Bouton ⟳ : l'activité transparente ne s'est pas fermée"
+    exit 1
+  fi
+  echo "Bouton ⟳ : activité de relance refermée"
+fi
 sleep 3
 log=$(adb logcat -d || true)
 if [[ "$log" == *'FATAL EXCEPTION'* ]]; then

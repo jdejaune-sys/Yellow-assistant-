@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Widget transparent : heure (taille calculée par QuickAdd selon la taille du widget), date et
      prochaine alarme, à droite le solde MT5, les positions en cours et les scores de santé, centrés
-     en hauteur sur la colonne de gauche, puis l'ajout rapide. Texte blanc ombré pour rester lisible
-     sur le fond d'écran. -->
+     en hauteur sur la colonne de gauche, puis l'ajout rapide et le bouton ⟳ (Tailscale + relève
+     MT5). Texte blanc ombré pour rester lisible sur le fond d'écran. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -223,6 +223,22 @@
                 android:text="@string/quick_note"
                 android:textColor="#FFFFFFFF"
                 android:textSize="12.5sp" />
+        </LinearLayout>
+        <!-- Bouton ⟳ : relance de Tailscale et relève MT5 (caché sans compte MT5 relié). -->
+        <LinearLayout
+            android:id="@+id/quick_sync"
+            android:layout_width="40dp"
+            android:layout_height="match_parent"
+            android:layout_margin="3dp"
+            android:background="@drawable/widget_pill"
+            android:contentDescription="@string/quick_sync"
+            android:gravity="center"
+            android:orientation="horizontal">
+            <ImageView
+                android:layout_width="17dp"
+                android:layout_height="17dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/widget_sync" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

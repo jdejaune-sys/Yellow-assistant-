@@ -79,7 +79,7 @@ Android.
 | `Routine.java` | Règles pures des podcasts (lien https, jours prévus), testées par `ConnectTest` |
 | `Weather.java`, `Forecast.java` | Météo Open-Meteo de la ville choisie (prefs `weather`, relève ≤ 1/h dans `Sync`, ligne du briefing) ; `Forecast` = adresses et libellés purs, testés par `ConnectTest` |
 | `Backup.java` | Fichier `.yab` : PBKDF2 + AES-256-GCM par blocs, contenu ZIP |
-| `QuickAdd.java`, `res/layout/widget.xml` | Widget transparent : heure, prochaine alarme, solde MT5 + PNL total, scores sommeil / énergie, ajout rapide ; raccourcis dans `res/xml/shortcuts.xml` |
+| `QuickAdd.java`, `res/layout/widget.xml` | Widget transparent : heure, prochaine alarme, solde MT5 + PNL total, scores sommeil / énergie, ajout rapide ; raccourcis dans `res/xml/shortcuts.xml`. Bouton ⟳ (`quick_sync`, caché sans compte MT5) → activité transparente non exportée `Reconnect` (`Tailscale.restart` avec rappel, 2,5 s à l'écran pour reconnecter par `AutomationActivity`) → diffusion `QuickAdd.NOW` (extra `vpn`) : `QuickAdd.now` (préférences `busy`/`busyText` → « Tailscale… »/« Relève… », `SyncRules.VPN_SETTLE_MS` puis `Tailscale.awaitVpn`, `Sync.mt5(c, 5000, 30000, 0)`, message `SyncRules.tapMessage`, moins de 60 s) |
 | `Glance.java` | Pur (testé) : textes du widget, PNL total du compte (règle de `mt5Totals()` dans `app.js`), taille de l'heure |
 | `Vault.java` | Coffre d'identifiants (Keystore avec authentification), non sauvegardé |
 | `Mail.java`, `Imap.java`, `Mime.java` | Comptes mail (prefs `mail`), relève IMAP, boîte `files/mailbox.json` (300 derniers) |

@@ -188,6 +188,19 @@ public class ConnectTest {
                         && !SyncRules.saving(15, false, false) && !SyncRules.saving(14, true, false)
                         && SyncRules.saving(80, false, true) && !SyncRules.saving(80, true, true)
                         && !SyncRules.saving(-1, false, false));
+        check("Bouton ⟳ : relève toujours faite (délai minimal nul)",
+                !SyncRules.fresh(now - 1000, now, 0) && !SyncRules.fresh(now, now, 0));
+        check("Bouton ⟳ : « Relève… » affiché au plus 70 s",
+                SyncRules.busy(now - 10000, now) && !SyncRules.busy(now - 70000, now)
+                        && !SyncRules.busy(0, now) && !SyncRules.busy(now + 5000, now));
+        check("Bouton ⟳ : message après la relève",
+                "MT5 à jour".equals(SyncRules.tapMessage(true, true, true, "", ""))
+                        && "MT5 à jour · Compte réel : /reel.json introuvable"
+                                .equals(SyncRules.tapMessage(true, true, true, "", "Compte réel : /reel.json introuvable"))
+                        && SyncRules.tapMessage(false, true, false, "Tableau injoignable", "").startsWith("Tailscale ne s’est pas reconnecté")
+                        && "Tableau injoignable".equals(SyncRules.tapMessage(false, true, true, "Tableau injoignable", ""))
+                        && "Relais ntfy.sh injoignable".equals(SyncRules.tapMessage(false, false, true, "Relais ntfy.sh injoignable", null))
+                        && "Relève MT5 sans réponse".equals(SyncRules.tapMessage(false, false, true, null, null)));
     }
 
     static void turbo() {

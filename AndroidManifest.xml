@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="fr.jour.assistant"
-    android:versionCode="38"
-    android:versionName="0.3.31">
+    android:versionCode="39"
+    android:versionName="0.3.32">
 
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
 
@@ -87,6 +87,14 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
+        <!-- Bouton ⟳ du widget : relance de Tailscale (2,5 s, sans écran visible) puis relève MT5. -->
+        <activity
+            android:name=".Reconnect"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity android:name=".Preview" android:exported="false" />
         <activity android:name=".Vault" android:exported="false" />
 

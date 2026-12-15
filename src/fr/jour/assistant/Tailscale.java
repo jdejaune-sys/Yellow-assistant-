@@ -5,6 +5,9 @@ import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.os.Handler;
 import android.os.Looper;
 import java.util.function.BooleanSupplier;
@@ -13,7 +16,8 @@ import java.util.function.BooleanSupplier;
  * Relance de Tailscale, seul chemin vers le tableau ClaudeV10 : déconnexion puis reconnexion par
  * les commandes que l'appli Tailscale ouvre aux autres applis (Tasker, routines Samsung). D'abord
  * son activité d'automatisation, sans écran, qui réveille l'appli même arrêtée ; sinon (versions
- * plus anciennes de Tailscale, ou Yellow plus à l'écran) son récepteur IPNReceiver.
+ * plus anciennes de Tailscale, ou Yellow plus à l'écran) son récepteur IPNReceiver. Appelée par le
+ * raccourci de la carte MT5 et par le bouton ⟳ du widget ({@link Reconnect}).
  */
 final class Tailscale {
     private Tailscale() {}
@@ -57,10 +61,54 @@ final class Tailscale {
      * foreground dit si Yellow est encore à l'écran au moment de reconnecter.
      */
     static boolean restart(Activity a, BooleanSupplier foreground) {
+        return restart(a, foreground, null);
+    }
+
+    /** Comme restart, puis after (s'il y en a un) juste après la reconnexion. */
+    static boolean restart(Activity a, BooleanSupplier foreground, Runnable after) {
         if (!installed(a)) return false;
         send(a, DISCONNECT, true);
         new Handler(Looper.getMainLooper())
-                .postDelayed(() -> send(a, CONNECT, foreground.getAsBoolean()), PAUSE_MS);
+                .postDelayed(
+                        () -> {
+                            try {
+                                send(a, CONNECT, foreground.getAsBoolean());
+                            } finally {
+                                if (after != null) after.run();
+                            }
+                        },
+                        PAUSE_MS);
         return true;
+    }
+
+    /** Une connexion VPN (Tailscale) est active pour Yellow. */
+    @SuppressWarnings("deprecation")
+    static boolean vpnUp(Context c) {
+        try {
+            ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
+            if (cm == null) return false;
+            for (Network n : cm.getAllNetworks()) {
+                NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                if (nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return true;
+            }
+        } catch (RuntimeException ignored) {
+            // état du réseau illisible : la relève dira si le tableau répond
+        }
+        return false;
+    }
+
+    /** Attend jusqu'à ms que la connexion VPN soit active ; false sinon (ou si interrompu). */
+    static boolean awaitVpn(Context c, long ms) {
+        long until = System.currentTimeMillis() + ms;
+        while (true) {
+            if (vpnUp(c)) return true;
+            if (System.currentTimeMillis() >= until) return false;
+            try {
+                Thread.sleep(400);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
     }
 }
