@@ -705,9 +705,41 @@ function assistant(context) {
       else Device.model(db.endpoint, db.model, prompt, token);
       toast("Analyse en cours…");
     });
+  // Pont Bulle : ce que Yellow ne fait pas (recherche, réservation, web)
+  // part chez l'agent Muse par le partage Android. Voir docs/BULLE.md.
+  ibtn(actions, "share", "Envoyer à Bulle", () => {
+    const packet = bulleRequest(q.value, context, new Date());
+    if (!packet) return q.focus();
+    Device.share(bulleShareText(packet));
+  });
+  btn(f, "Importer le retour de Bulle", bulleImport, "text");
   btn(f, "Configurer mon IA", modelSettings, "text");
   btn(f, "Fermer", closeBox, "text");
   return { input: q, propose: fallback };
+}
+// Retour de Bulle collé : validé comme des données, puis écran habituel
+// « Vérifier la proposition » avant tout enregistrement.
+function bulleImport() {
+  const f = openBox("Retour de Bulle");
+  put(
+    f,
+    "p",
+    "Colle le résultat structuré renvoyé par Bulle (bulle.yellow.result). " +
+      "Yellow le vérifie et te montre la proposition avant de l'appliquer.",
+  );
+  const raw = field(f, "Résultat collé", "", "textarea");
+  btn(
+    f,
+    "Vérifier",
+    () => {
+      const result = bulleParseResult(raw.value);
+      if (!result) return toast("Format non reconnu : colle le bloc JSON de Bulle");
+      if (result.summary) toast(result.summary);
+      preview(result.action, null);
+    },
+    "primary",
+  );
+  btn(f, "Fermer", closeBox, "text");
 }
 function aiReady() {
   if (db.ai === "claude") return Device.claudeReady();
