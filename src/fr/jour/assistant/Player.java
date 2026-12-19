@@ -49,6 +49,10 @@ public class Player extends Service {
     static final String CH_ALARM = "wake", CH_NEWS = "news";
     /** Un réveil non arrêté se tait au bout de 10 minutes. */
     static final long RING_LIMIT = 10 * 60000L;
+    /** Actualités en pause (par l'utilisateur ou une autre appli) : arrêtées au bout de 15 minutes. */
+    static final long PAUSE_LIMIT = 15 * 60000L;
+    /** Chargement du dernier épisode : processeur gardé éveillé 3 minutes au plus. */
+    static final long LOADING_LOCK = 3 * 60000L;
 
     static final int IDLE = 0, RINGING = 1, LOADING = 2, PLAYING = 3, PAUSED = 4;
     /** État lu par l'écran du réveil et par la page. */
@@ -84,6 +88,9 @@ public class Player extends Service {
                             "Le réveil de " + hm(rangAt) + " a sonné 10 minutes sans être arrêté.");
                 end();
             };
+
+    /** Actualités restées en pause PAUSE_LIMIT : service, notification et lecteur arrêtés. */
+    private final Runnable pausedTooLong = this::end;
 
     @Override
     public IBinder onBind(Intent i) {
@@ -194,7 +201,7 @@ public class Player extends Service {
                 // la notification du réveil reste
             }
         }
-        awake();
+        awake(RING_LIMIT + 60000L);
         AudioAttributes alarm =
                 new AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_ALARM)
@@ -281,7 +288,7 @@ public class Player extends Service {
         state = LOADING;
         show = name == null || name.isEmpty() ? "Actualités" : name;
         title = "Chargement du dernier épisode…";
-        awake();
+        awake(LOADING_LOCK);
         foreground();
         new Thread(
                         () -> {
@@ -320,6 +327,10 @@ public class Player extends Service {
                     if (gen != generation) return;
                     if (requestFocus(speech)) mp.start();
                     state = mp.isPlaying() ? PLAYING : PAUSED;
+                    // Lecture : le lecteur garde lui-même le processeur éveillé (setWakeMode), et
+                    // le relâche en pause.
+                    sleep();
+                    if (state == PAUSED) main.postDelayed(pausedTooLong, PAUSE_LIMIT);
                     foreground();
                 });
         player.setOnCompletionListener(mp -> end());
@@ -374,7 +385,9 @@ public class Player extends Service {
         if (state == PLAYING) {
             player.pause();
             state = PAUSED;
+            main.postDelayed(pausedTooLong, PAUSE_LIMIT);
         } else if (state == PAUSED) {
+            main.removeCallbacks(pausedTooLong);
             player.start();
             state = PLAYING;
         }
@@ -532,17 +545,28 @@ public class Player extends Service {
         return session;
     }
 
-    private void awake() {
-        if (lock == null)
+    /**
+     * Processeur éveillé ms au plus : sonnerie (jusqu'à sa fin automatique) et chargement des
+     * actualités. Non compté : un nouvel appel repart de ms, un seul sleep() le relâche.
+     */
+    private void awake(long ms) {
+        if (lock == null) {
             lock =
                     getSystemService(PowerManager.class)
                             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "yellow:wake");
-        if (!lock.isHeld()) lock.acquire(90 * 60000L);
+            lock.setReferenceCounted(false);
+        }
+        lock.acquire(ms);
+    }
+
+    private void sleep() {
+        if (lock != null && lock.isHeld()) lock.release();
     }
 
     /** Libère la sonnerie, le lecteur et la session, sans arrêter le service. */
     private void release() {
         generation++;
+        main.removeCallbacks(pausedTooLong);
         stopTone();
         if (player != null) {
             try {
@@ -564,7 +588,7 @@ public class Player extends Service {
             session.release();
             session = null;
         }
-        if (lock != null && lock.isHeld()) lock.release();
+        sleep();
         state = IDLE;
         stopForeground(STOP_FOREGROUND_REMOVE);
         stopSelf();
@@ -575,7 +599,7 @@ public class Player extends Service {
         release();
         if (session != null) session.release();
         session = null;
-        if (lock != null && lock.isHeld()) lock.release();
+        sleep();
         state = IDLE;
         super.onDestroy();
     }
