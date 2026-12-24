@@ -202,7 +202,8 @@ if [ "$(adb shell id -u | tr -d '\r')" = "0" ]; then
   adb shell pm grant fr.jour.assistant android.permission.WRITE_CALENDAR
   adb shell input keyevent KEYCODE_WAKEUP
   adb shell wm dismiss-keyguard
-  adb shell am start -W -n fr.jour.assistant/.Main >/dev/null
+  # Redémarrage (-S) : les essais précédents ont laissé Yellow sur le minuteur.
+  adb shell am start -S -W -n fr.jour.assistant/.Main >/dev/null
   wait_for 'À traiter'
   tap_node '(text|content-desc)="Agenda"'
   wait_for 'Mes tâches'
