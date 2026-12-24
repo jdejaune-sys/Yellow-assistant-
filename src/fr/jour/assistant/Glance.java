@@ -126,16 +126,27 @@ final class Glance {
     }
 
     /**
-     * Ligne météo du widget, ex. « 🌦️ 4° · 2°/9° · 💧70 % » : temps du jour, température
-     * actuelle (now, NaN si la relève est ancienne), minimum et maximum du jour, risque de pluie
-     * s'il atteint 20 % (rain négatif : inconnu). "" sans minimum ni maximum.
+     * Assez de hauteur pour la ligne météo sous l'heure et le solde ? (0 : hauteur inconnue, oui.)
+     * La colonne de droite, trois lignes, demande 57 dp.
      */
-    static String weatherLine(int code, double now, double min, double max, int rain) {
+    static boolean weatherFits(int heightDp) {
+        return heightDp <= 0 || heightDp - 8 - 38 - WEATHER_LINE_DP >= 57;
+    }
+
+    /**
+     * Ligne météo du widget, ex. « 🌦️ 4° · 2°/9° · 💧70 % · Lyon » : temps du jour, température
+     * actuelle (now, NaN si la relève est ancienne), minimum et maximum du jour, risque de pluie
+     * s'il atteint 20 % (rain négatif : inconnu), puis la ville : en dernier, un nom trop long est
+     * coupé sans cacher les chiffres. "" sans minimum ni maximum.
+     */
+    static String weatherLine(
+            String city, int code, double now, double min, double max, int rain) {
         if (Double.isNaN(min) || Double.isNaN(max)) return "";
         StringBuilder s = new StringBuilder(Forecast.emoji(code));
         if (!Double.isNaN(now)) s.append(' ').append(degrees(now)).append(" ·");
         s.append(' ').append(degrees(min)).append('/').append(degrees(max));
         if (rain >= 20) s.append(" · 💧").append(Math.min(rain, 100)).append(" %");
+        if (city != null && !city.trim().isEmpty()) s.append(" · ").append(city.trim());
         return s.toString();
     }
 

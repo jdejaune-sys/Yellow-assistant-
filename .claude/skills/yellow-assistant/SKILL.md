@@ -60,8 +60,9 @@ Android.
   `test`). Le chronomètre vit dans la page (`localStorage`
   `chrono` : heure de départ, temps cumulé, tours).
 - **Position** : `ACCESS_COARSE_LOCATION` seulement, pour la météo, lue Yellow ouvert
-  (`Weather.locate`), arrondie à 0,01° (`Forecast.coarse`). Jamais de position précise ni en
-  arrière-plan.
+  (`Weather.locate`) ou écran du réveil affiché (`Ring.onResume` → `Weather.wake` : position de
+  moins de 2 h, sinon une mesure ; ville et prévisions enregistrées ensemble), arrondie à 0,01°
+  (`Forecast.coarse`). Jamais de position précise ni en arrière-plan.
 - **Données envoyées à une IA** : toujours une confirmation qui nomme le serveur, puis une
   proposition à valider (`preview()`). Le contenu d'un mail est une donnée, pas une instruction.
 - Interface en français, tutoiement, apostrophe typographique (’).
@@ -77,10 +78,10 @@ Android.
 | `Reminder.java` | Rappels de tâches ; répétitions `day`, `weekdays`, `week`, `month:<jour>` ; canal `reminders` (son de notification, suit le mode du téléphone ; l'ancien `tasks` est supprimé) |
 | `Briefing.java` | Notification quotidienne au réveil Yellow du matin (envoyée par la sonnerie, `Briefing.atWake`, et programmée en secours ; heure enregistrée les jours sans réveil), relève 20 min avant ; jusqu'à 3 boutons « Écouter » pour les podcasts du jour (`podcasts` de l'instantané) |
 | `Routine.java` | Règles pures des podcasts (lien https, jours prévus), testées par `ConnectTest` |
-| `Weather.java`, `Forecast.java` | Météo Open-Meteo de la ville choisie (prefs `weather`, relève ≤ 1/h dans `Sync`, ligne du briefing) ; `Forecast` = adresses et libellés purs, testés par `ConnectTest` |
+| `Weather.java`, `Forecast.java` | Météo Open-Meteo de la position ou de la ville choisie (prefs `weather`, relève ≤ 1/h dans `Sync`, ligne du briefing) ; `Forecast` = adresses et libellés purs, testés par `ConnectTest` |
 | `Backup.java` | Fichier `.yab` : PBKDF2 + AES-256-GCM par blocs, contenu ZIP |
 | `TaskCalendar.java` | Tâches datées → agenda choisi (prefs `taskCalendar`, `READ_CALENDAR` + `WRITE_CALENDAR` demandées par `taskCalendarAccess`, retour `gcalAllowed(ok)`). Rendez-vous de 30 min sans alarme, description `Tâche Yellow n° <id>` : `put`/`remove` ne touchent qu'à un rendez-vous qui porte cette description. Côté page : `syncTaskEvents()` dans `save()`, champs `gcal` (id du rendez-vous) et `gcalSig` (agenda, titre, début) |
-| `QuickAdd.java`, `res/layout/widget.xml` | Widget transparent : heure, prochaine alarme, météo du jour (`glance_weather` : `Weather.widgetLine` → `Glance.weatherLine`, prévisions déjà relevées, cachée sans prévision du jour ; l'heure laisse sa place via `Glance.clockSize(w, h, true)` ; `Weather.refresh` redessine le widget), solde MT5 + PNL total, scores sommeil / énergie, ajout rapide ; raccourcis dans `res/xml/shortcuts.xml`. Bouton ⟳ (`quick_sync`, caché sans compte MT5) → activité transparente non exportée `Reconnect` (`Tailscale.restart` avec rappel, 2,5 s à l'écran pour reconnecter par `AutomationActivity`) → diffusion `QuickAdd.NOW` (extra `vpn`) : `QuickAdd.now` (préférences `busy`/`busyText` → « Tailscale… »/« Relève… », `SyncRules.VPN_SETTLE_MS` puis `Tailscale.awaitVpn`, `Sync.mt5(c, 5000, 30000, 0)`, message `SyncRules.tapMessage`, moins de 60 s) |
+| `QuickAdd.java`, `res/layout/widget.xml` | Widget transparent : heure, prochaine alarme, météo du jour (`glance_weather` : `Weather.widgetLine` → `Glance.weatherLine`, ville en dernier, prévisions déjà relevées, cachée sans prévision du jour ou si `Glance.weatherFits` est faux ; l'heure laisse sa place via `Glance.clockSize(w, h, true)` ; `Weather.refresh` redessine le widget), solde MT5 + PNL total, scores sommeil / énergie, ajout rapide ; raccourcis dans `res/xml/shortcuts.xml`. Bouton ⟳ (`quick_sync`, caché sans compte MT5) → activité transparente non exportée `Reconnect` (`Tailscale.restart` avec rappel, 2,5 s à l'écran pour reconnecter par `AutomationActivity`) → diffusion `QuickAdd.NOW` (extra `vpn`) : `QuickAdd.now` (préférences `busy`/`busyText` → « Tailscale… »/« Relève… », `SyncRules.VPN_SETTLE_MS` puis `Tailscale.awaitVpn`, `Sync.mt5(c, 5000, 30000, 0)`, message `SyncRules.tapMessage`, moins de 60 s) |
 | `Glance.java` | Pur (testé) : textes du widget, PNL total du compte (règle de `mt5Totals()` dans `app.js`), taille de l'heure |
 | `Vault.java` | Coffre d'identifiants (Keystore avec authentification), non sauvegardé |
 | `Mail.java`, `Imap.java`, `Mime.java` | Comptes mail (prefs `mail`), relève IMAP, boîte `files/mailbox.json` (300 derniers) |

@@ -197,6 +197,8 @@ public class Briefing extends BroadcastReceiver {
                             }
                             // Au réveil, le réseau revient : relève complète (40 s au plus), puis envoi.
                             refresh(app, 40000);
+                            // Position lue à l'écran du réveil : la météo du briefing est celle d'ici.
+                            Weather.awaitWake(8000);
                             try {
                                 post(app);
                                 schedule(app);

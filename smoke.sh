@@ -65,11 +65,44 @@ if adb root >/dev/null 2>&1 && adb wait-for-device && sleep 3 && [ "$(adb shell 
   adb logcat -c
   adb shell pm grant fr.jour.assistant android.permission.POST_NOTIFICATIONS || true
   adb shell appops set fr.jour.assistant USE_FULL_SCREEN_INTENT allow || true
+  # Position au réveil : météo réglée sur la position, à Paris, Yellow fermé ; le téléphone est
+  # « déplacé » à Lyon (position d'essai). La météo doit y passer pendant que l'écran du réveil est
+  # affiché, sans position en arrière-plan.
+  adb shell am force-stop fr.jour.assistant
+  prefs=/data/data/fr.jour.assistant/shared_prefs
+  printf '%s\n' "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>" '<map>' \
+    '<string name="mode">gps</string>' '<string name="name">Paris</string>' \
+    '<string name="lat">48.85</string>' '<string name="lon">2.35</string>' '</map>' \
+    | adb shell "cat > $prefs/weather.xml"
+  adb shell "chown \$(stat -c %u:%g $prefs) $prefs/weather.xml; chmod 660 $prefs/weather.xml; restorecon $prefs/weather.xml" || true
+  adb shell appops set 2000 android:mock_location allow || true
+  for command in 'add-test-provider network' 'set-test-provider-enabled network true' \
+    'set-test-provider-location network --location 45.7640,4.8357'; do
+    adb shell su 2000 cmd location providers $command || true
+  done
+  weather_pref() {
+    adb shell cat /data/data/fr.jour.assistant/shared_prefs/weather.xml 2>/dev/null \
+      | grep -oE "name=\"$1\"( value=\"[^\"]*\"|>[^<]*)" | sed -E 's/.*(>|value=")//; s/"$//' || true
+  }
+  echo "Météo avant le réveil : $(weather_pref mode) $(weather_pref lat),$(weather_pref lon)"
   adb shell input keyevent KEYCODE_SLEEP
   sleep 2
   adb shell am start-foreground-service -n fr.jour.assistant/.Player -a fr.jour.assistant.RING --ez test true
   wait_for 'Répéter dans 9 min'
   running || { echo "Service du réveil absent"; exit 1; }
+  # Position approximative : décalée de 2 ou 3 km au plus par Android.
+  here=0
+  for attempt in $(seq 1 20); do
+    if [[ "$(weather_pref lat)" =~ ^45\.[78] && "$(weather_pref lon)" =~ ^4\.[789] ]]; then here=1; break; fi
+    sleep 2
+  done
+  echo "Météo après le réveil : $(weather_pref mode) $(weather_pref lat),$(weather_pref lon)"
+  if [ "$here" != 1 ]; then
+    adb shell dumpsys location | grep -iE 'last location|mock|fr.jour' | head -20 || true
+    echo "Réveil : position non mise à jour"
+    exit 1
+  fi
+  echo "Réveil : position du moment prise pour la météo, vérifiée"
   tap_text 'Arrêter'
   stopped=0
   for attempt in $(seq 1 15); do

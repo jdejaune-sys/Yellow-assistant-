@@ -30,6 +30,7 @@ public class Ring extends Activity {
     private static WeakReference<Ring> current = new WeakReference<>(null);
     private final Handler main = new Handler(Looper.getMainLooper());
     private TextView clock;
+    private boolean located;
     private final Runnable tick =
             new Runnable() {
                 @Override
@@ -132,6 +133,11 @@ public class Ring extends Activity {
     protected void onResume() {
         super.onResume();
         main.post(tick);
+        // Réveil affiché : la météo prend la position du moment (une fois par sonnerie).
+        if (!located && !Player.timer) {
+            located = true;
+            Weather.wake(this);
+        }
     }
 
     @Override

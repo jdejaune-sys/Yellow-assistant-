@@ -291,10 +291,11 @@ public class QuickAdd extends AppWidgetProvider {
         v.setViewVisibility(id(c, "glance_alarm"), shown);
         v.setTextViewText(id(c, "glance_alarm"), alarm);
 
-        // Météo du jour sur une ligne, sous la date (prévisions relevées par Yellow).
+        // Météo du jour et ville sur une ligne, sous l'heure et le solde (prévisions déjà relevées).
         String weather = Weather.widgetLine(c);
         v.setViewVisibility(id(c, "glance_weather"), weather.isEmpty() ? View.GONE : View.VISIBLE);
         v.setTextViewText(id(c, "glance_weather"), weather);
+        v.setOnClickPendingIntent(id(c, "glance_weather"), open(c, "wake", 800_010));
 
         SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         int[] sc = scores(c, p);
@@ -408,13 +409,12 @@ public class QuickAdd extends AppWidgetProvider {
             RemoteViews v = views(c);
             busy(c, v);
             Bundle o = manager.getAppWidgetOptions(w);
-            float size =
-                    o == null
-                            ? Glance.clockSize(0, 0, weather)
-                            : Glance.clockSize(
-                                    o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH),
-                                    o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT),
-                                    weather);
+            int width = o == null ? 0 : o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH);
+            int height = o == null ? 0 : o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT);
+            // Widget d'une seule rangée : pas la place pour la ligne météo.
+            boolean line = weather && Glance.weatherFits(height);
+            v.setViewVisibility(id(c, "glance_weather"), line ? View.VISIBLE : View.GONE);
+            float size = Glance.clockSize(width, height, line);
             v.setTextViewTextSize(clock, TypedValue.COMPLEX_UNIT_DIP, size);
             manager.updateAppWidget(w, v);
         }

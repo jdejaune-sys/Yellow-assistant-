@@ -686,12 +686,14 @@ public class ConnectTest {
                         && Glance.clockSize(340, 130, true) < Glance.clockSize(340, 130)
                         && Glance.clockSize(250, 100, true) == 28f
                         && Glance.clockSize(0, 0, true) == 52f);
-        check("Widget : ligne météo « " + Glance.weatherLine(61, 4.4, 1.6, 9.2, 70) + " »",
-                Glance.weatherLine(61, 4.4, 1.6, 9.2, 70).equals("🌦️ 4° · 2°/9° · 💧70 %"));
-        check("Widget : météo sans température actuelle ni pluie « " + Glance.weatherLine(0, Double.NaN, -3.6, 2.2, 10) + " »",
-                Glance.weatherLine(0, Double.NaN, -3.6, 2.2, 10).equals("☀️ −4°/2°")
-                        && Glance.weatherLine(3, -0.4, -1, 1, -1).equals("☁️ 0° · −1°/1°")
-                        && Glance.weatherLine(3, 5, Double.NaN, 9, 50).isEmpty());
+        check("Widget : ligne météo « " + Glance.weatherLine("Lyon", 61, 4.4, 1.6, 9.2, 70) + " »",
+                Glance.weatherLine("Lyon", 61, 4.4, 1.6, 9.2, 70).equals("🌦️ 4° · 2°/9° · 💧70 % · Lyon"));
+        check("Widget : météo sans ville, température actuelle ni pluie « " + Glance.weatherLine("", 0, Double.NaN, -3.6, 2.2, 10) + " »",
+                Glance.weatherLine("", 0, Double.NaN, -3.6, 2.2, 10).equals("☀️ −4°/2°")
+                        && Glance.weatherLine(null, 3, -0.4, -1, 1, -1).equals("☁️ 0° · −1°/1°")
+                        && Glance.weatherLine("Lyon", 3, 5, Double.NaN, 9, 50).isEmpty());
+        check("Widget : ligne météo seulement s'il y a la hauteur",
+                Glance.weatherFits(0) && Glance.weatherFits(160) && Glance.weatherFits(122) && !Glance.weatherFits(121) && !Glance.weatherFits(90));
         String m = Glance.money(200988, "$").replaceAll("[\u00a0\u202f]", " ");
         String n = Glance.signed(-12, "$").replaceAll("[\u00a0\u202f]", " ");
         check("Widget : montants à la française " + m + " / " + n,

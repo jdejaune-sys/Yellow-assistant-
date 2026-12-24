@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Widget transparent : heure (taille calculée par QuickAdd selon la taille du widget), date et
-     prochaine alarme, météo du jour, à droite le solde MT5, les positions en cours et les scores de santé, centrés
-     en hauteur sur la colonne de gauche, puis l'ajout rapide et le bouton ⟳ (Tailscale + relève
-     MT5). Texte blanc ombré pour rester lisible sur le fond d'écran. -->
+     prochaine alarme, à droite le solde MT5, les positions en cours et les scores de santé, centrés
+     en hauteur sur la colonne de gauche, la météo du jour et la ville sur une ligne, puis l'ajout
+     rapide et le bouton ⟳ (Tailscale + relève MT5). Texte blanc ombré pour rester lisible sur le fond d'écran. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -13,58 +13,86 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:gravity="center_vertical"
-        android:orientation="horizontal"
+        android:orientation="vertical"
         android:paddingStart="8dp"
         android:paddingEnd="8dp">
         <LinearLayout
-            android:id="@+id/glance_time"
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1.15"
             android:gravity="center_vertical"
-            android:orientation="vertical">
-            <TextClock
-                android:id="@+id/glance_clock"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:fontFamily="sans-serif-light"
-                android:format12Hour="HH:mm"
-                android:format24Hour="HH:mm"
-                android:gravity="start"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:shadowColor="#B3000000"
-                android:shadowDy="1"
-                android:shadowRadius="5"
-                android:textColor="#FFFFFFFF"
-                android:textSize="56dp" />
+            android:orientation="horizontal">
             <LinearLayout
-                android:layout_width="wrap_content"
+                android:id="@+id/glance_time"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1.15"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="vertical">
                 <TextClock
-                    android:id="@+id/glance_date"
-                    android:layout_width="wrap_content"
+                    android:id="@+id/glance_clock"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:format12Hour="EEE d MMM"
-                    android:format24Hour="EEE d MMM"
+                    android:fontFamily="sans-serif-light"
+                    android:format12Hour="HH:mm"
+                    android:format24Hour="HH:mm"
+                    android:gravity="start"
+                    android:includeFontPadding="false"
                     android:maxLines="1"
                     android:shadowColor="#B3000000"
                     android:shadowDy="1"
                     android:shadowRadius="5"
-                    android:textColor="#F2FFFFFF"
-                    android:textSize="13sp" />
-                <ImageView
-                    android:id="@+id/glance_alarm_icon"
-                    android:layout_width="13dp"
-                    android:layout_height="13dp"
-                    android:layout_marginStart="9dp"
-                    android:layout_marginEnd="3dp"
-                    android:importantForAccessibility="no"
-                    android:src="@drawable/widget_alarm" />
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="56dp" />
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+                    <TextClock
+                        android:id="@+id/glance_date"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:format12Hour="EEE d MMM"
+                        android:format24Hour="EEE d MMM"
+                        android:maxLines="1"
+                        android:shadowColor="#B3000000"
+                        android:shadowDy="1"
+                        android:shadowRadius="5"
+                        android:textColor="#F2FFFFFF"
+                        android:textSize="13sp" />
+                    <ImageView
+                        android:id="@+id/glance_alarm_icon"
+                        android:layout_width="13dp"
+                        android:layout_height="13dp"
+                        android:layout_marginStart="9dp"
+                        android:layout_marginEnd="3dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/widget_alarm" />
+                    <TextView
+                        android:id="@+id/glance_alarm"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:shadowColor="#B3000000"
+                        android:shadowDy="1"
+                        android:shadowRadius="5"
+                        android:text="lun. 06:30"
+                        android:textColor="#F2FFFFFF"
+                        android:textSize="13sp" />
+                </LinearLayout>
+            </LinearLayout>
+            <LinearLayout
+                android:id="@+id/glance_mt5"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:gravity="end"
+                android:orientation="vertical">
                 <TextView
-                    android:id="@+id/glance_alarm"
+                    android:id="@+id/glance_balance"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
@@ -72,74 +100,52 @@
                     android:shadowColor="#B3000000"
                     android:shadowDy="1"
                     android:shadowRadius="5"
-                    android:text="lun. 06:30"
+                    android:text="MT5  –"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="16sp" />
+                <TextView
+                    android:id="@+id/glance_pnl"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
+                    android:ellipsize="end"
+                    android:gravity="end"
+                    android:maxLines="1"
+                    android:shadowColor="#B3000000"
+                    android:shadowDy="1"
+                    android:shadowRadius="5"
+                    android:text="En cours"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="14sp" />
+                <TextView
+                    android:id="@+id/glance_health"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:shadowColor="#B3000000"
+                    android:shadowDy="1"
+                    android:shadowRadius="5"
+                    android:text="Sommeil · Énergie"
                     android:textColor="#F2FFFFFF"
-                    android:textSize="13sp" />
+                    android:textSize="12.5sp" />
             </LinearLayout>
-            <!-- Météo du jour (prévisions déjà relevées par Yellow), cachée sans prévision. -->
-            <TextView
-                android:id="@+id/glance_weather"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:shadowColor="#B3000000"
-                android:shadowDy="1"
-                android:shadowRadius="5"
-                android:text="⛅ 7° · 3°/11°"
-                android:textColor="#F2FFFFFF"
-                android:textSize="13sp" />
         </LinearLayout>
-        <LinearLayout
-            android:id="@+id/glance_mt5"
-            android:layout_width="0dp"
+        <!-- Météo du jour et ville, sur toute la largeur (cachée sans prévision du jour). -->
+        <TextView
+            android:id="@+id/glance_weather"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_gravity="center_vertical"
-            android:layout_marginStart="10dp"
-            android:layout_weight="1"
-            android:gravity="end"
-            android:orientation="vertical">
-            <TextView
-                android:id="@+id/glance_balance"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:shadowColor="#B3000000"
-                android:shadowDy="1"
-                android:shadowRadius="5"
-                android:text="MT5  –"
-                android:textColor="#FFFFFFFF"
-                android:textSize="16sp" />
-            <TextView
-                android:id="@+id/glance_pnl"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="1dp"
-                android:ellipsize="end"
-                android:gravity="end"
-                android:maxLines="1"
-                android:shadowColor="#B3000000"
-                android:shadowDy="1"
-                android:shadowRadius="5"
-                android:text="En cours"
-                android:textColor="#FFFFFFFF"
-                android:textSize="14sp" />
-            <TextView
-                android:id="@+id/glance_health"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:shadowColor="#B3000000"
-                android:shadowDy="1"
-                android:shadowRadius="5"
-                android:text="Sommeil · Énergie"
-                android:textColor="#F2FFFFFF"
-                android:textSize="12.5sp" />
-        </LinearLayout>
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:shadowColor="#B3000000"
+            android:shadowDy="1"
+            android:shadowRadius="5"
+            android:text="⛅ 7° · 3°/11° · Lyon"
+            android:textColor="#F2FFFFFF"
+            android:textSize="13sp" />
     </LinearLayout>
     <LinearLayout
         android:layout_width="match_parent"

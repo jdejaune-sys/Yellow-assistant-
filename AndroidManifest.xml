@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="fr.jour.assistant"
-    android:versionCode="43"
-    android:versionName="0.3.36">
+    android:versionCode="44"
+    android:versionName="0.3.37">
 
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
 
@@ -19,7 +19,8 @@
     <!-- Exigée par JobScheduler pour une relève conditionnée au réseau. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Météo de la position actuelle : position approximative, lue seulement quand Yellow est
-         ouvert, arrondie à 0,01° (environ 1 km) avant d'être envoyée à Open-Meteo. -->
+         ouvert ou que l'écran du réveil est affiché, arrondie à 0,01° (environ 1 km) avant d'être
+         envoyée à Open-Meteo. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Réveil Yellow : sonne à l'heure exacte (setAlarmClock), même téléphone en veille, écran du
          réveil par-dessus le verrouillage, puis lecture des actualités au premier plan. -->

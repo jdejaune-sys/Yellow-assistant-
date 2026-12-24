@@ -1,7 +1,9 @@
 package fr.jour.assistant;
 
+import android.Manifest;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.location.Address;
 import android.location.Geocoder;
 import android.location.Location;
@@ -128,8 +130,11 @@ final class Weather {
         return best;
     }
 
-    /** Position récente (moins de 2 h), sinon une nouvelle mesure (20 s au plus). */
-    static Location position(Context c) {
+    /**
+     * Position récente (moins de 2 h), sinon une nouvelle mesure (20 s au plus). Sans mesure : la
+     * dernière position connue, même ancienne, ou null si recent.
+     */
+    static Location position(Context c, boolean recent) {
         LocationManager lm = c.getSystemService(LocationManager.class);
         if (lm == null) return null;
         Location last = lastLocation(lm);
@@ -178,7 +183,7 @@ final class Weather {
                 break;
             }
         }
-        return got[0] != null ? got[0] : last;
+        return got[0] != null || recent ? got[0] : last;
     }
 
     /** Nom de la commune (géocodeur d'Android), ou "" s'il n'est pas disponible. */
@@ -196,27 +201,124 @@ final class Weather {
         return "";
     }
 
+    /** Nom enregistré quand la commune est inconnue ; le widget ne l'affiche pas. */
+    static final String HERE = "Ma position";
+
+    /** Position du réveil en cours de lecture (le briefing l'attend). */
+    private static volatile Thread waking;
+
+    /**
+     * Position au réveil, lue pendant que l'écran du réveil est affiché (l'autorisation « pendant
+     * l'utilisation » suffit, pas de position en arrière-plan), seulement si la météo suit la
+     * position. Sans mesure récente ou sans réseau, rien ne change : la position sera relue à
+     * l'ouverture de Yellow.
+     */
+    static void wake(Context c) {
+        Context app = c.getApplicationContext();
+        if (!"gps".equals(prefs(app).getString("mode", ""))
+                || app.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
+                        != PackageManager.PERMISSION_GRANTED) return;
+        Thread t =
+                new Thread(
+                        () -> {
+                            try {
+                                relocate(app);
+                            } catch (RuntimeException ignored) {
+                                // localisation indisponible : la position précédente reste
+                            }
+                        });
+        waking = t;
+        t.start();
+    }
+
+    /** Attend la fin de la lecture de la position du réveil, maxMs au plus. */
+    static void awaitWake(long maxMs) {
+        Thread t = waking;
+        if (t == null) return;
+        try {
+            t.join(maxMs);
+        } catch (InterruptedException ignored) {
+        }
+    }
+
+    /**
+     * Nouvelle position du réveil : la commune et ses prévisions sont enregistrées ensemble, pour
+     * que le widget et le briefing ne montrent jamais une ville avec la météo d'une autre.
+     */
+    private static void relocate(Context c) {
+        Location l = position(c, true);
+        if (l == null) return;
+        double lat = Forecast.coarse(l.getLatitude()), lon = Forecast.coarse(l.getLongitude());
+        SharedPreferences p = prefs(c);
+        boolean moved =
+                !Double.toString(lat).equals(p.getString("lat", ""))
+                        || !Double.toString(lon).equals(p.getString("lon", ""));
+        JSONObject data = null;
+        // Au réveil, le réseau peut mettre quelques secondes à revenir : trois essais.
+        for (int attempt = 0; moved && data == null; attempt++) {
+            try {
+                data = fetch(lat, lon);
+            } catch (IOException | JSONException e) {
+                if (attempt == 2) return;
+                try {
+                    Thread.sleep(4000);
+                } catch (InterruptedException stop) {
+                    return;
+                }
+            }
+        }
+        // Le nom vient aussi du réseau : demandé après les prévisions, quand il est revenu.
+        String known = p.getString("name", "");
+        String name = moved || known.isEmpty() || HERE.equals(known) ? placeName(c, lat, lon) : known;
+        // refresh() est synchronisée : une relève en cours pour l'ancienne position finit d'abord.
+        synchronized (Weather.class) {
+            if (!"gps".equals(p.getString("mode", ""))) return; // ville choisie entre-temps
+            long now = System.currentTimeMillis();
+            SharedPreferences.Editor e =
+                    p.edit()
+                            .putLong("located", now)
+                            .putString("lat", Double.toString(lat))
+                            .putString("lon", Double.toString(lon))
+                            .putString("name", name.isEmpty() ? HERE : name);
+            if (moved) e.putString("data", data.toString()).putLong("t", now).remove("error");
+            e.commit();
+        }
+        QuickAdd.refresh(c);
+        if (!moved) refresh(c, false);
+    }
+
     /** Météo de la position actuelle : enregistre la position arrondie puis relève. */
     static String locate(Context c) {
-        Location l = position(c);
+        Location l = position(c, false);
         if (l == null) return "Position introuvable : active la localisation ou choisis une ville";
-        double lat = Forecast.coarse(l.getLatitude()), lon = Forecast.coarse(l.getLongitude());
+        return located(c, Forecast.coarse(l.getLatitude()), Forecast.coarse(l.getLongitude()));
+    }
+
+    private static synchronized String located(Context c, double lat, double lon) {
         SharedPreferences p = prefs(c);
         boolean moved =
                 !"gps".equals(p.getString("mode", ""))
                         || !Double.toString(lat).equals(p.getString("lat", ""))
                         || !Double.toString(lon).equals(p.getString("lon", ""));
-        String name = moved || p.getString("name", "").isEmpty() ? placeName(c, lat, lon) : "";
+        String known = p.getString("name", "");
+        String name = moved || known.isEmpty() || HERE.equals(known) ? placeName(c, lat, lon) : "";
         SharedPreferences.Editor e =
                 p.edit()
                         .putString("mode", "gps")
                         .putLong("located", System.currentTimeMillis())
                         .putString("lat", Double.toString(lat))
                         .putString("lon", Double.toString(lon));
-        if (moved) e.remove("data").putLong("t", 0).putString("name", name.isEmpty() ? "Ma position" : name);
+        if (moved) e.remove("data").putLong("t", 0).putString("name", name.isEmpty() ? HERE : name);
         else if (!name.isEmpty()) e.putString("name", name);
         e.commit();
         return refresh(c, moved);
+    }
+
+    /** Prévisions d'Open-Meteo pour une position. */
+    private static JSONObject fetch(double lat, double lon) throws IOException, JSONException {
+        JSONObject data = new JSONObject(get(Forecast.forecastUrl(lat, lon)));
+        if (data.optJSONObject("daily") == null) throw new JSONException("Réponse météo incomplète");
+        return data;
     }
 
     /** Relève les prévisions (force : même si elles ont moins d'une heure) ; renvoie l'erreur. */
@@ -228,9 +330,7 @@ final class Weather {
         try {
             double lat = Double.parseDouble(p.getString("lat", "")),
                     lon = Double.parseDouble(p.getString("lon", ""));
-            JSONObject data = new JSONObject(get(Forecast.forecastUrl(lat, lon)));
-            if (data.optJSONObject("daily") == null)
-                throw new JSONException("Réponse météo incomplète");
+            JSONObject data = fetch(lat, lon);
             p.edit().putString("data", data.toString()).putLong("t", now).remove("error").commit();
             QuickAdd.refresh(c); // ligne météo du widget
             return "";
@@ -298,7 +398,9 @@ final class Weather {
                             ? current.optDouble("temperature_2m")
                             : Double.NaN;
             JSONArray rain = daily.optJSONArray("precipitation_probability_max");
+            String name = p.getString("name", "");
             return Glance.weatherLine(
+                    HERE.equals(name) ? "" : name,
                     daily.getJSONArray("weather_code").optInt(i, -1),
                     now,
                     daily.getJSONArray("temperature_2m_min").optDouble(i),

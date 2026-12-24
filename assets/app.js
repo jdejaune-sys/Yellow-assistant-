@@ -2513,7 +2513,11 @@ function weatherForm() {
   badge(here, "pin", "var(--blue)");
   const ht = put(here, "span", "", "grow");
   put(ht, "strong", "Ma position actuelle");
-  put(ht, "small", "La météo suit le téléphone (à 1 km près), sans réglage.");
+  put(
+    ht,
+    "small",
+    "La météo suit le téléphone (à 1 km près) : au réveil Yellow et à l’ouverture de l’appli.",
+  );
   put(f, "p", "Ou tape le nom d’une ville ou son code postal.", "muted");
   const q = field(f, "Ville", "");
   q.placeholder = "Lyon, 69003, Annecy…";
