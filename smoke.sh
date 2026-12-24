@@ -182,28 +182,35 @@ echo "Widget : mise à jour vérifiée"
 # root), autorisations accordées d'avance, choix de l'agenda dans l'onglet Agenda, tâche datée
 # créée par l'assistant, rendez-vous lu dans le fournisseur d'agenda, puis retiré quand la tâche est
 # terminée.
-# Touche le premier élément dont la ligne du dump correspond à $1. Avec $2 = page : l'élément doit
-# être au-dessus de la barre du bas (repérée par « Outils »), sinon la page défile d'abord. Un
-# élément absent de l'écran fait aussi défiler, avant un nouvel essai.
+# Touche le premier élément dont la ligne du dump correspond à $1, une fois immobile (même position
+# sur deux relevés, pour ne pas toucher un volet qui glisse encore) et sur l'écran. Avec $2 = page :
+# l'élément doit aussi être au-dessus de la barre du bas (repérée par « Outils »). Sinon, la page
+# ou le volet défile lentement avant un nouvel essai.
 tap_node() {
-  local xml lines nav node navtop y size w h
+  local xml lines nav node again navtop x y size w h
   size=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1)
   w=${size%x*}
   h=${size#*x}
-  for attempt in $(seq 1 10); do
+  for attempt in $(seq 1 12); do
     xml=$(screen)
     lines=$(printf '%s' "$xml" | tr '>' '\n')
-    navtop=99999
+    navtop=$h
     if [ "${2:-}" = page ]; then
       nav=$(grep -m1 -E '(text|content-desc)="Outils"' <<<"$lines" || true)
       [[ "$nav" =~ bounds=\"\[[0-9]+,([0-9]+)\] ]] && navtop=${BASH_REMATCH[1]}
     fi
     node=$(grep -m1 -E "$1" <<<"$lines" || true)
     if [[ "$node" =~ bounds=\"\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]\" ]]; then
+      x=$(( (BASH_REMATCH[1] + BASH_REMATCH[3]) / 2 ))
       y=$(( (BASH_REMATCH[2] + BASH_REMATCH[4]) / 2 ))
-      if [ "$y" -lt "$navtop" ]; then
-        adb shell input tap $(( (BASH_REMATCH[1] + BASH_REMATCH[3]) / 2 )) "$y"
-        return 0
+      if [ "$y" -lt $(( navtop - 8 )) ] && [ "$y" -gt 0 ] && [ "$x" -lt "$w" ]; then
+        sleep 1
+        again=$(screen | tr '>' '\n' | grep -m1 -E "$1" || true)
+        if [ "$again" = "$node" ]; then
+          adb shell input tap "$x" "$y"
+          return 0
+        fi
+        continue
       fi
     fi
     # Glissé lent (sans élan), puis pause : les positions lues ensuite sont stables.
@@ -223,6 +230,7 @@ if [ "$(adb shell id -u | tr -d '\r')" = "0" ]; then
   adb shell "content insert --uri 'content://com.android.calendar/calendars?caller_is_syncadapter=true&account_name=Essai&account_type=LOCAL' --bind account_name:s:Essai --bind account_type:s:LOCAL --bind name:s:Essai --bind calendar_displayName:s:Essai --bind calendar_color:i:-256 --bind calendar_access_level:i:700 --bind ownerAccount:s:Essai --bind visible:i:1 --bind sync_events:i:1"
   adb shell pm grant fr.jour.assistant android.permission.READ_CALENDAR
   adb shell pm grant fr.jour.assistant android.permission.WRITE_CALENDAR
+  adb shell wm size
   adb shell input keyevent KEYCODE_WAKEUP
   adb shell wm dismiss-keyguard
   # Redémarrage (-S) : les essais précédents ont laissé Yellow sur le minuteur.
@@ -255,6 +263,11 @@ if [ "$(adb shell id -u | tr -d '\r')" = "0" ]; then
   wait_for 'Valider'
   tap_node '(text|content-desc)="Valider"'
   sleep 3
+  # Volet encore ouvert (touche perdue) : un second essai.
+  if screen | grep -q 'Vérifier la proposition'; then
+    tap_node '(text|content-desc)="Valider"'
+    sleep 3
+  fi
   ev=$(events)
   if [[ "$ev" != *'title=tester agenda, description=Tâche Yellow n° '*', deleted=0'* ]]; then
     echo "$ev"
