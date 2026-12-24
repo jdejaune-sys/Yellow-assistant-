@@ -206,8 +206,9 @@ tap_node() {
         return 0
       fi
     fi
-    adb shell input swipe $(( w / 2 )) $(( h * 2 / 3 )) $(( w / 2 )) $(( h / 3 )) 400
-    sleep 1
+    # Glissé lent (sans élan), puis pause : les positions lues ensuite sont stables.
+    adb shell input swipe $(( w / 2 )) $(( h * 2 / 3 )) $(( w / 2 )) $(( h / 3 )) 1200
+    sleep 2
   done
   echo "Élément introuvable : $1"
   printf '%s' "$lines" | grep -oE '(text|content-desc)="[^"]+"' | head -60 || true
@@ -232,16 +233,24 @@ if [ "$(adb shell id -u | tr -d '\r')" = "0" ]; then
   tap_node '(text|content-desc)="Mettre mes tâches datées dans Google Agenda"' page
   wait_for 'Agenda des tâches'
   tap_node '(text|content-desc)="Essai \(téléphone\)"'
-  tap_node '(text|content-desc)="Accueil"'
-  wait_for 'À traiter'
-  tap_node '(text|content-desc)="Assistant"' page
+  wait_for 'Tâches datées aussi dans'
+  # Assistant ouvert par le raccourci « Dicter » (pas de bouton à chercher plus bas dans la page) :
+  # sans reconnaissance vocale, il reste ouvert ; avec, retour ferme la dictée.
+  adb shell am start -W -n fr.jour.assistant/.Main --es quick voice >/dev/null
+  sleep 3
+  focus=$(adb shell dumpsys window | grep -m1 mCurrentFocus || true)
+  [[ "$focus" == *fr.jour.assistant* ]] || { adb shell input keyevent KEYCODE_BACK; sleep 2; }
   wait_for 'Proposer une action'
   tap_node 'class="android.widget.EditText"'
   sleep 1
   adb shell input text 'Rappelle-moi%sdemain%s9h%sde%stester%sagenda'
   sleep 1
   # Clavier ouvert : retour le ferme sans fermer le volet.
-  if adb shell dumpsys input_method | grep -q 'mInputShown=true'; then adb shell input keyevent KEYCODE_BACK; sleep 1; fi
+  ime=$(adb shell dumpsys input_method || true)
+  if [[ "$ime" == *'mInputShown=true'* || "$ime" == *'isInputShown=true'* ]]; then
+    adb shell input keyevent KEYCODE_BACK
+    sleep 1
+  fi
   tap_node '(text|content-desc)="Proposer une action"'
   wait_for 'Valider'
   tap_node '(text|content-desc)="Valider"'
@@ -249,7 +258,8 @@ if [ "$(adb shell id -u | tr -d '\r')" = "0" ]; then
   ev=$(events)
   if [[ "$ev" != *'title=tester agenda, description=Tâche Yellow n° '*', deleted=0'* ]]; then
     echo "$ev"
-    adb logcat -d -s AndroidRuntime:E chromium:E
+    screen | tr '>' '\n' | grep -oE '(text|content-desc)="[^"]+"' | head -40 || true
+    adb logcat -d -s AndroidRuntime:E
     echo "Agenda : rendez-vous de la tâche absent"
     exit 1
   fi
