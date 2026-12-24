@@ -13,7 +13,9 @@ wait_for() {
     sleep 2
   done
   echo "Texte introuvable : $1"
-  adb logcat -d -s AndroidRuntime:E chromium:E
+  # Textes visibles, pour comprendre l'écran affiché.
+  adb shell cat /sdcard/jour.xml | tr '>' '\n' | grep -oE '(text|content-desc)="[^"]+"' | head -60 || true
+  adb logcat -d -s AndroidRuntime:E
   return 1
 }
 
@@ -208,7 +210,8 @@ tap_node() {
     sleep 1
   done
   echo "Élément introuvable : $1"
-  adb logcat -d -s AndroidRuntime:E chromium:E
+  printf '%s' "$lines" | grep -oE '(text|content-desc)="[^"]+"' | head -60 || true
+  adb logcat -d -s AndroidRuntime:E
   return 1
 }
 events() {
@@ -232,7 +235,7 @@ if [ "$(adb shell id -u | tr -d '\r')" = "0" ]; then
   tap_node '(text|content-desc)="Accueil"'
   wait_for 'À traiter'
   tap_node '(text|content-desc)="Assistant"' page
-  wait_for 'Ta demande'
+  wait_for 'Proposer une action'
   tap_node 'class="android.widget.EditText"'
   sleep 1
   adb shell input text 'Rappelle-moi%sdemain%s9h%sde%stester%sagenda'
@@ -253,7 +256,7 @@ if [ "$(adb shell id -u | tr -d '\r')" = "0" ]; then
   echo "Agenda : tâche datée écrite dans l'agenda choisi"
   tap_node '(text|content-desc)="Agenda"'
   wait_for 'tester agenda'
-  tap_node 'content-desc="Terminer « tester agenda »"' page
+  tap_node '(text|content-desc)="Terminer « tester agenda »"' page
   sleep 3
   ev=$(events)
   if [[ "$ev" == *'title=tester agenda, description=Tâche Yellow n° '*', deleted=0'* ]]; then
