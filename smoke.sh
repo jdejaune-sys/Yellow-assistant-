@@ -176,6 +176,80 @@ if [[ "$log" == *'FATAL EXCEPTION'* ]]; then
 fi
 echo "Widget : mise à jour vérifiée"
 
+# Tâches dans l'agenda : agenda local d'essai (créé comme un adaptateur de synchronisation : adb
+# root), autorisations accordées d'avance, choix de l'agenda dans l'onglet Agenda, tâche datée
+# créée par l'assistant, rendez-vous lu dans le fournisseur d'agenda, puis retiré quand la tâche est
+# terminée.
+tap_node() {
+  local xml node
+  for attempt in $(seq 1 10); do
+    xml=$(screen)
+    node=$(printf '%s' "$xml" | tr '>' '\n' | grep -m1 -E "$1" || true)
+    [[ "$node" =~ bounds=\"\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]\" ]] && break
+    node=""
+    sleep 2
+  done
+  [ -n "$node" ] || { echo "Élément introuvable : $1"; adb logcat -d -s AndroidRuntime:E chromium:E; return 1; }
+  adb shell input tap $(( (BASH_REMATCH[1] + BASH_REMATCH[3]) / 2 )) $(( (BASH_REMATCH[2] + BASH_REMATCH[4]) / 2 ))
+}
+events() {
+  adb shell content query --uri content://com.android.calendar/events --projection title:description:deleted || true
+}
+if [ "$(adb shell id -u | tr -d '\r')" = "0" ]; then
+  adb logcat -c
+  adb shell "content insert --uri 'content://com.android.calendar/calendars?caller_is_syncadapter=true&account_name=Essai&account_type=LOCAL' --bind account_name:s:Essai --bind account_type:s:LOCAL --bind name:s:Essai --bind calendar_displayName:s:Essai --bind calendar_color:i:-256 --bind calendar_access_level:i:700 --bind ownerAccount:s:Essai --bind visible:i:1 --bind sync_events:i:1"
+  adb shell pm grant fr.jour.assistant android.permission.READ_CALENDAR
+  adb shell pm grant fr.jour.assistant android.permission.WRITE_CALENDAR
+  adb shell input keyevent KEYCODE_WAKEUP
+  adb shell wm dismiss-keyguard
+  adb shell am start -W -n fr.jour.assistant/.Main >/dev/null
+  wait_for 'À traiter'
+  tap_node '(text|content-desc)="Agenda"'
+  wait_for 'Mes tâches'
+  tap_node '(text|content-desc)="Mettre mes tâches datées dans Google Agenda"'
+  wait_for 'Agenda des tâches'
+  tap_node '(text|content-desc)="Essai \(téléphone\)"'
+  tap_node '(text|content-desc)="Accueil"'
+  wait_for 'À traiter'
+  tap_node '(text|content-desc)="Assistant"'
+  wait_for 'Ta demande'
+  tap_node 'class="android.widget.EditText"'
+  sleep 1
+  adb shell input text 'Rappelle-moi%sdemain%s9h%sde%stester%sagenda'
+  sleep 1
+  # Clavier ouvert : retour le ferme sans fermer le volet.
+  if adb shell dumpsys input_method | grep -q 'mInputShown=true'; then adb shell input keyevent KEYCODE_BACK; sleep 1; fi
+  tap_node '(text|content-desc)="Proposer une action"'
+  wait_for 'Valider'
+  tap_node '(text|content-desc)="Valider"'
+  sleep 3
+  ev=$(events)
+  if [[ "$ev" != *'title=tester agenda, description=Tâche Yellow n° '*', deleted=0'* ]]; then
+    echo "$ev"
+    adb logcat -d -s AndroidRuntime:E chromium:E
+    echo "Agenda : rendez-vous de la tâche absent"
+    exit 1
+  fi
+  echo "Agenda : tâche datée écrite dans l'agenda choisi"
+  tap_node '(text|content-desc)="Agenda"'
+  wait_for 'tester agenda'
+  tap_node 'content-desc="Terminer « tester agenda »"'
+  sleep 3
+  ev=$(events)
+  if [[ "$ev" == *'title=tester agenda, description=Tâche Yellow n° '*', deleted=0'* ]]; then
+    echo "$ev"
+    echo "Agenda : rendez-vous non retiré après la tâche terminée"
+    exit 1
+  fi
+  log=$(adb logcat -d || true)
+  if [[ "$log" == *'FATAL EXCEPTION'* ]]; then
+    adb logcat -d -s AndroidRuntime:E
+    echo "Agenda : plantage"
+    exit 1
+  fi
+  echo "Agenda : rendez-vous retiré quand la tâche est terminée"
+fi
+
 # Relève de fond : tâche unique 4209 (programmée à l'ouverture), lancée de force, sans plantage.
 adb logcat -c
 out=$(adb shell cmd jobscheduler run -f fr.jour.assistant 4209 2>&1 || true)

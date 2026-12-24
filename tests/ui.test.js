@@ -35,6 +35,15 @@ window.Device = {
   briefingInfo: () => JSON.stringify({ time: briefing, wake: !!mock.wake, next: briefing ? Date.now() + 8 * 3600000 : 0, alarm: mock.alarm }),
   statusColor: rec("statusColor"), paste: () => mock.clip || "",
   tailscaleRestart: () => { window.calls.push(["tailscaleRestart"]); return mock.tailscale || "ok"; },
+  // Agendas du téléphone (calendrier de l’onglet Agenda)
+  calendars: () => "[]", monthEvents: () => "[]", saveCalendarVisibility: () => true, addEventOn: rec("addEventOn"),
+  // Tâches dans Google Agenda
+  taskCalendar: () => JSON.stringify(mock.gcal || { allowed: false, id: -1, name: "" }),
+  taskCalendars: () => JSON.stringify([[7, "Julien", "julien@example.test", true], [3, "Agenda local", "Téléphone", false]]),
+  taskCalendarAccess: () => { window.calls.push(["taskCalendarAccess"]); mock.gcal = { allowed: true, id: -1, name: "" }; setTimeout(() => gcalAllowed(true), 10); },
+  taskCalendarSet: (id, name) => { window.calls.push(["taskCalendarSet", id, name]); mock.gcal = id < 0 ? { allowed: true, id: -1, name: "" } : { allowed: true, id, name }; },
+  taskEvent: (ev, task, title, start) => { window.calls.push(["taskEvent", ev, task, title, start]); return ev || 500 + task; },
+  taskEventRemove: (ev, task) => { window.calls.push(["taskEventRemove", ev, task]); return true; },
   weather: () => JSON.stringify(mock.weather || {}),
   weatherSearch: (name, token) => { window.calls.push(["weatherSearch", name]); setTimeout(() => weatherFound(token, JSON.stringify(/^ly/i.test(name) ? [{ name: "Lyon", detail: "Rhône, Auvergne-Rhône-Alpes, France", lat: 45.7578, lon: 4.8351 }, { name: "Lyons-la-Forêt", detail: "Eure, Normandie, France", lat: 49.4, lon: 1.47 }] : []), ""), 20); },
   weatherSet: (name, lat, lon, token) => { window.calls.push(["weatherSet", name, lat, lon]); mock.weather = forecast(name, lat, lon); setTimeout(() => weatherReady(token, ""), 20); },
@@ -191,7 +200,9 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   check("Alarme répétée programmée " + JSON.stringify(alarm), alarm && alarm[3] === "faire le point hebdo" && alarm[4] === "week");
 
   // Terminer une tâche répétée la reprogramme
-  await page.locator("nav button", { hasText: "Organiser" }).click();
+  check("Barre du bas : Accueil, Agenda, Mails, Réveil, Outils", (await page.locator("nav button").allTextContents()).join(",") === "Accueil,Agenda,Mails,Réveil,Outils");
+  check("Espaces Tout, Pro et Perso seulement", (await page.locator("#filter button").allTextContents()).join(",") === "Tout,Pro,Perso");
+  await page.locator("nav button", { hasText: "Agenda" }).click();
   const before = await page.evaluate(() => db.items.find((x) => x.repeat).reminder);
   await page.locator("button.tick").first().click();
   const after = await page.evaluate(() => db.items.find((x) => x.repeat));
@@ -621,7 +632,7 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   check("Résumé du briefing : " + JSON.stringify(snap).slice(0, 120), Array.isArray(snap.priorities) && snap.reminders.some((r) => r[2] === "week") && snap.mailSeq === 4);
 
   // Courses : rayons devinés, créés et réordonnés dans l’appli
-  await page.evaluate(() => go("Organiser", "Courses"));
+  await page.evaluate(() => go("Outils", "Courses"));
   for (const t of ["Pommes", "Lessive", "Jus d’orange", "Truc rare"]) {
     await page.fill("section input", t);
     await page.locator("section button", { hasText: "Ajouter" }).first().click();
@@ -658,7 +669,7 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   }
 
   // Réveil : réveils Yellow seulement (plus d’Horloge Samsung), fond jaune léger
-  await page.evaluate(() => go("Organiser", "Réveil"));
+  await page.evaluate(() => go("Réveil"));
   const hero = (await page.locator("section.hero").textContent()).replace(/\s/g, " ");
   check("Réveil : prochain réveil Yellow, sans Horloge " + hero.slice(0, 120), hero.includes("Réveils Yellow") && hero.includes("Prochain réveilAucun") && hero.includes("envoie le briefing du matin") && !(await page.textContent("main")).includes("Horloge") && !(await page.evaluate(() => [...document.querySelectorAll("main section")].filter((x) => !x.querySelector(".samsung-scores")).map((x) => x.textContent).join(" "))).includes("Samsung") && (await page.locator("main button", { hasText: "Créer un réveil" }).count()) === 0);
   check("Réveil : fond jaune léger et barre d’état assortie", (await page.evaluate(() => document.documentElement.classList.contains("wake-tab") && getComputedStyle(document.body).backgroundColor)) === "rgb(255, 246, 217)" && (await calls()).filter((x) => x[0] === "statusColor").pop()[1] === "#fff6d9");
@@ -718,7 +729,7 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   check("Comptes : carte Sheet TurboTracker reliée", (await ttCard.textContent()).includes("Relié · TurboTracker") && (await ttCard.textContent()).includes("Dernier envoi"));
   await ttCard.locator("button", { hasText: "Retirer" }).click();
   check("Sheet TurboTracker retiré", (await calls()).some((x) => x[0] === "turboRemove") && (await page.evaluate(() => window.lastConfirm)).includes("TurboTracker") && (await page.locator("section", { hasText: "Sheet TurboTracker" }).locator("button", { hasText: "Relier le Sheet" }).count()) === 1);
-  await page.evaluate(() => go("Organiser", "Réveil"));
+  await page.evaluate(() => go("Réveil"));
 
   // Actualités à l’arrêt du réveil Yellow : journal d’Europe 1 par défaut, autre émission
   check("Actualités par défaut : journal d’Europe 1, sans routine Samsung", (await page.locator("#news strong").first().textContent()) === "Journal d’Europe 1" && (await page.locator("#news input[type=checkbox]").count()) === 0 && !(await page.locator("#news").textContent()).includes("routine"));
@@ -795,12 +806,12 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   await inDialog("Supprimer");
   check("Réveils Yellow supprimés", (await calls()).some((x) => x[0] === "wakeRemove" && x[1] === 2) && (await page.locator("#wake").textContent()).includes("Programmer le réveil Yellow") && (await page.locator("#news").textContent()).includes("Journal d’Europe 1"));
   await page.evaluate(() => { go("Aujourd’hui"); quick("wake"); });
-  check("Raccourci de la notification : page Réveil", (await page.evaluate(() => page + "/" + sub)) === "Organiser/Réveil");
+  check("Raccourci de la notification : page Réveil", (await page.evaluate(() => page + "/" + sub)) === "Réveil/");
 
   // Chrono : chronomètre (tours) et minuteur
-  await page.evaluate(() => go("Organiser"));
+  await page.evaluate(() => go("Outils"));
   await page.locator(".tools button", { hasText: "Chrono" }).click();
-  check("Onglet Chrono", (await page.evaluate(() => page + "/" + sub)) === "Organiser/Chrono" && (await page.locator("#chrono .chrono-time").textContent()) === "00:00,00" && (await page.locator("#filter *").count()) === 0);
+  check("Onglet Chrono", (await page.evaluate(() => page + "/" + sub)) === "Réveil/Chrono" && (await page.locator("#chrono .chrono-time").textContent()) === "00:00,00" && (await page.locator("#filter button.active").textContent()) === "Chrono et minuteur");
   await page.locator("#chrono button", { hasText: "Démarrer" }).click();
   await page.waitForTimeout(350);
   await page.locator("#chrono button", { hasText: "Tour" }).click();
@@ -841,8 +852,8 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   check("Minuteur annulé", (await calls()).some((x) => x[0] === "timerCancel") && (await page.locator("#chrono button", { hasText: "Démarrer" }).count()) === 1);
   await page.screenshot({ path: OUT + "/minuteur-choix.png" });
   await page.evaluate(() => { chronoMode = "Chronomètre"; go("Aujourd’hui"); quick("timer"); });
-  check("Raccourci de la notification : minuteur", (await page.evaluate(() => page + "/" + sub + "/" + chronoMode)) === "Organiser/Chrono/Minuteur");
-  await page.evaluate(() => go("Organiser", "Réveil"));
+  check("Raccourci de la notification : minuteur", (await page.evaluate(() => page + "/" + sub + "/" + chronoMode)) === "Réveil/Chrono/Minuteur");
+  await page.evaluate(() => go("Réveil"));
 
   // Météo : choix de la ville, aujourd’hui, 1 ou 2 semaines
   check("Météo à configurer", (await page.locator("#meteo").textContent()).includes("Choisir une ville"));
@@ -885,7 +896,7 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   const here = await page.locator("#meteo").textContent();
   check("Météo de la position actuelle", here.includes("Météo · Villeurbanne") && here.includes("Position actuelle (à 1 km près)"));
   await page.screenshot({ path: OUT + "/home-meteo.png", fullPage: true });
-  await page.evaluate(() => go("Organiser", "Réveil"));
+  await page.evaluate(() => go("Réveil"));
 
   // Routine du matin : podcast ajouté par « Coller » depuis un texte de partage
   await clickText("Ajouter un podcast");
@@ -932,7 +943,7 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
 
   // Post-it lisibles en entier
   const longText = "Appeler le notaire pour la signature, apporter le RIB, la pièce d’identité et le justificatif de domicile de moins de trois mois.";
-  await page.evaluate((t) => { const n = newNote("Perso", "Notaire", t, "sticky"); n.blocks.push({ type: "case", value: "Imprimer le compromis", done: false }); save(); go("Organiser", "Notes"); }, longText);
+  await page.evaluate((t) => { const n = newNote("Perso", "Notaire", t, "sticky"); n.blocks.push({ type: "case", value: "Imprimer le compromis", done: false }); save(); go("Outils", "Notes"); }, longText);
   const postit = (await page.locator(".postit").first().textContent());
   check("Post-it en entier", postit.includes(longText) && postit.includes("Imprimer le compromis"));
   await page.locator(".postit label", { hasText: "Imprimer le compromis" }).locator("input").check();
@@ -944,7 +955,7 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
 
   // Sauvegarde avec une photo
   await page.evaluate(async () => { await storePhoto(4242, new Blob([new Uint8Array([1,2,3,250])], { type: "image/png" })); db.docs.push({ id: "123e4567-e89b-12d3-a456-426614174000", name: "Devis.pdf", space: "Pro" }); save(); });
-  await page.evaluate(() => go("Organiser", "Sauvegarde"));
+  await page.evaluate(() => go("Outils", "Sauvegarde"));
   await page.screenshot({ path: OUT + "/sauvegarde.png" });
   await clickText("Exporter une sauvegarde");
   const pws = page.locator("dialog input[type=password]");
@@ -972,14 +983,15 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   check("Restauration des photos : " + JSON.stringify(photoBack), JSON.stringify(photoBack) === "[1,2,3,250]");
 
   // L’édition d’un élément persiste même en quittant la liste sans toucher Ajouter.
-  await page.evaluate(() => { db.lists=[{id:db.next++, title:"À visiter", space:"Immobilier", rows:[{title:"Auray centre",done:true}]}]; db.filter="Immobilier"; save(); });
+  await page.evaluate(() => { db.lists=[{id:db.next++, title:"À visiter", space:"Immobilier", rows:[{title:"Auray centre",done:true}]}]; db.items.push({id:db.next++, kind:"task", task:true, title:"Point bourse", space:"Trading"}); db.filter="Immobilier"; save(); });
   await page.reload();
-  await page.evaluate(()=>go("Organiser","Notes"));
+  check("Trading et Immobilier passés dans Perso", await page.evaluate(() => db.filter === "Tout" && db.notes.find((n) => n.title === "À visiter")?.space === "Perso" && db.items.find((x) => x.title === "Point bourse")?.space === "Perso" && !SPACES.includes("Trading")));
+  await page.evaluate(()=>go("Outils","Notes"));
   await page.getByRole("button",{name:/À visiter/}).click();
   check("Ancienne liste convertie avec ses cases", await page.getByLabel("Auray centre",{exact:true}).isChecked());
   await page.getByLabel("Nouvel élément").fill("Arradon");
   await page.reload();
-  await page.evaluate(()=>go("Organiser","Notes"));
+  await page.evaluate(()=>go("Outils","Notes"));
   await page.getByRole("button",{name:/À visiter/}).click();
   const item = page.getByLabel("Arradon", {exact:true});
   check("Élément enregistré automatiquement", await item.count() === 1);
@@ -988,14 +1000,14 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   await page.getByLabel("Texte",{exact:true}).fill("Auray");
   await inDialog("Fermer");
   check("Appui long et modification", await page.getByLabel("Auray",{exact:true}).count() === 1);
-  await page.evaluate(() => { const n=newNote("Trading","Bilan du jour","Revoir la séance","sticky"); n.blocks.push({type:"case",value:"Relire",done:true}); editNote(n); });
+  await page.evaluate(() => { const n=newNote("Perso","Bilan du jour","Revoir la séance","sticky"); n.blocks.push({type:"case",value:"Relire",done:true}); editNote(n); });
   await page.getByRole("button",{name:"Exporter en PDF",exact:true}).click();
   check("Export d’une note avec case cochée", (await calls()).some(x=>x[0]==="printNote"&&x[1]==="Bilan du jour") && (await page.locator("#print-note").textContent()).includes("☑ Relire"));
   await page.pdf({path:OUT+"/yellow-note-test.pdf"});
   await page.getByRole("button",{name:"Supprimer la note",exact:true}).click();
   await inDialog("Supprimer");
   check("Post-it supprimé", !(await page.evaluate(()=>db.notes.some(n=>n.title==="Bilan du jour"))));
-  await page.evaluate(()=>{db.filter="Tout";go("Organiser","Notes")});
+  await page.evaluate(()=>{db.filter="Tout";go("Outils","Notes")});
   const listCard=page.getByRole("button",{name:/À visiter/});
   const rect=await listCard.boundingBox();
   await page.mouse.move(rect.x+15,rect.y+15);await page.mouse.down();await page.waitForTimeout(600);await page.mouse.up();
@@ -1018,7 +1030,7 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
     Device.calendars=()=>JSON.stringify([["1","Travail","a",!hidden.includes("1")],["2","Famille","b",!hidden.includes("2")]]);
     Device.monthEvents=()=>JSON.stringify(["1","2"].filter(id=>!hidden.includes(id)).map(id=>["RDV "+id,Date.now(),"cal",id,Date.now()+3600000,0]));
     Device.saveCalendarVisibility=s=>{hidden=Object.entries(JSON.parse(s)).filter(([k,v])=>!v).map(([k])=>k);localStorage.setItem("test-hidden",JSON.stringify(hidden));return true};
-    go("Calendrier");
+    go("Agenda");
   });
   const button=(name)=>page.getByRole("button",{name,exact:true});
   await button("Agendas affichés").click();await page.getByLabel("Travail · a").uncheck();await button("Appliquer").click();
@@ -1035,8 +1047,33 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   check("Retrait isolé du dessin et du vocal",await page.evaluate(()=>db.notes.find(n=>n.title==="Brouillon").blocks.length===1 && window.deleted==="sound"));
   await page.evaluate(()=>go("Aujourd’hui"));for(const app of ["Deezer","RED TV","Gymglish","DuoCards"])await button(app).click();
   check("Quatre raccourcis",await page.evaluate(()=>["deezer","redtv","gymglish","duocards"].every(id=>calls.some(c=>c[0]==="openApp"&&c[1]===id))));
-  await page.evaluate(()=>go("Organiser","Courses"));await button("Ouvrir Lidl Plus").click();
+  await page.evaluate(()=>go("Outils","Courses"));await button("Ouvrir Lidl Plus").click();
   check("Lidl en caisse",await page.evaluate(()=>calls.some(c=>c[0]==="openApp"&&c[1]==="lidl")));
+
+  // Tâches datées dans Google Agenda : mise en route, écriture, déplacement, fin.
+  await page.evaluate(() => { mock.gcal = null; go("Agenda"); });
+  await button("Mettre mes tâches datées dans Google Agenda").click();
+  await page.waitForTimeout(60);
+  check("Choix de l’agenda : Google d’abord", (await page.locator("dialog button").first().textContent()).startsWith("Julien"));
+  await page.locator("dialog button").first().click();
+  check("Agenda choisi", (await calls()).some((x) => x[0] === "taskCalendarSet" && x[1] === 7 && x[2] === "Julien"));
+  await page.evaluate(() => taskForm());
+  await page.fill("dialog input[type=text]", "Appeler le notaire");
+  await page.fill("dialog input[type=datetime-local]", "2031-03-04T10:30");
+  await clickText("Enregistrer");
+  const gtask = await page.evaluate(() => db.items.find((x) => x.title === "Appeler le notaire"));
+  const ev = (await calls()).filter((x) => x[0] === "taskEvent").pop();
+  check("Tâche écrite dans Google Agenda " + JSON.stringify(ev), ev && ev[3] === "Appeler le notaire" && ev[4] === new Date("2031-03-04T10:30").getTime() && gtask.gcal === 500 + gtask.id);
+  const before2 = (await calls()).filter((x) => x[0] === "taskEvent").length;
+  await page.evaluate(() => save());
+  check("Pas de réécriture sans changement", (await calls()).filter((x) => x[0] === "taskEvent").length === before2);
+  await page.evaluate(() => { const x = db.items.find((x) => x.title === "Appeler le notaire"); x.reminder = "2031-03-05T09:00"; save(); });
+  const moved = (await calls()).filter((x) => x[0] === "taskEvent").pop();
+  check("Date changée : même rendez-vous déplacé", moved[1] === gtask.gcal && moved[4] === new Date("2031-03-05T09:00").getTime());
+  await page.evaluate(() => { go("Agenda"); done(db.items.find((x) => x.title === "Appeler le notaire")); });
+  check("Tâche terminée : rendez-vous retiré", (await calls()).some((x) => x[0] === "taskEventRemove" && x[1] === gtask.gcal && x[2] === gtask.id) && !(await page.evaluate(() => db.items.find((x) => x.title === "Appeler le notaire").gcal)));
+  await page.evaluate(() => go("Comptes"));
+  check("Comptes : agenda des tâches affiché", (await page.locator("main").textContent()).includes("Tes tâches datées sont dans « Julien »"));
   check("Aucune erreur JavaScript " + JSON.stringify(errors), errors.length === 0);
   await browser.close();
   console.log(fail ? fail + " échec(s)" : "Tous les tests d’interface passent");

@@ -28,7 +28,12 @@ import org.json.JSONObject;
  * objet, aperçu) y sont transmis.
  */
 final class Mail {
-    static final String[] SPACES = {"Pro", "Perso", "Trading", "Immobilier"};
+    static final String[] SPACES = {"Pro", "Perso"};
+
+    /** Espace d'une boîte : Pro ou Perso (les anciens Trading et Immobilier deviennent Perso). */
+    static String space(String s) {
+        return java.util.Arrays.asList(SPACES).contains(s) ? s : "Perso";
+    }
 
     private Mail() {}
 
@@ -69,7 +74,12 @@ final class Mail {
 
     static synchronized JSONArray accounts(Context c) {
         try {
-            return new JSONArray(prefs(c).getString("accounts", "[]"));
+            JSONArray a = new JSONArray(prefs(c).getString("accounts", "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.optJSONObject(i);
+                if (o != null && o.has("space")) o.put("space", space(o.optString("space")));
+            }
+            return a;
         } catch (JSONException e) {
             return new JSONArray();
         }
@@ -148,7 +158,7 @@ final class Mail {
                             .put("host", server)
                             .put("port", port > 0 && port < 65536 && p[2].isEmpty() ? port : 993)
                             .put("auth", "password")
-                            .put("space", java.util.Arrays.asList(SPACES).contains(space) ? space : "Perso");
+                            .put("space", space(space));
             try (Imap imap = connect(c, a, password)) {
                 imap.examine("INBOX");
                 imap.logout();
@@ -189,7 +199,7 @@ final class Mail {
         JSONObject a = find(accounts, id);
         if (a == null) return;
         try {
-            a.put("space", java.util.Arrays.asList(SPACES).contains(space) ? space : "Perso");
+            a.put("space", space(space));
         } catch (JSONException ignored) {
         }
         saveAccounts(c, accounts);
@@ -369,7 +379,7 @@ final class Mail {
                 .put("account", account.optString("id"))
                 .put("provider", account.optString("label"))
                 .put("email", account.optString("email"))
-                .put("space", account.optString("space", "Perso"))
+                .put("space", space(account.optString("space", "Perso")))
                 .put("from", from[0])
                 .put("address", from[1])
                 .put("subject", subject.isEmpty() ? "(Sans objet)" : subject)

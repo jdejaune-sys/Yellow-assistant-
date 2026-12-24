@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="fr.jour.assistant"
-    android:versionCode="40"
-    android:versionName="0.3.33">
+    android:versionCode="41"
+    android:versionName="0.3.34">
 
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
 
@@ -11,6 +11,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- Tâches datées écrites dans Google Agenda (agenda du téléphone), à la demande, depuis
+         Comptes → Google Agenda : Yellow ne touche qu'aux rendez-vous qu'il a créés. -->
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Exigée par JobScheduler pour une relève conditionnée au réseau. -->

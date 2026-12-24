@@ -57,6 +57,8 @@ public class Main extends Activity {
     static final int REQ_RESTORE = 15;
     static final int REQ_HEALTH = 16;
     static final int REQ_LOCATION = 17;
+    /** Agenda en écriture : tâches datées dans Google Agenda ({@link TaskCalendar}). */
+    static final int REQ_TASK_CALENDAR = 19;
     /** Demande de météo en attente de l'autorisation de position. */
     String locateToken;
     /** Pages d'aide externes que la page peut ouvrir dans le navigateur. */
@@ -396,6 +398,7 @@ public class Main extends Activity {
             if (grants.length > 0 && grants[0] == PackageManager.PERMISSION_GRANTED) startVoice(voiceNote);
             else js("toast('Autorise le microphone pour enregistrer une note vocale')");
         }
+        if (request == REQ_TASK_CALENDAR) js("gcalAllowed(" + TaskCalendar.allowed(this) + ")");
         if (request == REQ_HEALTH) {
             refreshHealth("ask");
             Morning.schedule(this);
@@ -925,6 +928,54 @@ public class Main extends Activity {
             } catch (Exception e) { return "null"; }
             return out.toString();
         }
+        /** Tâches dans Google Agenda : autorisation et agenda choisi. */
+        @JavascriptInterface
+        public String taskCalendar() {
+            try {
+                return TaskCalendar.status(Main.this).toString();
+            } catch (org.json.JSONException e) {
+                return "null";
+            }
+        }
+
+        /** Agendas où Yellow peut écrire : [id, nom, compte, Google ?], Google d'abord. */
+        @JavascriptInterface
+        public String taskCalendars() {
+            return TaskCalendar.writable(Main.this).toString();
+        }
+
+        /** Demande la lecture et l'écriture de l'agenda ; la page reçoit gcalAllowed(ok). */
+        @JavascriptInterface
+        public void taskCalendarAccess() {
+            runOnUiThread(
+                    () -> {
+                        if (TaskCalendar.allowed(Main.this)) js("gcalAllowed(true)");
+                        else
+                            requestPermissions(
+                                    new String[] {
+                                        Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR
+                                    },
+                                    REQ_TASK_CALENDAR);
+                    });
+        }
+
+        /** Agenda où écrire les tâches (id &lt; 0 : arrêt). */
+        @JavascriptInterface
+        public void taskCalendarSet(long id, String name) {
+            TaskCalendar.choose(Main.this, id, name);
+        }
+
+        /** Rendez-vous de la tâche task : identifiant, ou -1 en cas d'échec. */
+        @JavascriptInterface
+        public long taskEvent(long event, int task, String title, long start) {
+            return TaskCalendar.put(Main.this, event, task, title, start);
+        }
+
+        @JavascriptInterface
+        public boolean taskEventRemove(long event, int task) {
+            return TaskCalendar.remove(Main.this, event, task);
+        }
+
         @JavascriptInterface public boolean saveCalendarVisibility(String choices) {
             android.content.SharedPreferences prefs=getSharedPreferences("calendarView",0);
             java.util.Set<String> hidden=new java.util.HashSet<>(prefs.getStringSet("hidden",java.util.Collections.emptySet()));

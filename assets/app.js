@@ -257,6 +257,9 @@ function syncWidget() {
 }
 function save() {
   try {
+    syncTaskEvents();
+  } catch {}
+  try {
     localStorage.setItem("jour-v1", JSON.stringify(db));
     syncWidget();
     clearTimeout(snapshotTimer);
@@ -273,7 +276,140 @@ function toast(s) {
     if ($("status").textContent === s) $("status").textContent = "";
   }, 4000);
 }
-const SPACES = ["Pro", "Perso", "Trading", "Immobilier"];
+const SPACES = ["Pro", "Perso"];
+// Espaces retirés (Trading, Immobilier) : leur contenu passe dans Perso.
+function migrateSpaces() {
+  const fix = (x) => {
+    if (x && x.space != null && !SPACES.includes(x.space)) {
+      x.space = "Perso";
+      return 1;
+    }
+    return 0;
+  };
+  let n = 0;
+  for (const list of [db.items, db.notes, db.goods, db.docs])
+    for (const x of list || []) n += fix(x);
+  for (const [k, v] of Object.entries(db.accounts || {}))
+    if (typeof v === "string" && !SPACES.includes(v)) {
+      db.accounts[k] = "Perso";
+      n++;
+    }
+  if (!["Tout", ...SPACES].includes(db.filter)) {
+    db.filter = "Tout";
+    n++;
+  }
+  if (n) save();
+}
+// ---- Tâches dans Google Agenda ----
+// Chaque tâche datée et non terminée a un rendez-vous dans l’agenda choisi (Comptes → Agenda),
+// mis à jour quand elle change (titre, date, prochaine répétition) et retiré quand elle est
+// terminée, supprimée ou sans date. Yellow garde ses propres rappels.
+let gcal = null;
+function gcalInfo() {
+  try {
+    gcal = JSON.parse(Device.taskCalendar?.() || "null");
+  } catch {
+    gcal = null;
+  }
+  return gcal;
+}
+const gcalOn = () => !!(gcal || gcalInfo()) && gcal.allowed && gcal.id >= 0;
+const isTask = (x) => x.kind === "task" || x.task;
+function syncTaskEvents() {
+  if (!gcalOn()) return;
+  for (const x of db.items) {
+    if (!isTask(x)) continue;
+    const when = !x.done && !x.trash && x.reminder ? new Date(x.reminder).getTime() : 0;
+    if (when > 0) {
+      const sig = gcal.id + "|" + (x.title || "") + "|" + when;
+      if (x.gcal && x.gcalSig === sig) continue;
+      const id = Number(Device.taskEvent(x.gcal || 0, x.id, x.title || "Tâche", when));
+      if (id > 0) {
+        x.gcal = id;
+        x.gcalSig = sig;
+      }
+    } else if (x.gcal && Device.taskEventRemove(x.gcal, x.id)) {
+      delete x.gcal;
+      delete x.gcalSig;
+    }
+  }
+}
+// Mise en route : autorisation de l’agenda, puis choix de l’agenda (Google d’abord).
+function gcalSetup() {
+  if (!gcalInfo()?.allowed) return Device.taskCalendarAccess?.();
+  gcalChoose();
+}
+function gcalAllowed(ok) {
+  gcalInfo();
+  if (ok) gcalChoose();
+  else toast("Autorise l’agenda pour y mettre tes tâches");
+}
+function gcalChoose() {
+  let list = [];
+  try {
+    list = JSON.parse(Device.taskCalendars?.() || "[]");
+  } catch {}
+  const f = openBox("Agenda des tâches");
+  put(
+    f,
+    "p",
+    "Tes tâches avec une date y apparaîtront (30 minutes à l’heure du rappel), aussi sur ton ordinateur. Yellow garde ses rappels et ne touche qu’aux rendez-vous qu’il a créés.",
+  );
+  if (!list.length)
+    put(
+      f,
+      "p",
+      "Aucun agenda modifiable : ajoute ton compte Google dans les réglages du téléphone.",
+    );
+  for (const [id, name, account, google] of list)
+    btn(
+      f,
+      [name, account !== name ? account : ""].filter(Boolean).join(" · ") +
+        (google ? "" : " (téléphone)"),
+      () => {
+        Device.taskCalendarSet(id, name);
+        gcalInfo();
+        finish();
+        toast("Tâches datées ajoutées à « " + name + " »");
+      },
+      gcal?.id === id ? "primary" : "",
+    );
+  btn(f, "Annuler", closeBox, "text");
+}
+function gcalStop() {
+  if (
+    !confirm(
+      "Ne plus mettre les tâches dans l’agenda ? Les rendez-vous créés par Yellow seront retirés.",
+    )
+  )
+    return;
+  for (const x of db.items)
+    if (x.gcal) {
+      Device.taskEventRemove(x.gcal, x.id);
+      delete x.gcal;
+      delete x.gcalSig;
+    }
+  Device.taskCalendarSet(-1, "");
+  gcalInfo();
+  finish();
+}
+function gcalCard(g) {
+  put(g, "h3", "Tâches dans Google Agenda");
+  if (gcalOn()) {
+    put(g, "p", "Tes tâches datées sont dans « " + (gcal.name || "Agenda") + " ».");
+    const r = row(g);
+    btn(r, "Changer d’agenda", gcalChoose);
+    btn(r, "Arrêter", gcalStop, "text");
+  } else {
+    put(
+      g,
+      "p",
+      "Mets tes tâches avec une date dans ton Google Agenda : tu les retrouves sur ton ordinateur et dans le calendrier de Yellow.",
+      "muted",
+    );
+    ibtn(g, "calendar", "Mettre mes tâches dans Google Agenda", gcalSetup, "primary");
+  }
+}
 function chooseSpace(current, apply) {
   const f = openBox("Catégorie");
   for (const space of SPACES)
@@ -338,7 +474,8 @@ function back() {
     return true;
   }
   if (sub) {
-    go(page);
+    if (sub === "Note rapide") go("Outils", "Notes");
+    else go(page);
     return true;
   }
   if (page !== "Aujourd’hui") {
@@ -493,7 +630,14 @@ function taskForm(x) {
     space = select(f, "Espace", SPACES, x.space),
     urgent = field(f, " Urgent", x.urgent, "checkbox"),
     imp = field(f, " Important", x.important, "checkbox"),
-    rem = field(f, "Rappel (facultatif)", x.reminder || "", "datetime-local"),
+    rem = field(
+      f,
+      gcalOn()
+        ? "Date et rappel (facultatif, aussi dans Google Agenda)"
+        : "Date et rappel (facultatif)",
+      x.reminder || "",
+      "datetime-local",
+    ),
     rep = choices(f, "Répéter", REPEATS, (x.repeat || "").split(":")[0]);
   if (x.source) put(f, "p", x.source + " · " + (x.body || ""));
   btn(
@@ -1572,7 +1716,7 @@ function briefingCard(p) {
   }
   const a = put(c, "div", "", "actions");
   btn(a, time ? "Modifier" : "Activer", briefingSettings, time ? "" : "primary");
-  if (!p) btn(a, "Podcasts", () => go("Organiser", "Réveil"));
+  if (!p) btn(a, "Podcasts", () => go("Réveil"));
   if (time)
     btn(a, "Voir maintenant", () => {
       sendSnapshot();
@@ -2408,7 +2552,7 @@ function weatherReady(t, error) {
   if ($("dialog").open && $("form").querySelector("h2")?.textContent === "Ville de la météo")
     closeBox();
   if (manual) toast(error || "Météo à jour");
-  if (page === "Aujourd’hui" || (page === "Organiser" && sub === "Réveil")) render();
+  if (page === "Aujourd’hui" || (page === "Réveil" && !sub)) render();
 }
 
 // Jours à cocher (format Android) avec des raccourcis ; change() suit chaque modification.
@@ -2947,7 +3091,7 @@ function monthlyCalendar() {
 function agenda() {
   const c = card("Agenda · 24 h", "", "calendar", "var(--orange)");
   c.id = "agenda";
-  btn(c, "Calendrier mensuel", () => go("Calendrier"));
+  btn(c, "Calendrier mensuel", () => go("Agenda"));
   const a = JSON.parse(Device.agenda());
   if (a === null) {
     put(c, "p", "Affiche ici les rendez-vous des agendas du téléphone (Google, Samsung…).");
@@ -3340,7 +3484,7 @@ async function displayPhoto(p, id) {
 }
 function editNote(n) {
   noteId = n.id;
-  go("Organiser", "Note rapide");
+  go("Outils", "Note rapide");
 }
 function drawPad(p, b) {
   const cv = put(p, "canvas");
@@ -3569,7 +3713,7 @@ function deleteNote(n) {
       }
       cleanNoteFiles(n.blocks);
       closeBox();
-      go("Organiser", "Notes");
+      go("Outils", "Notes");
     },
     "primary",
   );
@@ -3600,10 +3744,10 @@ function noteHold(card, note) {
 
 function noteEditor() {
   const n = db.notes.find((x) => x.id === noteId);
-  if (!n) return go("Organiser");
+  if (!n) return go("Outils", "Notes");
   $("heading").textContent = NOTE_TYPES[n.kind];
   const c = card(n.title || "Sans titre", n.kind === "sticky" ? "sun" : "");
-  btn(c, "‹ Notes", () => go("Organiser", "Notes"));
+  btn(c, "‹ Notes", () => go("Outils", "Notes"));
   btn(c, "Exporter en PDF", () => exportNote(n, c));
   round(c, "trash", "Supprimer la note", () => deleteNote(n));
   const title = field(c, "Titre (facultatif)", n.title);
@@ -4380,53 +4524,61 @@ function timerCard(c) {
       "notifications",
     );
 }
-function organize() {
-  if (sub === "Chrono") return chronoPage();
+// Onglet Outils : courses, notes, documents, coffre, temps d’écran, sauvegarde, comptes.
+function tools() {
   if (sub === "Note rapide") return noteEditor();
   if (sub === "Courses") return shopping();
   if (sub === "Documents") return documents();
   if (sub === "Sauvegarde") return backupPage();
-  if (sub === "Réveil") return alarmPage();
-  if (sub === "Notes") {
-    const c = card("Mes notes", "", "note", "var(--accent-ink)");
-    ibtn(c, "plus", "Nouvelle note", chooseNoteType, "primary");
-    const notes = db.notes.filter(visible);
-    const wall = put(c, "div", "", "notes-feed");
-    for (const n of notes) {
-      if (n.kind === "sticky") {
-        postIt(wall, n);
-        continue;
-      }
-      const b = btn(wall, "", () => editNote(n), "note-row");
-      noteHold(b, n);
-      put(b, "strong", n.title || "Sans titre");
-      const text =
-        n.kind === "list"
-          ? n.blocks.filter((it) => it.done).length + " / " + n.blocks.length + " cochés"
-          : noteText(n);
-      if (text) put(b, "span", text, "note-preview");
-      put(b, "small", NOTE_TYPES[n.kind] + " · " + n.space, "muted");
-    }
-    if (!notes.length) put(c, "p", "Aucune note.", "muted");
-    return;
-  }
+  if (sub === "Notes") return notesPage();
+  if (sub === "Temps d’écran") return activity();
   const h = card("Mes outils", "", "list", "var(--blue)");
   const g = put(h, "div", "", "tools");
   for (const [l, ic, color, fn, theme] of [
-    ["Courses", "cart", "var(--green)", () => go("Organiser", "Courses")],
-    ["Notes", "note", "var(--accent-ink)", () => go("Organiser", "Notes")],
-    ["Documents", "doc", "var(--orange)", () => go("Organiser", "Documents")],
-    ["Réveil", "alarm", "var(--accent-ink)", () => go("Organiser", "Réveil"), "wake"],
-    ["Chrono", "timer", "var(--blue)", () => go("Organiser", "Chrono")],
-    ["Sauvegarde", "cloud", "var(--violet)", () => go("Organiser", "Sauvegarde")],
+    ["Courses", "cart", "var(--green)", () => go("Outils", "Courses")],
+    ["Notes", "note", "var(--accent-ink)", () => go("Outils", "Notes")],
+    ["Documents", "doc", "var(--orange)", () => go("Outils", "Documents")],
     ["Coffre", "lock", "#475569", () => Device.vault()],
+    ["Chrono", "timer", "var(--blue)", () => go("Réveil", "Chrono")],
+    ["Temps d’écran", "chart", "var(--blue)", () => go("Outils", "Temps d’écran")],
+    ["Sauvegarde", "cloud", "var(--violet)", () => go("Outils", "Sauvegarde")],
     ["Comptes", "link", "var(--pink)", () => go("Comptes")],
   ]) {
     const t = btn(g, "", fn, theme ? "tool theme-" + theme : "tool");
     badge(t, ic, color);
     put(t, "span", l);
   }
-  const c = card("Mes priorités", "", "check", "var(--violet)");
+}
+function notesPage() {
+  const c = card("Mes notes", "", "note", "var(--accent-ink)");
+  ibtn(c, "plus", "Nouvelle note", chooseNoteType, "primary");
+  const notes = db.notes.filter(visible);
+  const wall = put(c, "div", "", "notes-feed");
+  for (const n of notes) {
+    if (n.kind === "sticky") {
+      postIt(wall, n);
+      continue;
+    }
+    const b = btn(wall, "", () => editNote(n), "note-row");
+    noteHold(b, n);
+    put(b, "strong", n.title || "Sans titre");
+    const text =
+      n.kind === "list"
+        ? n.blocks.filter((it) => it.done).length + " / " + n.blocks.length + " cochés"
+        : noteText(n);
+    if (text) put(b, "span", text, "note-preview");
+    put(b, "small", NOTE_TYPES[n.kind] + " · " + n.space, "muted");
+  }
+  if (!notes.length) put(c, "p", "Aucune note.", "muted");
+}
+// Onglet Agenda : les tâches, puis le calendrier du mois (rendez-vous des agendas du téléphone,
+// dont les tâches datées écrites dans Google Agenda).
+function agendaPage() {
+  tasksCard();
+  monthlyCalendar();
+}
+function tasksCard() {
+  const c = card("Mes tâches", "", "check", "var(--violet)");
   ibtn(c, "plus", "Nouvelle tâche", () => taskForm(), "primary");
   const xs = activeItems()
     .filter((x) => x.kind === "task" || x.task)
@@ -4449,6 +4601,9 @@ function organize() {
       );
   }
   if (!xs.length) put(c, "p", "Aucune tâche en cours.", "muted");
+  if (gcalOn())
+    put(c, "small", "Tâches datées aussi dans « " + (gcal.name || "Agenda") + " »", "muted");
+  else btn(c, "Mettre mes tâches datées dans Google Agenda", gcalSetup, "text");
   const completed = db.items.filter((x) => x.done && visible(x));
   if (completed.length) {
     const p = card("Terminées · " + completed.length, "", "done", "var(--green)");
@@ -4517,11 +4672,12 @@ const QUOTES = [
 // Fonds légers par thème (mêmes valeurs que --wake-bg, --mail-bg… dans style.css).
 const THEME_BG = { wake: "#fff6d9", mt5: "#e9f1ff", health: "#e6f5eb", mail: "#fff0e2" };
 function render() {
+  gcalInfo();
   advanceRepeats();
   accts = accounts();
   $("root").replaceChildren();
   // Pages à thème : Réveil sur fond jaune léger, Mails sur fond orange léger, barre d’état assortie.
-  const theme = sub === "Réveil" ? "wake" : page === "Mails" ? "mail" : "";
+  const theme = page === "Réveil" && !sub ? "wake" : page === "Mails" ? "mail" : "";
   const html = document.documentElement;
   if (html.dataset.theme !== theme) {
     html.dataset.theme = theme;
@@ -4554,9 +4710,18 @@ function render() {
     const k = round($("actions"), "link", "Comptes connectés", () => go("Comptes"));
     if (accts.mail.some((a) => a.error) || accts.v10.error) k.classList.add("dot");
   }
-  if (
-    !["Activité", "Comptes"].includes(page) &&
-    !["Note rapide", "Sauvegarde", "Chrono"].includes(sub)
+  // Filtre Tout / Pro / Perso, là où il y a des tâches, des mails, des notes, des courses ou des
+  // documents à trier. Onglet Réveil : réveils ou chrono.
+  if (page === "Réveil") {
+    const seg = put($("filter"), "div", "", "segmented");
+    for (const [label, s] of [
+      ["Réveils", ""],
+      ["Chrono et minuteur", "Chrono"],
+    ])
+      btn(seg, label, () => go("Réveil", s), sub === s ? "active" : "");
+  } else if (
+    ["Aujourd’hui", "Agenda", "Mails"].includes(page) ||
+    (page === "Outils" && ["Courses", "Notes", "Documents"].includes(sub))
   ) {
     const seg = put($("filter"), "div", "", "segmented");
     for (const v of ["Tout", ...SPACES])
@@ -4579,17 +4744,19 @@ function render() {
   }
   if (page === "Aujourd’hui") home();
   else if (page === "Mails") mails();
-  else if (page === "Calendrier") monthlyCalendar();
-  else if (page === "Organiser") organize();
+  else if (page === "Agenda") agendaPage();
+  else if (page === "Réveil") sub === "Chrono" ? chronoPage() : alarmPage();
   else if (page === "Comptes") accountsPage();
-  else activity();
+  else tools();
 }
+// Barre du bas : Accueil, Agenda (tâches et calendrier), Mails, Réveil (réveils, chrono et
+// minuteur), Outils (courses, notes, documents, coffre, temps d’écran, sauvegarde, comptes).
 const PAGES = [
   ["Aujourd’hui", "home"],
+  ["Agenda", "calendar"],
   ["Mails", "mail"],
-  ["Organiser", "check"],
-  ["Calendrier", "calendar"],
-  ["Activité", "chart"],
+  ["Réveil", "alarm"],
+  ["Outils", "list"],
 ];
 function backupPage() {
   const c = card("Sauvegarde chiffrée");
@@ -5171,6 +5338,7 @@ function accountsPage() {
     accts.calendar ? "" : "muted",
   );
   if (!accts.calendar) ibtn(g, "calendar", "Autoriser", () => Device.access("calendar"), "primary");
+  gcalCard(g);
 
   const i = card("Assistant IA", "", "sparkle", "var(--violet)");
   put(
@@ -6129,23 +6297,23 @@ function mt5Wizard() {
 function quick(kind) {
   closeBox();
   if (kind === "task") {
-    go("Organiser");
+    go("Agenda");
     taskForm();
   } else if (kind === "voice") {
     go("Aujourd’hui");
     const a = assistant();
     listen(a.input, a.propose);
   } else if (kind === "buy") {
-    go("Organiser", "Courses");
+    go("Outils", "Courses");
     $("root").querySelector("input")?.focus();
   } else if (kind === "note") editNote(newNote());
   else if (kind === "accounts") go("Comptes");
   else if (kind === "wake") {
-    go("Organiser", "Réveil");
+    go("Réveil");
     $("wake")?.scrollIntoView();
   } else if (kind === "timer") {
     chronoMode = "Minuteur";
-    go("Organiser", "Chrono");
+    go("Réveil", "Chrono");
   } else go("Aujourd’hui");
 }
 $("form").onsubmit = (e) => e.preventDefault();
@@ -6219,6 +6387,7 @@ function sheetSwipe(d) {
   d.addEventListener("touchcancel", end);
 }
 migrateNotes();
+migrateSpaces();
 sheetSwipe($("dialog"));
 accts = accounts();
 pull();
