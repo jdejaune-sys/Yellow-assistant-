@@ -101,13 +101,42 @@ final class Glance {
      * au-dessus de l'heure et la colonne de droite se centre sur elle.
      */
     static float clockSize(int widthDp, int heightDp) {
-        if (widthDp <= 0 || heightDp <= 0) return 56f;
+        return clockSize(widthDp, heightDp, false);
+    }
+
+    /** Idem, avec la ligne météo sous la date (weather) : l'heure laisse sa place à la ligne. */
+    static float clockSize(int widthDp, int heightDp, boolean weather) {
+        if (widthDp <= 0 || heightDp <= 0) return weather ? 52f : 56f;
         float row = heightDp - 8 - 38; // marges et rangée d'ajout rapide
-        float byHeight = (row - 22) / 1.18f; // ligne date et alarme sous l'heure
+        // Ligne date et alarme sous l'heure, et ligne météo.
+        float byHeight = (row - 22 - (weather ? WEATHER_LINE_DP : 0)) / 1.18f;
         float left = (widthDp - 8 - 16 - 10) * 1.15f / 2.15f;
         float byWidth = left / 2.65f; // « 00:00 » en sans-serif-light
         float size = Math.max(28f, Math.min(72f, Math.min(byHeight, byWidth)));
         return Math.round(size * 2) / 2f;
+    }
+
+    /** Hauteur de la ligne météo du widget (dp, marge comprise). */
+    static final int WEATHER_LINE_DP = 19;
+
+    /** Température de la ligne météo du widget, avec le signe moins typographique. */
+    static String degrees(double v) {
+        long r = Math.round(v);
+        return (r < 0 ? "−" + (-r) : String.valueOf(r)) + "°";
+    }
+
+    /**
+     * Ligne météo du widget, ex. « 🌦️ 4° · 2°/9° · 💧70 % » : temps du jour, température
+     * actuelle (now, NaN si la relève est ancienne), minimum et maximum du jour, risque de pluie
+     * s'il atteint 20 % (rain négatif : inconnu). "" sans minimum ni maximum.
+     */
+    static String weatherLine(int code, double now, double min, double max, int rain) {
+        if (Double.isNaN(min) || Double.isNaN(max)) return "";
+        StringBuilder s = new StringBuilder(Forecast.emoji(code));
+        if (!Double.isNaN(now)) s.append(' ').append(degrees(now)).append(" ·");
+        s.append(' ').append(degrees(min)).append('/').append(degrees(max));
+        if (rain >= 20) s.append(" · 💧").append(Math.min(rain, 100)).append(" %");
+        return s.toString();
     }
 
     /** Montant à la française (10 234,50 $), comme money() dans app.js. */

@@ -231,7 +231,8 @@ final class Weather {
             JSONObject data = new JSONObject(get(Forecast.forecastUrl(lat, lon)));
             if (data.optJSONObject("daily") == null)
                 throw new JSONException("Réponse météo incomplète");
-            p.edit().putString("data", data.toString()).putLong("t", now).remove("error").apply();
+            p.edit().putString("data", data.toString()).putLong("t", now).remove("error").commit();
+            QuickAdd.refresh(c); // ligne météo du widget
             return "";
         } catch (IOException e) {
             String m = String.valueOf(e.getMessage());
@@ -270,6 +271,44 @@ final class Weather {
         prefs(c).edit().clear().apply();
     }
 
+    /** Température actuelle affichée dans le widget si la relève a moins de 2 heures. */
+    static final long NOW_MS = 2 * 60 * 60 * 1000L;
+
+    /** Rang du jour (date locale du téléphone) dans les prévisions quotidiennes, ou -1. */
+    private static int today(JSONObject daily) throws JSONException {
+        JSONArray days = daily.getJSONArray("time");
+        String today = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(new Date());
+        for (int i = 0; i < days.length(); i++) if (today.equals(days.optString(i))) return i;
+        return -1;
+    }
+
+    /** Ligne météo du widget (Glance.weatherLine), ou "" sans prévision récente pour aujourd'hui. */
+    static String widgetLine(Context c) {
+        SharedPreferences p = prefs(c);
+        String raw = p.getString("data", null);
+        long age = System.currentTimeMillis() - p.getLong("t", 0);
+        if (raw == null || age > STALE_MS) return "";
+        try {
+            JSONObject data = new JSONObject(raw), daily = data.getJSONObject("daily");
+            int i = today(daily);
+            if (i < 0) return "";
+            JSONObject current = data.optJSONObject("current");
+            double now =
+                    current != null && age >= 0 && age < NOW_MS
+                            ? current.optDouble("temperature_2m")
+                            : Double.NaN;
+            JSONArray rain = daily.optJSONArray("precipitation_probability_max");
+            return Glance.weatherLine(
+                    daily.getJSONArray("weather_code").optInt(i, -1),
+                    now,
+                    daily.getJSONArray("temperature_2m_min").optDouble(i),
+                    daily.getJSONArray("temperature_2m_max").optDouble(i),
+                    rain == null ? -1 : rain.optInt(i, -1));
+        } catch (JSONException ignored) {
+            return "";
+        }
+    }
+
     /** Météo du jour pour le briefing, ou "" si aucune prévision récente. */
     static String briefingLine(Context c) {
         SharedPreferences p = prefs(c);
@@ -277,23 +316,20 @@ final class Weather {
         if (raw == null || System.currentTimeMillis() - p.getLong("t", 0) > STALE_MS) return "";
         try {
             JSONObject daily = new JSONObject(raw).getJSONObject("daily");
-            JSONArray days = daily.getJSONArray("time");
-            String today = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(new Date());
-            for (int i = 0; i < days.length(); i++) {
-                if (!today.equals(days.optString(i))) continue;
-                double min = daily.getJSONArray("temperature_2m_min").optDouble(i),
-                        max = daily.getJSONArray("temperature_2m_max").optDouble(i);
-                if (Double.isNaN(min) || Double.isNaN(max)) return "";
-                JSONArray rain = daily.optJSONArray("precipitation_probability_max");
-                return Forecast.line(
-                        p.getString("name", ""),
-                        daily.getJSONArray("weather_code").optInt(i, -1),
-                        min,
-                        max,
-                        rain == null ? -1 : rain.optInt(i, -1));
-            }
+            int i = today(daily);
+            if (i < 0) return "";
+            double min = daily.getJSONArray("temperature_2m_min").optDouble(i),
+                    max = daily.getJSONArray("temperature_2m_max").optDouble(i);
+            if (Double.isNaN(min) || Double.isNaN(max)) return "";
+            JSONArray rain = daily.optJSONArray("precipitation_probability_max");
+            return Forecast.line(
+                    p.getString("name", ""),
+                    daily.getJSONArray("weather_code").optInt(i, -1),
+                    min,
+                    max,
+                    rain == null ? -1 : rain.optInt(i, -1));
         } catch (JSONException ignored) {
+            return "";
         }
-        return "";
     }
 }

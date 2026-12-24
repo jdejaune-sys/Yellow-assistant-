@@ -291,6 +291,11 @@ public class QuickAdd extends AppWidgetProvider {
         v.setViewVisibility(id(c, "glance_alarm"), shown);
         v.setTextViewText(id(c, "glance_alarm"), alarm);
 
+        // Météo du jour sur une ligne, sous la date (prévisions relevées par Yellow).
+        String weather = Weather.widgetLine(c);
+        v.setViewVisibility(id(c, "glance_weather"), weather.isEmpty() ? View.GONE : View.VISIBLE);
+        v.setTextViewText(id(c, "glance_weather"), weather);
+
         SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         int[] sc = scores(c, p);
         int health = id(c, "glance_health");
@@ -398,16 +403,18 @@ public class QuickAdd extends AppWidgetProvider {
     /** Chaque widget avec une heure à sa taille (la page est la même pour tous). */
     static void update(Context c, AppWidgetManager manager, int[] ids) {
         int clock = id(c, "glance_clock");
+        boolean weather = !Weather.widgetLine(c).isEmpty();
         for (int w : ids) {
             RemoteViews v = views(c);
             busy(c, v);
             Bundle o = manager.getAppWidgetOptions(w);
             float size =
                     o == null
-                            ? Glance.clockSize(0, 0)
+                            ? Glance.clockSize(0, 0, weather)
                             : Glance.clockSize(
                                     o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH),
-                                    o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT));
+                                    o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT),
+                                    weather);
             v.setTextViewTextSize(clock, TypedValue.COMPLEX_UNIT_DIP, size);
             manager.updateAppWidget(w, v);
         }

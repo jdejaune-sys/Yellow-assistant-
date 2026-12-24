@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Widget transparent : heure (taille calculée par QuickAdd selon la taille du widget), date et
-     prochaine alarme, à droite le solde MT5, les positions en cours et les scores de santé, centrés
+     prochaine alarme, météo du jour, à droite le solde MT5, les positions en cours et les scores de santé, centrés
      en hauteur sur la colonne de gauche, puis l'ajout rapide et le bouton ⟳ (Tailscale + relève
      MT5). Texte blanc ombré pour rester lisible sur le fond d'écran. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -76,6 +76,20 @@
                     android:textColor="#F2FFFFFF"
                     android:textSize="13sp" />
             </LinearLayout>
+            <!-- Météo du jour (prévisions déjà relevées par Yellow), cachée sans prévision. -->
+            <TextView
+                android:id="@+id/glance_weather"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:shadowColor="#B3000000"
+                android:shadowDy="1"
+                android:shadowRadius="5"
+                android:text="⛅ 7° · 3°/11°"
+                android:textColor="#F2FFFFFF"
+                android:textSize="13sp" />
         </LinearLayout>
         <LinearLayout
             android:id="@+id/glance_mt5"
