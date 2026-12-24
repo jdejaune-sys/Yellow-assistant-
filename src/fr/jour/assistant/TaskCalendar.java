@@ -129,6 +129,8 @@ final class TaskCalendar {
         v.put(CalendarContract.Events.EVENT_TIMEZONE, TimeZone.getDefault().getID());
         v.put(CalendarContract.Events.DESCRIPTION, mark(task));
         v.put(CalendarContract.Events.HAS_ALARM, 0);
+        // Lieu vide plutôt qu'absent : l'agenda AOSP (et peut-être d'autres) plante sur un lieu nul.
+        v.put(CalendarContract.Events.EVENT_LOCATION, "");
         try {
             Object[] old = find(c, event);
             boolean ours = old != null && mark(task).equals(old[1]);
