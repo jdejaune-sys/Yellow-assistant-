@@ -35,7 +35,7 @@ Android.
   listées dans `Main.ASSETS` sont servies. Un nouveau fichier dans `assets/` doit y être ajouté.
   Jamais d'`innerHTML` : construire le DOM avec `put()`, `btn()`, `field()` (texte via
   `textContent`).
-- **Secrets hors de la page** : la clé API Claude (`claude`), les mots de passe IMAP
+- **Secrets hors de la page** : les clés API Claude (`claude`) et Meta (`muse`), les mots de passe IMAP
   (`mail:<id>`), les jetons Outlook (`oauth:<id>`), le code MT5 (`relay`), le mot de passe et le
   cookie du tableau ClaudeV10 (`v10`, `v10c`) sont chiffrés par
   `Secrets.java` (Android Keystore) et ne remontent jamais en JavaScript. Ils n'entrent pas dans
@@ -73,7 +73,7 @@ Android.
 | `assets/app.js` | Toute l'interface, l'état `db` (dans `localStorage["jour-v1"]`), photos dans IndexedDB |
 | `assets/dates.js` | `parseWhen()` : dates et répétitions en français ; `nextOccurrence()` |
 | `Main.java` | WebView, pont `Device`, partages reçus, dictée, sauvegarde/restauration |
-| `Ai.java` | Appels Ollama et API Claude (sortie JSON structurée) |
+| `Ai.java`, `AiRules.java` | Appels Ollama, API Claude (sortie JSON structurée) et Muse de Meta (`https://api.meta.ai/v1/chat/completions`, format OpenAI, `Authorization: Bearer`, clé `muse` dans `Secrets`, modèle `muse-spark-1.3` par défaut) ; `AiRules` est pur (testé) : objet JSON extrait de la réponse, messages d'erreur |
 | `Reminder.java` | Rappels de tâches ; répétitions `day`, `weekdays`, `week`, `month:<jour>` ; canal `reminders` (son de notification, suit le mode du téléphone ; l'ancien `tasks` est supprimé) |
 | `Briefing.java` | Notification quotidienne au réveil Yellow du matin (envoyée par la sonnerie, `Briefing.atWake`, et programmée en secours ; heure enregistrée les jours sans réveil), relève 20 min avant ; jusqu'à 3 boutons « Écouter » pour les podcasts du jour (`podcasts` de l'instantané) |
 | `Routine.java` | Règles pures des podcasts (lien https, jours prévus), testées par `ConnectTest` |

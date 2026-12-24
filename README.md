@@ -108,6 +108,7 @@ Le bouton de l’assistant prépare une tâche, un rappel, une note ou un achat,
 Pour les demandes longues ou les mails, l’assistant peut faire appel à une IA (Comptes → Assistant IA) :
 
 - Claude (Anthropic) : coller une clé API créée sur console.anthropic.com (facturation à l’usage). La clé est chiffrée avec Android Keystore, n’est jamais renvoyée à la page et n’est pas sauvegardée. Le modèle par défaut est `claude-opus-5-5` ; `claude-haiku-5-5` est plus rapide et beaucoup moins cher.
+- Muse (Meta) : coller une clé API de la Meta Model API, créée sur dev.meta.ai (facturation et pays couverts selon Meta). La clé est chiffrée avec Android Keystore et n’est pas sauvegardée. Le modèle par défaut est `muse-spark-1.3` ; Yellow appelle `https://api.meta.ai/v1/chat/completions` et ne garde que l’objet JSON de la réponse. Si Meta refuse l’accès (clé, pays, facturation ou modèle), le message de Meta s’affiche.
 - Un serveur Ollama personnel, avec son URL HTTPS complète et un modèle installé.
 
 L’application demande confirmation avant chaque envoi et indique le serveur destinataire.

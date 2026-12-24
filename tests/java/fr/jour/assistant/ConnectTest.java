@@ -38,6 +38,18 @@ public class ConnectTest {
         return "{" + bytes(content).length + "}\r\n" + content;
     }
 
+    /** Réponses de Muse : objet JSON seul, dans un bloc de code ou au milieu d'une phrase. */
+    static void muse() {
+        String obj = "{\"action\":\"task\",\"title\":\"Appeler {Paul}\",\"space\":\"Perso\"}";
+        check("Muse : objet seul", obj.equals(AiRules.jsonObject(obj)));
+        check("Muse : bloc ```json", obj.equals(AiRules.jsonObject("```json\n" + obj + "\n```")));
+        check("Muse : phrase autour", obj.equals(AiRules.jsonObject("Voici l'action : " + obj + " Bonne journée !")));
+        check("Muse : guillemet échappé", "{\"title\":\"dit \\\"}\\\" ici\"}".equals(AiRules.jsonObject("x {\"title\":\"dit \\\"}\\\" ici\"} y")));
+        check("Muse : objet incomplet refusé", AiRules.jsonObject("{\"action\":\"task\"") == null && AiRules.jsonObject("pas de JSON") == null && AiRules.jsonObject(null) == null);
+        check("Muse : nom de modèle", AiRules.modelName("muse-spark-1.3") && !AiRules.modelName("muse spark") && !AiRules.modelName("../x?y"));
+        check("Muse : erreurs lisibles", AiRules.museError(401, "").contains("Clé API Meta") && AiRules.museError(403, "region").endsWith(" : region") && AiRules.museError(404, "").contains("muse-spark-1.3"));
+    }
+
     public static void main(String[] args) throws Exception {
         mime();
         imap();
@@ -47,6 +59,7 @@ public class ConnectTest {
         turbo();
         sync();
         real();
+        muse();
         if (fail > 0) {
             System.out.println(fail + " échec(s)");
             System.exit(1);

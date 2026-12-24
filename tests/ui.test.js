@@ -28,6 +28,8 @@ window.Device = {
   model: rec("model"), claude: rec("claude"),
   claudeKey: (k) => { window.calls.push(["claudeKey", k]); claudeKey = !!k; return true; },
   claudeReady: () => claudeKey,
+  museKey: (k) => { window.calls.push(["museKey", k]); mock.museKey = !!k; return true; },
+  museReady: () => !!mock.museKey, muse: rec("muse"),
   listen: rec("listen"),
   briefing: (h, m) => { window.calls.push(["briefing", h, m]); briefing = h < 0 ? "" : String(h).padStart(2,"0") + ":" + String(m).padStart(2,"0"); },
   briefingTime: () => briefing, briefingNow: rec("briefingNow"), snapshot: rec("snapshot"),
@@ -245,6 +247,21 @@ window.confirm = (m) => ((window.lastConfirm = m), true);
   await page.evaluate((t) => modelResult(t, null, "Clé API Claude refusée."), cl2[3]);
   check("Erreur Claude affichée", (await page.textContent("#status")).includes("Clé API Claude refusée"));
   await page.evaluate(() => closeBox());
+
+  // Muse (Meta) : clé chiffrée par le téléphone, envoi confirmé vers api.meta.ai
+  await page.evaluate(() => modelSettings());
+  await page.locator("dialog select").first().selectOption("muse");
+  check("Muse : clé et modèle proposés", (await page.inputValue("dialog input[type=text]")) === "muse-spark-1.3");
+  await page.fill("dialog input[type=password]", "meta-test-key");
+  await clickText("Enregistrer");
+  check("Muse : clé et moteur enregistrés", (await page.evaluate(() => db.ai)) === "muse" && (await calls()).some((x) => x[0] === "museKey" && x[1] === "meta-test-key") && !(await page.evaluate(() => localStorage.getItem("jour-v1"))).includes("meta-test-key"));
+  await page.evaluate(() => { const a = assistant(); a.input.value = "relancer le client Dupont vendredi"; });
+  await clickText("Analyser avec mon IA");
+  const mu = (await calls()).filter((x) => x[0] === "muse").pop();
+  check("Muse : envoi confirmé vers api.meta.ai, modèle " + (mu && mu[1]), mu && mu[1] === "muse-spark-1.3" && mu[2].includes("relancer le client Dupont") && (await page.evaluate(() => window.lastConfirm)).includes("api.meta.ai"));
+  await page.evaluate((t) => modelResult(t, JSON.stringify({ action: "task", title: "Relancer Dupont", space: "Pro", urgent: false, important: true, reminder: "", repeat: "" })), mu[3]);
+  check("Muse : proposition présentée pour validation", (await page.inputValue("dialog input[type=text]")) === "Relancer Dupont");
+  await page.evaluate(() => { closeBox(); db.ai = "claude"; save(); });
 
   // Boîte Gmail : mot de passe d’application, relève et classement
   await page.locator("nav button", { hasText: "Accueil" }).click();

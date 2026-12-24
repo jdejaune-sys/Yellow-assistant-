@@ -180,17 +180,36 @@ echo "Widget : mise à jour vérifiée"
 # root), autorisations accordées d'avance, choix de l'agenda dans l'onglet Agenda, tâche datée
 # créée par l'assistant, rendez-vous lu dans le fournisseur d'agenda, puis retiré quand la tâche est
 # terminée.
+# Touche le premier élément dont la ligne du dump correspond à $1. Avec $2 = page : l'élément doit
+# être au-dessus de la barre du bas (repérée par « Outils »), sinon la page défile d'abord. Un
+# élément absent de l'écran fait aussi défiler, avant un nouvel essai.
 tap_node() {
-  local xml node
+  local xml lines nav node navtop y size w h
+  size=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1)
+  w=${size%x*}
+  h=${size#*x}
   for attempt in $(seq 1 10); do
     xml=$(screen)
-    node=$(printf '%s' "$xml" | tr '>' '\n' | grep -m1 -E "$1" || true)
-    [[ "$node" =~ bounds=\"\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]\" ]] && break
-    node=""
-    sleep 2
+    lines=$(printf '%s' "$xml" | tr '>' '\n')
+    navtop=99999
+    if [ "${2:-}" = page ]; then
+      nav=$(grep -m1 -E '(text|content-desc)="Outils"' <<<"$lines" || true)
+      [[ "$nav" =~ bounds=\"\[[0-9]+,([0-9]+)\] ]] && navtop=${BASH_REMATCH[1]}
+    fi
+    node=$(grep -m1 -E "$1" <<<"$lines" || true)
+    if [[ "$node" =~ bounds=\"\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]\" ]]; then
+      y=$(( (BASH_REMATCH[2] + BASH_REMATCH[4]) / 2 ))
+      if [ "$y" -lt "$navtop" ]; then
+        adb shell input tap $(( (BASH_REMATCH[1] + BASH_REMATCH[3]) / 2 )) "$y"
+        return 0
+      fi
+    fi
+    adb shell input swipe $(( w / 2 )) $(( h * 2 / 3 )) $(( w / 2 )) $(( h / 3 )) 400
+    sleep 1
   done
-  [ -n "$node" ] || { echo "Élément introuvable : $1"; adb logcat -d -s AndroidRuntime:E chromium:E; return 1; }
-  adb shell input tap $(( (BASH_REMATCH[1] + BASH_REMATCH[3]) / 2 )) $(( (BASH_REMATCH[2] + BASH_REMATCH[4]) / 2 ))
+  echo "Élément introuvable : $1"
+  adb logcat -d -s AndroidRuntime:E chromium:E
+  return 1
 }
 events() {
   adb shell content query --uri content://com.android.calendar/events --projection title:description:deleted || true
@@ -207,12 +226,12 @@ if [ "$(adb shell id -u | tr -d '\r')" = "0" ]; then
   wait_for 'À traiter'
   tap_node '(text|content-desc)="Agenda"'
   wait_for 'Mes tâches'
-  tap_node '(text|content-desc)="Mettre mes tâches datées dans Google Agenda"'
+  tap_node '(text|content-desc)="Mettre mes tâches datées dans Google Agenda"' page
   wait_for 'Agenda des tâches'
   tap_node '(text|content-desc)="Essai \(téléphone\)"'
   tap_node '(text|content-desc)="Accueil"'
   wait_for 'À traiter'
-  tap_node '(text|content-desc)="Assistant"'
+  tap_node '(text|content-desc)="Assistant"' page
   wait_for 'Ta demande'
   tap_node 'class="android.widget.EditText"'
   sleep 1
@@ -234,7 +253,7 @@ if [ "$(adb shell id -u | tr -d '\r')" = "0" ]; then
   echo "Agenda : tâche datée écrite dans l'agenda choisi"
   tap_node '(text|content-desc)="Agenda"'
   wait_for 'tester agenda'
-  tap_node 'content-desc="Terminer « tester agenda »"'
+  tap_node 'content-desc="Terminer « tester agenda »"' page
   sleep 3
   ev=$(events)
   if [[ "$ev" == *'title=tester agenda, description=Tâche Yellow n° '*', deleted=0'* ]]; then

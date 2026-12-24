@@ -852,6 +852,28 @@ public class Main extends Activity {
             new Thread(() -> answer(token, () -> Ai.claude(Main.this, model, request))).start();
         }
 
+        /** Analyse par Muse (Meta Model API) avec la clé enregistrée sur le téléphone. */
+        @JavascriptInterface
+        public void muse(String model, String request, String token) {
+            new Thread(() -> answer(token, () -> Ai.muse(Main.this, model, request))).start();
+        }
+
+        @JavascriptInterface
+        public boolean museKey(String key) {
+            try {
+                if (key == null || key.trim().isEmpty()) Secrets.remove(Main.this, "muse");
+                else Secrets.put(Main.this, "muse", key.trim());
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean museReady() {
+            return Secrets.has(Main.this, "muse");
+        }
+
         @JavascriptInterface
         public boolean claudeKey(String key) {
             try {

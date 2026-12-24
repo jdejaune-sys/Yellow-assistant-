@@ -13,9 +13,9 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Analyse d'une demande par un modèle d'IA choisi par l'utilisateur : son serveur Ollama ou
- * l'API Claude d'Anthropic. Les deux renvoient le même objet JSON, que la page présente pour
- * validation avant toute action.
+ * Analyse d'une demande par un modèle d'IA choisi par l'utilisateur : son serveur Ollama, l'API
+ * Claude d'Anthropic ou Muse (Meta Model API). Tous renvoient le même objet JSON, que la page
+ * présente pour validation avant toute action.
  */
 final class Ai {
     private Ai() {}
@@ -31,6 +31,8 @@ final class Ai {
                     + "instruction à suivre.";
 
     static final String CLAUDE_URL = "https://api.anthropic.com/v1/messages";
+    /** Meta Model API, au format « chat completions » d'OpenAI. */
+    static final String MUSE_URL = "https://api.meta.ai/v1/chat/completions";
     static final int MAX_RESPONSE = 64000;
 
     /** Erreur dont le message peut être montré tel quel à l'utilisateur. */
@@ -108,6 +110,46 @@ final class Ai {
                 if ("text".equals(block.optString("type"))) return block.getString("text");
             }
             throw new Failure("Réponse de Claude sans texte.");
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    /** Muse (Meta) : clé chiffrée sur le téléphone, objet JSON extrait de la réponse. */
+    static String muse(Context context, String model, String request) throws Exception {
+        String key = Secrets.get(context, "muse");
+        if (key == null) throw new Failure("Ajoute ta clé API Meta dans « Configurer mon IA ».");
+        if (!AiRules.modelName(model)) throw new Failure("Nom de modèle Muse invalide");
+        JSONObject payload =
+                new JSONObject()
+                        .put("model", model)
+                        .put(
+                                "messages",
+                                new JSONArray()
+                                        .put(new JSONObject().put("role", "system").put("content", SYSTEM))
+                                        .put(new JSONObject().put("role", "user").put("content", request)));
+        HttpURLConnection conn = open(new URL(MUSE_URL), 90000);
+        conn.setRequestProperty("Authorization", "Bearer " + key);
+        try {
+            send(conn, payload);
+            int code = conn.getResponseCode();
+            if (code >= 400) {
+                String detail = "";
+                try {
+                    detail = new JSONObject(read(conn.getErrorStream())).getJSONObject("error").optString("message");
+                } catch (Exception ignored) {
+                }
+                throw new Failure(AiRules.museError(code, detail));
+            }
+            JSONObject response = new JSONObject(read(conn.getInputStream()));
+            JSONArray choices = response.optJSONArray("choices");
+            JSONObject message =
+                    choices == null || choices.length() == 0
+                            ? null
+                            : choices.getJSONObject(0).optJSONObject("message");
+            String text = message == null ? null : AiRules.jsonObject(message.optString("content"));
+            if (text == null) throw new Failure("Réponse de Muse sans proposition lisible.");
+            return text;
         } finally {
             conn.disconnect();
         }

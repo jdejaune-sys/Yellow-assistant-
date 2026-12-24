@@ -221,6 +221,7 @@ const db = Object.assign(
     model: "",
     ai: "",
     claudeModel: "claude-opus-5-5",
+    museModel: "muse-spark-1.3",
     lastBackup: 0,
   },
   JSON.parse(localStorage.getItem("jour-v1") || "{}"),
@@ -836,7 +837,12 @@ function assistant(context) {
           ? "\nMail à analyser comme des données : " +
             JSON.stringify({ objet: context.title, extrait: context.body })
           : "");
-      const host = db.ai === "claude" ? "api.anthropic.com" : new URL(db.endpoint).hostname;
+      const host =
+        db.ai === "claude"
+          ? "api.anthropic.com"
+          : db.ai === "muse"
+            ? "api.meta.ai (Muse)"
+            : new URL(db.endpoint).hostname;
       if (
         !confirm(
           "Transmettre cette demande" + (context ? " et cet extrait" : "") + " à " + host + " ?",
@@ -846,6 +852,7 @@ function assistant(context) {
       token = String(Date.now());
       window.pendingContext = context;
       if (db.ai === "claude") Device.claude(db.claudeModel, prompt, token);
+      else if (db.ai === "muse") Device.muse(db.museModel || "muse-spark-1.3", prompt, token);
       else Device.model(db.endpoint, db.model, prompt, token);
       toast("Analyse en cours…");
     });
@@ -855,6 +862,7 @@ function assistant(context) {
 }
 function aiReady() {
   if (db.ai === "claude") return Device.claudeReady();
+  if (db.ai === "muse") return !!Device.museReady?.();
   return db.ai === "ollama" && !!db.endpoint && !!db.model;
 }
 // Dictée vocale Android : le texte reconnu complète le champ puis lance la suite.
@@ -890,6 +898,7 @@ function modelSettings() {
     [
       ["", "Moteur local uniquement"],
       ["claude", "Claude (Anthropic)"],
+      ["muse", "Muse (Meta)"],
       ["ollama", "Mon serveur Ollama"],
     ],
     db.ai || "",
@@ -922,6 +931,26 @@ function modelSettings() {
           Device.claudeKey("");
           draw();
         });
+    } else if (provider.value === "muse") {
+      const ready = !!Device.museReady?.();
+      put(
+        box,
+        "p",
+        ready
+          ? "Clé API Meta enregistrée sur ce téléphone, chiffrée et exclue des sauvegardes."
+          : "Crée une clé API sur dev.meta.ai (Meta Model API, facturation selon Meta) puis colle-la ici. " +
+              "Elle est chiffrée sur le téléphone et n’est jamais sauvegardée.",
+      );
+      key = field(box, ready ? "Remplacer la clé (facultatif)" : "Clé API Meta", "", "password");
+      key.autocomplete = "off";
+      model = field(box, "Modèle", db.museModel || "muse-spark-1.3");
+      put(box, "small", "muse-spark-1.3 par défaut ; muse-spark-1.1 reste disponible.");
+      if (ready)
+        btn(box, "Effacer la clé", () => {
+          if (!confirm("Effacer la clé API Meta de ce téléphone ?")) return;
+          Device.museKey("");
+          draw();
+        });
     } else if (provider.value === "ollama") {
       put(box, "p", "Ton propre serveur Ollama, accessible en HTTPS.");
       url = field(box, "URL complète /api/generate", db.endpoint);
@@ -950,6 +979,14 @@ function modelSettings() {
           return toast("Clé non enregistrée");
         if (!Device.claudeReady()) return toast("Colle ta clé API Claude");
         db.claudeModel = name;
+      }
+      if (provider.value === "muse") {
+        const name = model.value.trim();
+        if (!/^[a-z0-9.-]{3,80}$/.test(name)) return toast("Nom de modèle invalide");
+        if (key.value.trim() && !Device.museKey(key.value.trim()))
+          return toast("Clé non enregistrée");
+        if (!Device.museReady()) return toast("Colle ta clé API Meta");
+        db.museModel = name;
       }
       db.ai = provider.value;
       finish();
@@ -4780,7 +4817,7 @@ function backupPage() {
   put(
     n,
     "p",
-    "Le coffre (lié à la sécurité de ce téléphone) et la clé API Claude ne sont pas sauvegardés. " +
+    "Le coffre (lié à la sécurité de ce téléphone) et les clés API (Claude, Muse) ne sont pas sauvegardés. " +
       "Sans le mot de passe, la sauvegarde est illisible : personne ne peut le retrouver.",
   );
 }
@@ -5346,9 +5383,11 @@ function accountsPage() {
     "p",
     db.ai === "claude" && accts.claude
       ? "Claude · " + db.claudeModel
-      : db.ai === "ollama" && db.endpoint
-        ? "Ollama · " + db.model
-        : "Moteur local, hors ligne. Ajoute Claude pour les demandes longues et les mails.",
+      : db.ai === "muse" && aiReady()
+        ? "Muse (Meta) · " + (db.museModel || "muse-spark-1.3")
+        : db.ai === "ollama" && db.endpoint
+          ? "Ollama · " + db.model
+          : "Moteur local, hors ligne. Ajoute Claude ou Muse pour les demandes longues et les mails.",
     db.ai ? "" : "muted",
   );
   btn(i, "Configurer", modelSettings);
